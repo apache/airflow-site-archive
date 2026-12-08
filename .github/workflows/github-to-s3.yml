@@ -59,9 +59,15 @@ concurrency:
   group: github-to-s3
   cancel-in-progress: false
 jobs:
-  github-to-s3:  # zizmor: ignore[secrets-outside-env]
+  github-to-s3:
     name: GitHub to S3
     runs-on: ubuntu-latest
+    # The AWS role of each bucket trusts only its environment, and the environment only main
+    # (docs-live) or main and staging (docs-staging): see .asf.yaml.
+    environment: docs-${{ inputs.destination }}
+    permissions:
+      contents: read
+      id-token: write  # assume the bucket's AWS role through OIDC
     steps:
       - name: Summarize parameters
         id: parameters
@@ -113,8 +119,7 @@ jobs:
       - name: Configure AWS credentials
         uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e  # v6.3.2
         with:
-          aws-access-key-id: ${{ secrets.DOCS_AWS_ACCESS_KEY_ID }}
-          aws-secret-access-key: ${{ secrets.DOCS_AWS_SECRET_ACCESS_KEY }}
+          role-to-assume: arn:aws:iam::827901512104:role/airflow-site-archive-docs-${{ inputs.destination }}
           aws-region: us-east-2
 
       - name: Remove some stuff we don't need
