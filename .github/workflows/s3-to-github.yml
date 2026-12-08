@@ -59,12 +59,16 @@ concurrency:
   group: s3-to-github
   cancel-in-progress: false
 jobs:
-  s3-to-github:  # zizmor: ignore[secrets-outside-env]
+  s3-to-github:
     name: S3 to GitHub
     runs-on: ubuntu-latest
+    # The AWS role of each bucket trusts only its environment, and the environment only main
+    # (docs-live) or main and staging (docs-staging): see .asf.yaml.
+    environment: docs-${{ inputs.source }}
     permissions:
       contents: write  # push synced docs to the sync branch (main) or to staging
       pull-requests: write  # open the live sync pull request
+      id-token: write  # assume the bucket's AWS role through OIDC
     env:
       SOURCE: ${{ inputs.source }}
       DOCUMENT_PACKAGES: ${{ inputs.document-packages }}
@@ -104,8 +108,7 @@ jobs:
       - name: Configure AWS credentials
         uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e  # v6.3.2
         with:
-          aws-access-key-id: ${{ secrets.DOCS_AWS_ACCESS_KEY_ID }}
-          aws-secret-access-key: ${{ secrets.DOCS_AWS_SECRET_ACCESS_KEY }}
+          role-to-assume: arn:aws:iam::827901512104:role/airflow-site-archive-docs-${{ inputs.source }}
           aws-region: us-east-2
 
       - name: Pre-process docs packages
