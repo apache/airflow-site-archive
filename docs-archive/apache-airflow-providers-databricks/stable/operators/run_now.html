@@ -369,7 +369,7 @@
 <div id="docs-version-selector" class="docs-version-selector sidebar__version-selector">
     <a class="dropdown-toggle" href="#" id="versionDropdown" role="button" data-bs-toggle="dropdown" aria-haspopup="true"
        aria-expanded="false">
-        <span class="version-label">Version: </span><span class="version">7.25.0</span>
+        <span class="version-label">Version: </span><span class="version">7.26.0</span>
     </a>
     <div class="dropdown-menu" aria-labelledby="versionDropdown">
         <div class="version-filter-wrapper">
@@ -414,7 +414,7 @@
 </ul>
 <p class="caption" role="heading"><span class="caption-text">Guides</span></p>
 <ul class="current">
-<li class="toctree-l1"><a class="reference internal" href="../connections/databricks.html">Connection types</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../connections/index.html">Connection types</a></li>
 <li class="toctree-l1 current"><a class="reference internal" href="index.html">Operators</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../toolsets/index.html">Toolsets</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../plugins/index.html">Plugins</a></li>
@@ -429,7 +429,7 @@
 </ul>
 <p class="caption" role="heading"><span class="caption-text">Resources</span></p>
 <ul>
-<li class="toctree-l1"><a class="reference external" href="https://github.com/apache/airflow/tree/providers-databricks/7.25.0/providers/databricks/tests/system/databricks">Example Dags</a></li>
+<li class="toctree-l1"><a class="reference external" href="https://github.com/apache/airflow/tree/providers-databricks/7.26.0/providers/databricks/tests/system/databricks">Example Dags</a></li>
 <li class="toctree-l1"><a class="reference external" href="https://pypi.org/project/apache-airflow-providers-databricks/">PyPI Repository</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../installing-providers-from-sources.html">Installing from sources</a></li>
 </ul>
@@ -486,7 +486,7 @@
 <div id="docs-version-selector" class="docs-version-selector sidebar__version-selector">
     <a class="dropdown-toggle" href="#" id="versionDropdown" role="button" data-bs-toggle="dropdown" aria-haspopup="true"
        aria-expanded="false">
-        <span class="version-label">Version: </span><span class="version">7.25.0</span>
+        <span class="version-label">Version: </span><span class="version">7.26.0</span>
     </a>
     <div class="dropdown-menu" aria-labelledby="versionDropdown">
         <div class="version-filter-wrapper">
@@ -531,7 +531,7 @@
 </ul>
 <p class="caption" role="heading"><span class="caption-text">Guides</span></p>
 <ul class="current">
-<li class="toctree-l1"><a class="reference internal" href="../connections/databricks.html">Connection types</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../connections/index.html">Connection types</a></li>
 <li class="toctree-l1 current"><a class="reference internal" href="index.html">Operators</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../toolsets/index.html">Toolsets</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../plugins/index.html">Plugins</a></li>
@@ -546,7 +546,7 @@
 </ul>
 <p class="caption" role="heading"><span class="caption-text">Resources</span></p>
 <ul>
-<li class="toctree-l1"><a class="reference external" href="https://github.com/apache/airflow/tree/providers-databricks/7.25.0/providers/databricks/tests/system/databricks">Example Dags</a></li>
+<li class="toctree-l1"><a class="reference external" href="https://github.com/apache/airflow/tree/providers-databricks/7.26.0/providers/databricks/tests/system/databricks">Example Dags</a></li>
 <li class="toctree-l1"><a class="reference external" href="https://pypi.org/project/apache-airflow-providers-databricks/">PyPI Repository</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../installing-providers-from-sources.html">Installing from sources</a></li>
 </ul>
@@ -748,8 +748,13 @@ executing on Databricks instead of triggering a duplicate run of the same job.</
 <ul class="simple">
 <li><p>if it is still running, the operator reconnects and continues polling</p></li>
 <li><p>if it already succeeded, the operator returns immediately without triggering a new run</p></li>
-<li><p>if it failed terminally, or the run no longer exists because its history expired, the operator
-triggers a fresh run</p></li>
+<li><p>if it failed, timed out or was canceled (result state <code class="docutils literal notranslate"><span class="pre">FAILED</span></code>, <code class="docutils literal notranslate"><span class="pre">TIMEDOUT</span></code> or <code class="docutils literal notranslate"><span class="pre">CANCELED</span></code>),
+the operator repairs that run on Airflow 3.5 and later, rerunning only the failed tasks. It
+triggers a fresh run instead when <code class="docutils literal notranslate"><span class="pre">resume_on_retry=False</span></code>, when <code class="docutils literal notranslate"><span class="pre">cancel_previous_runs=True</span></code>,
+when <code class="docutils literal notranslate"><span class="pre">databricks_repair_reason_new_settings</span></code> is set and the failure matches none of its reasons,
+or on Airflow below 3.5</p></li>
+<li><p>if it never ran, for example <code class="docutils literal notranslate"><span class="pre">SKIPPED</span></code> because the job hit its maximum concurrent runs, or its
+history expired so the run no longer exists, the operator triggers a fresh run</p></li>
 </ul>
 <p>This avoids triggering the same Databricks job twice when a worker is lost mid-run, which is common
 for long-running jobs.</p>
@@ -761,14 +766,51 @@ recovery is disabled and behaves the same way.</p>
 stored, so a retry that comes later than that finds nothing and triggers a fresh run instead of
 reconnecting, whatever schedule <code class="docutils literal notranslate"><span class="pre">airflow</span> <span class="pre">state-store</span> <span class="pre">clean</span></code> runs on. Size that setting against
 your longest <code class="docutils literal notranslate"><span class="pre">retry_delay</span></code>.</p>
-<p>Clearing a task discards the stored run id by default, so the next attempt triggers a fresh run.
-Set <code class="docutils literal notranslate"><span class="pre">keep_task_state</span></code> when clearing to keep it instead, and the attempt is then treated the same
-as a retry: for a task whose run already succeeded, it reads the run back and returns immediately
-without triggering a new one. <a class="reference external" href="/docs/apache-airflow/stable/core-concepts/resumable-tasks.html" title="(in apache-airflow v3.5.0)"><span>Resumable Tasks</span></a> lists which
-clear paths discard the id and describes the <code class="docutils literal notranslate"><span class="pre">[state_store]</span> <span class="pre">clear_on_success</span></code> setting.</p>
-<p>This is most reliable for deferred tasks (<code class="docutils literal notranslate"><span class="pre">deferrable=True</span></code>); clearing a task that’s actively
-polling synchronously can cancel the run via <code class="docutils literal notranslate"><span class="pre">on_kill</span></code> before the next attempt gets a chance to
-reconnect – see <a class="reference external" href="/docs/apache-airflow/stable/core-concepts/resumable-tasks.html" title="(in apache-airflow v3.5.0)"><span>Resumable Tasks</span></a> for why.</p>
+<p>Clearing a task instance from the UI or the REST API (so <code class="docutils literal notranslate"><span class="pre">airflowctl</span></code> too) deletes the stored run
+id by default from Airflow 3.4. Every other clear, such as <code class="docutils literal notranslate"><span class="pre">airflow</span> <span class="pre">tasks</span> <span class="pre">clear</span></code> or clearing a
+whole Dag run, does so from Airflow 3.5. To keep it, tick <strong>Keep task state and resume</strong> in the
+Clear dialog, or send <code class="docutils literal notranslate"><span class="pre">&quot;keep_task_state&quot;:</span> <span class="pre">true</span></code> in the request. The <strong>Keep task state on clear</strong>
+UI setting ticks that box by default. From Airflow 3.5, <code class="docutils literal notranslate"><span class="pre">airflow</span> <span class="pre">tasks</span> <span class="pre">clear</span> <span class="pre">--keep-task-state</span></code>
+keeps it too. The next attempt then reads the stored run id back. In synchronous mode, what the next
+attempt does depends on the state of the Databricks run at that point:</p>
+<table class="docutils align-default">
+<colgroup>
+<col style="width: 20.0%" />
+<col style="width: 40.0%" />
+<col style="width: 40.0%" />
+</colgroup>
+<thead>
+<tr class="row-odd"><th class="head"><p>Run state</p></th>
+<th class="head"><p>Default clear</p></th>
+<th class="head"><p>Clear that keeps task state</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p>Still running (the task had already failed, or its worker died)</p></td>
+<td><p>Triggers a new job run. The first one keeps running, unless <code class="docutils literal notranslate"><span class="pre">cancel_previous_runs=True</span></code>
+cancels it first.</p></td>
+<td><p>Reconnects to the running run.</p></td>
+</tr>
+<tr class="row-odd"><td><p>Succeeded</p></td>
+<td><p>Triggers a new job run.</p></td>
+<td><p>Returns right away without triggering another one.</p></td>
+</tr>
+<tr class="row-even"><td><p>Failed, timed out or canceled</p></td>
+<td><p>Triggers a new job run.</p></td>
+<td><p>Repairs the run (Airflow 3.5+), except in the cases listed above, which trigger a new job run.</p></td>
+</tr>
+</tbody>
+</table>
+<p>With <code class="docutils literal notranslate"><span class="pre">deferrable=True</span></code>, the operator does not store the run id, so the next attempt triggers a
+new job run whether or not task state was kept.</p>
+<p>With <code class="docutils literal notranslate"><span class="pre">[state_store]</span> <span class="pre">clear_on_success</span></code> on, the stored run id is deleted when the task succeeds, so
+clearing a succeeded task submits again even when task state is kept.</p>
+<p>Keep task state when a run is still running and nothing about the code or inputs changed, so
+you don’t pay for two. This assumes the run survives the clear; keeping task state does not
+prevent cancellation via <code class="docutils literal notranslate"><span class="pre">on_kill</span></code>. See <a class="reference external" href="/docs/apache-airflow/stable/core-concepts/resumable-tasks.html" title="(in apache-airflow v3.5.0)"><span>Resumable Tasks</span></a>
+for the ways of clearing.</p>
+<p>Clearing a task that is still running cancels the run via <code class="docutils literal notranslate"><span class="pre">on_kill</span></code>, also when the task is
+deferred (Airflow 3.3+), so the next attempt finds it canceled.</p>
 <p>To opt out and always trigger a fresh run on retry, set <code class="docutils literal notranslate"><span class="pre">durable=False</span></code>:</p>
 <div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="n">run_now</span> <span class="o">=</span> <span class="n">DatabricksRunNowOperator</span><span class="p">(</span>
     <span class="n">task_id</span><span class="o">=</span><span class="s2">"run_now"</span><span class="p">,</span>
@@ -1125,7 +1167,7 @@ without backoff.</p>
     <script src="../_static/_gen/external/js/jquery-3.4.1.min.js" integrity="sha256-CSXorXvZcTkaix6Yvo6HppcZGetbYMGWSFlBw8HfCJo=" crossorigin="anonymous"></script>
     <script src="../_static/_gen/external/js/popper-2.11.8.min.js"></script>
     <script src="../_static/_gen/external/js/bootstrap-5.3.3.min.js"></script>
-        <script src="../_static/documentation_options.js?v=b2f2e755"></script>
+        <script src="../_static/documentation_options.js?v=208d39be"></script>
         <script src="../_static/doctools.js?v=fd6eb6e6"></script>
         <script src="../_static/sphinx_highlight.js?v=6ffebe34"></script>
         <script src="../_static/clipboard.min.js?v=a7894cd8"></script>

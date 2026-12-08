@@ -10,6 +10,8 @@
         <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1"><meta name="viewport" content="width=device-width, initial-scale=1" />
 
+<link rel="alternate" type="text/markdown" href="observability.html.md">
+<link rel="describedby" href="llms.txt">
         <title data-pagefind-weight="10.0">Observability (OpenTelemetry tracing) &mdash; apache-airflow-providers-common-ai Documentation</title>
     <link rel="stylesheet" href="_static/_gen/css/main.min.css" type="text/css" />
             <link rel="stylesheet" type="text/css" href="_static/pygments.css?v=b86133f3" />
@@ -369,7 +371,7 @@
 <div id="docs-version-selector" class="docs-version-selector sidebar__version-selector">
     <a class="dropdown-toggle" href="#" id="versionDropdown" role="button" data-bs-toggle="dropdown" aria-haspopup="true"
        aria-expanded="false">
-        <span class="version-label">Version: </span><span class="version">1.2.0</span>
+        <span class="version-label">Version: </span><span class="version">1.3.0</span>
     </a>
     <div class="dropdown-menu" aria-labelledby="versionDropdown">
         <div class="version-filter-wrapper">
@@ -430,6 +432,7 @@
 <li class="toctree-l1"><a class="reference internal" href="supported_services.html">Supported services</a></li>
 <li class="toctree-l1"><a class="reference internal" href="operators/index.html">Operators and decorators</a></li>
 <li class="toctree-l1"><a class="reference internal" href="toolsets/index.html">Toolsets</a></li>
+<li class="toctree-l1"><a class="reference internal" href="sandbox/index.html">Sandboxes</a></li>
 <li class="toctree-l1"><a class="reference internal" href="frameworks/index.html">Agent frameworks</a></li>
 <li class="toctree-l1"><a class="reference internal" href="rag_pipelines.html">Document and RAG pipelines</a></li>
 <li class="toctree-l1 current"><a class="reference internal" href="operations.html">Reliability and operations</a><ul class="current">
@@ -510,7 +513,7 @@
 <div id="docs-version-selector" class="docs-version-selector sidebar__version-selector">
     <a class="dropdown-toggle" href="#" id="versionDropdown" role="button" data-bs-toggle="dropdown" aria-haspopup="true"
        aria-expanded="false">
-        <span class="version-label">Version: </span><span class="version">1.2.0</span>
+        <span class="version-label">Version: </span><span class="version">1.3.0</span>
     </a>
     <div class="dropdown-menu" aria-labelledby="versionDropdown">
         <div class="version-filter-wrapper">
@@ -571,6 +574,7 @@
 <li class="toctree-l1"><a class="reference internal" href="supported_services.html">Supported services</a></li>
 <li class="toctree-l1"><a class="reference internal" href="operators/index.html">Operators and decorators</a></li>
 <li class="toctree-l1"><a class="reference internal" href="toolsets/index.html">Toolsets</a></li>
+<li class="toctree-l1"><a class="reference internal" href="sandbox/index.html">Sandboxes</a></li>
 <li class="toctree-l1"><a class="reference internal" href="frameworks/index.html">Agent frameworks</a></li>
 <li class="toctree-l1"><a class="reference internal" href="rag_pipelines.html">Document and RAG pipelines</a></li>
 <li class="toctree-l1 current"><a class="reference internal" href="operations.html">Reliability and operations</a><ul class="current">
@@ -740,7 +744,9 @@ file-analysis / schema-compare subclasses (and their decorator forms) additional
 task-instance identity on every GenAI span they emit: the five keys core
 tracing already puts on the task span (<code class="docutils literal notranslate"><span class="pre">airflow.dag_id</span></code>, <code class="docutils literal notranslate"><span class="pre">airflow.task_id</span></code>, <code class="docutils literal notranslate"><span class="pre">airflow.dag_run.run_id</span></code>,
 <code class="docutils literal notranslate"><span class="pre">airflow.task_instance.try_number</span></code>, <code class="docutils literal notranslate"><span class="pre">airflow.task_instance.map_index</span></code>) plus
-<code class="docutils literal notranslate"><span class="pre">airflow.task_instance.id</span></code> as the per-attempt run join key. So a span is
+<code class="docutils literal notranslate"><span class="pre">airflow.task_instance.id</span></code> as the per-attempt run join key. <code class="docutils literal notranslate"><span class="pre">AgentOperator</span></code> also
+stamps <code class="docutils literal notranslate"><span class="pre">airflow.common_ai.durable</span></code>, whether the operator made the run durable
+(<code class="docutils literal notranslate"><span class="pre">False</span></code> when an <code class="docutils literal notranslate"><span class="pre">AirflowDurability</span></code> capability you passed journals it). So a span is
 filterable by dag, task, run, attempt, or map index directly, without walking
 up to the parent span (OpenTelemetry children inherit trace context, not
 attributes).
@@ -762,11 +768,12 @@ attempt, so only the most recent attempt’s value survives, not each
 historical attempt’s. A downstream task can then reference the
 run (<code class="docutils literal notranslate"><span class="pre">ti.xcom_pull(task_ids=&quot;my_task&quot;,</span> <span class="pre">key=&quot;run_id&quot;)</span></code>) and a trace
 backend can join a task’s output to its agent trace without parsing logs.
-<code class="docutils literal notranslate"><span class="pre">AgentOperator</span></code> additionally: with <code class="docutils literal notranslate"><span class="pre">durable=True</span></code>, steps an attempt replays
+<code class="docutils literal notranslate"><span class="pre">AgentOperator</span></code> additionally: under durable execution (on by default for a task
+that can retry on Airflow 3.3 and later; see <a class="reference internal" href="durable_execution.html"><span class="doc">Durable execution</span></a>), steps an attempt replays
 from the cache are not part of <code class="docutils literal notranslate"><span class="pre">usage</span></code>; with <code class="docutils literal notranslate"><span class="pre">enable_hitl_review</span></code> the
 <code class="docutils literal notranslate"><span class="pre">run_id</span></code> and <code class="docutils literal notranslate"><span class="pre">usage</span></code> reflect the initial model run, not the human-feedback
 regenerations; and a run that resumes after a tool approval (see
-<a class="reference internal" href="tool_approval.html"><span class="doc">Approve an agent’s tool calls</span></a>) without <code class="docutils literal notranslate"><span class="pre">durable</span></code> continues as <code class="docutils literal notranslate"><span class="pre">&lt;task-instance</span> <span class="pre">id&gt;-resumed-&lt;n&gt;</span></code>
+<a class="reference internal" href="tool_approval.html"><span class="doc">Approve an agent’s tool calls</span></a>) without durable execution continues as <code class="docutils literal notranslate"><span class="pre">&lt;task-instance</span> <span class="pre">id&gt;-resumed-&lt;n&gt;</span></code>
 after pause <code class="docutils literal notranslate"><span class="pre">n</span></code>, which is the <code class="docutils literal notranslate"><span class="pre">run_id</span></code> the operator pushes, with <code class="docutils literal notranslate"><span class="pre">usage</span></code>
 covering every part.
 Airflow 2 has no task-instance id, so there the key is
@@ -802,7 +809,7 @@ span-level cost above, the tab’s number is a best-effort <code class="docutils
 provider-reported billing. With a custom XCom backend that keeps large values in external
 storage (e.g. <code class="docutils literal notranslate"><span class="pre">common.io</span></code> with <code class="docutils literal notranslate"><span class="pre">xcom_objectstorage_threshold</span></code> set low), the tab cannot
 show those values: the public XCom endpoint it calls returns the reference the backend
-stored in the database, since the API server never runs the backend’s
+stored in the database, since that endpoint never runs the backend’s
 <code class="docutils literal notranslate"><span class="pre">deserialize_value</span></code>. The tab lists the model name, usage or skills kept that way with
 their reference (e.g. an <code class="docutils literal notranslate"><span class="pre">s3://...</span></code> path) instead of rendering them. A model name that is
 itself a URI, such as one vLLM serves from <code class="docutils literal notranslate"><span class="pre">--model</span> <span class="pre">s3://...</span></code>, is listed that way too.</p>
@@ -905,7 +912,8 @@ holds.</p>
 <p>The identity attributes go on spans of the tracer provider that is installed when the block
 starts, so set up the framework’s own telemetry, such as <code class="docutils literal notranslate"><span class="pre">StrandsTelemetry</span></code>, before
 entering it. They follow the task through <code class="docutils literal notranslate"><span class="pre">asyncio</span></code>; ADK’s synchronous <code class="docutils literal notranslate"><span class="pre">Runner.run</span></code>
-runs the agent on a thread of its own that they do not reach, so use <code class="docutils literal notranslate"><span class="pre">run_async</span></code>.</p>
+runs the agent on a thread of its own, which they do not reach on ADK 2.9.1, so use
+<code class="docutils literal notranslate"><span class="pre">run_async</span></code>.</p>
 <p>The OpenAI Agents SDK traces runs with a system of its own, not OpenTelemetry. Register
 <a class="reference internal" href="_api/airflow/providers/common/ai/tools/openai_agents/index.html#airflow.providers.common.ai.tools.openai_agents.AirflowTraceProcessor" title="airflow.providers.common.ai.tools.openai_agents.AirflowTraceProcessor"><code class="xref py py-class docutils literal notranslate"><span class="pre">AirflowTraceProcessor</span></code></a> with it,
 and run the agent inside the block, to record its traces as spans under the task’s span
@@ -952,16 +960,16 @@ carries three tags:</p>
 </tr>
 <tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">framework</span></code></p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">pydantic_ai</span></code> for <code class="docutils literal notranslate"><span class="pre">AgentOperator</span></code> and your own Pydantic AI agents;
-<code class="docutils literal notranslate"><span class="pre">strands</span></code>, <code class="docutils literal notranslate"><span class="pre">adk</span></code>, <code class="docutils literal notranslate"><span class="pre">langchain</span></code>, <code class="docutils literal notranslate"><span class="pre">anthropic</span></code>, <code class="docutils literal notranslate"><span class="pre">openai_agents</span></code> or <code class="docutils literal notranslate"><span class="pre">claude_agent_sdk</span></code>
-for a call through that framework’s adapter;
+<code class="docutils literal notranslate"><span class="pre">strands</span></code>, <code class="docutils literal notranslate"><span class="pre">adk</span></code>, <code class="docutils literal notranslate"><span class="pre">langchain</span></code>, <code class="docutils literal notranslate"><span class="pre">anthropic</span></code>, <code class="docutils literal notranslate"><span class="pre">openai_agents</span></code>, <code class="docutils literal notranslate"><span class="pre">claude_agent_sdk</span></code> or
+<code class="docutils literal notranslate"><span class="pre">openai_codex</span></code> for a call through that framework’s adapter;
 <code class="docutils literal notranslate"><span class="pre">none</span></code> for a call to a toolset’s <code class="docutils literal notranslate"><span class="pre">airflow_tools()</span></code> made without an adapter.</p></td>
 </tr>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">outcome</span></code></p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">executed</span></code> when the call returned, <code class="docutils literal notranslate"><span class="pre">failed</span></code> when it raised (including a
 failure the model is asked to correct), and <code class="docutils literal notranslate"><span class="pre">replayed</span></code> when
-<code class="docutils literal notranslate"><span class="pre">AgentOperator(durable=True)</span></code> served the result from its cache on a retry. A call
-whose arguments fail validation never reaches the toolset and is not counted, and
-neither is a call that pauses the run until a person approves it.</p></td>
+<code class="docutils literal notranslate"><span class="pre">AgentOperator</span></code> under durable execution served the result from its cache on a
+retry. A call whose arguments fail validation never reaches the toolset and is not
+counted, and neither is a call that pauses the run until a person approves it.</p></td>
 </tr>
 </tbody>
 </table>
@@ -1274,7 +1282,7 @@ counted.</p>
     <script src="_static/_gen/external/js/jquery-3.4.1.min.js" integrity="sha256-CSXorXvZcTkaix6Yvo6HppcZGetbYMGWSFlBw8HfCJo=" crossorigin="anonymous"></script>
     <script src="_static/_gen/external/js/popper-2.11.8.min.js"></script>
     <script src="_static/_gen/external/js/bootstrap-5.3.3.min.js"></script>
-        <script src="_static/documentation_options.js?v=6efca38a"></script>
+        <script src="_static/documentation_options.js?v=1f29e9d3"></script>
         <script src="_static/doctools.js?v=fd6eb6e6"></script>
         <script src="_static/sphinx_highlight.js?v=6ffebe34"></script>
         <script src="_static/clipboard.min.js?v=a7894cd8"></script>

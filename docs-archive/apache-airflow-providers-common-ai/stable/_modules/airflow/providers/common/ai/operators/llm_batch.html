@@ -366,7 +366,7 @@
 <div id="docs-version-selector" class="docs-version-selector sidebar__version-selector">
     <a class="dropdown-toggle" href="#" id="versionDropdown" role="button" data-bs-toggle="dropdown" aria-haspopup="true"
        aria-expanded="false">
-        <span class="version-label">Version: </span><span class="version">1.2.0</span>
+        <span class="version-label">Version: </span><span class="version">1.3.0</span>
     </a>
     <div class="dropdown-menu" aria-labelledby="versionDropdown">
         <div class="version-filter-wrapper">
@@ -427,6 +427,7 @@
 <li class="toctree-l1"><a class="reference internal" href="../../../../../../supported_services.html">Supported services</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../../../../../operators/index.html">Operators and decorators</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../../../../../toolsets/index.html">Toolsets</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../../../../../sandbox/index.html">Sandboxes</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../../../../../frameworks/index.html">Agent frameworks</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../../../../../rag_pipelines.html">Document and RAG pipelines</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../../../../../operations.html">Reliability and operations</a></li>
@@ -500,7 +501,7 @@
 <div id="docs-version-selector" class="docs-version-selector sidebar__version-selector">
     <a class="dropdown-toggle" href="#" id="versionDropdown" role="button" data-bs-toggle="dropdown" aria-haspopup="true"
        aria-expanded="false">
-        <span class="version-label">Version: </span><span class="version">1.2.0</span>
+        <span class="version-label">Version: </span><span class="version">1.3.0</span>
     </a>
     <div class="dropdown-menu" aria-labelledby="versionDropdown">
         <div class="version-filter-wrapper">
@@ -561,6 +562,7 @@
 <li class="toctree-l1"><a class="reference internal" href="../../../../../../supported_services.html">Supported services</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../../../../../operators/index.html">Operators and decorators</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../../../../../toolsets/index.html">Toolsets</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../../../../../sandbox/index.html">Sandboxes</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../../../../../frameworks/index.html">Agent frameworks</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../../../../../rag_pipelines.html">Document and RAG pipelines</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../../../../../operations.html">Reliability and operations</a></li>
@@ -746,6 +748,7 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
 <span class="c1">#: Batch jobs run for minutes to hours; polling faster than this buys nothing and only adds</span>
 <span class="c1">#: load on the provider's status endpoint and on the triggerer's thread pool.</span>
 <span class="n">_MIN_POLL_INTERVAL</span> <span class="o">=</span> <span class="mi">30</span>
+<span class="n">_DEFAULT_COMPLETION_WINDOW</span> <span class="o">=</span> <span class="s2">"24h"</span>
 
 <span class="n">_STALE_STATE_POLICIES</span> <span class="o">=</span> <span class="p">(</span><span class="s2">"cancel_and_resubmit"</span><span class="p">,</span> <span class="s2">"fail"</span><span class="p">)</span>
 <span class="n">_ORPHANED_INTENT_POLICIES</span> <span class="o">=</span> <span class="p">(</span><span class="s2">"resubmit"</span><span class="p">,</span> <span class="s2">"fail"</span><span class="p">)</span>
@@ -757,7 +760,7 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
 <span class="w">    </span><span class="sd">"""</span>
 <span class="sd">    Submit prompts as a provider batch job and land results on object storage.</span>
 
-<span class="sd">    Routes to the OpenAI or Anthropic batch API based on ``model_id``'s</span>
+<span class="sd">    Routes to the OpenAI, Anthropic or Gemini batch API based on ``model_id``'s</span>
 <span class="sd">    ``"&lt;provider&gt;:&lt;model&gt;"`` prefix (see</span>
 <span class="sd">    :mod:`~airflow.providers.common.ai.batch.dispatch`). Unlike</span>
 <span class="sd">    :class:`~airflow.providers.common.ai.operators.llm.LLMOperator`, results</span>
@@ -784,9 +787,10 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
 <span class="sd">    :param llm_conn_id: Connection ID for the LLM provider. Must be a</span>
 <span class="sd">        ``pydanticai`` connection today.</span>
 <span class="sd">    :param model_id: Model identifier as ``"&lt;provider&gt;:&lt;model&gt;"`` (e.g.</span>
-<span class="sd">        ``"openai:gpt-5"``). Falls back to the connection's Model field, as</span>
+<span class="sd">        ``"openai:gpt-6.1-sol"``). Falls back to the connection's Model field, as</span>
 <span class="sd">        ``LLMOperator`` does. A bare name takes the connection's Default</span>
-<span class="sd">        Provider, and ``openai-chat:`` selects the OpenAI adapter.</span>
+<span class="sd">        Provider, and ``openai-chat:`` selects the OpenAI adapter, which runs the</span>
+<span class="sd">        batch on the Responses API.</span>
 <span class="sd">    :param system_prompt: System-level instructions applied to every request</span>
 <span class="sd">        that does not set its own ``system_prompt`` override.</span>
 <span class="sd">    :param output_type: Expected output type. Default ``str``. Set to a</span>
@@ -794,12 +798,14 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
 <span class="sd">        supports) for structured output; every result row is plain JSON.</span>
 <span class="sd">    :param max_tokens: Output token cap for requests that do not set their</span>
 <span class="sd">        own. Sent as ``max_tokens`` to Anthropic and as</span>
-<span class="sd">        ``max_completion_tokens`` to OpenAI.</span>
-<span class="sd">    :param request_params: Extra body parameters merged into every request</span>
+<span class="sd">        ``max_output_tokens`` to OpenAI.</span>
+<span class="sd">    :param request_params: Extra parameters for every request</span>
 <span class="sd">        (e.g. ``{"temperature": 0.2}``); a request's own ``params`` wins on</span>
 <span class="sd">        conflicting keys. The keys the operator manages (``model``, the</span>
 <span class="sd">        messages, the token cap and the structured-output directive) cannot</span>
-<span class="sd">        be overridden from here.</span>
+<span class="sd">        be overridden from here. OpenAI and Anthropic take sampling and provider-prefixed</span>
+<span class="sd">        (``openai_*``, ``anthropic_*``) keys as typed settings and merge every other</span>
+<span class="sd">        key into the request body. Gemini accepts typed settings only.</span>
 <span class="sd">        Templated: every string inside the dict is rendered, and Jinja hands back</span>
 <span class="sd">        a string, so a numeric parameter written as a template needs</span>
 <span class="sd">        ``render_template_as_native_obj=True`` on the Dag.</span>
@@ -834,11 +840,12 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
 <span class="sd">    :param on_orphaned_intent: What to do when a previous attempt recorded</span>
 <span class="sd">        its intent to submit but no batch id, and the provider-side lookup</span>
 <span class="sd">        finds no matching batch: ``"resubmit"`` (default) submits a new</span>
-<span class="sd">        batch; ``"fail"`` raises instead. Anthropic offers no such lookup, so</span>
-<span class="sd">        ``"resubmit"`` may pay twice there if the original request did reach</span>
-<span class="sd">        the provider.</span>
-<span class="sd">    :param completion_window: OpenAI-specific completion window. Only</span>
-<span class="sd">        ``"24h"`` is offered by the API today. Ignored by Anthropic.</span>
+<span class="sd">        batch; ``"fail"`` raises instead. The built-in adapters offer no such</span>
+<span class="sd">        lookup, so ``"resubmit"`` may pay twice if the original request did</span>
+<span class="sd">        reach the provider.</span>
+<span class="sd">    :param completion_window: Completion window for an adapter that lets the caller choose</span>
+<span class="sd">        one. Only ``"24h"`` is offered by the providers today, and the built-in adapters</span>
+<span class="sd">        ignore it, warning when it is set to anything else.</span>
 <span class="sd">    """</span>
 
 <div class="viewcode-block" id="LLMBatchOperator.template_fields">
@@ -872,7 +879,7 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
         <span class="n">fail_on_partial_error</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span>
         <span class="n">on_stale_state</span><span class="p">:</span> <span class="n">Literal</span><span class="p">[</span><span class="s2">"cancel_and_resubmit"</span><span class="p">,</span> <span class="s2">"fail"</span><span class="p">]</span> <span class="o">=</span> <span class="s2">"cancel_and_resubmit"</span><span class="p">,</span>
         <span class="n">on_orphaned_intent</span><span class="p">:</span> <span class="n">Literal</span><span class="p">[</span><span class="s2">"resubmit"</span><span class="p">,</span> <span class="s2">"fail"</span><span class="p">]</span> <span class="o">=</span> <span class="s2">"resubmit"</span><span class="p">,</span>
-        <span class="n">completion_window</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"24h"</span><span class="p">,</span>
+        <span class="n">completion_window</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="n">_DEFAULT_COMPLETION_WINDOW</span><span class="p">,</span>
         <span class="o">**</span><span class="n">kwargs</span><span class="p">:</span> <span class="n">Any</span><span class="p">,</span>
     <span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
         <span class="nb">super</span><span class="p">()</span><span class="o">.</span><span class="fm">__init__</span><span class="p">(</span><span class="o">**</span><span class="n">kwargs</span><span class="p">)</span>
@@ -963,6 +970,10 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
 <a class="viewcode-back" href="../../../../../../_api/airflow/providers/common/ai/operators/llm_batch/index.html#airflow.providers.common.ai.operators.llm_batch.LLMBatchOperator.batch_id">[docs]</a>
         <span class="bp">self</span><span class="o">.</span><span class="n">batch_id</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span></div>
 
+<div class="viewcode-block" id="LLMBatchOperator.batch_handle">
+<a class="viewcode-back" href="../../../../../../_api/airflow/providers/common/ai/operators/llm_batch/index.html#airflow.providers.common.ai.operators.llm_batch.LLMBatchOperator.batch_handle">[docs]</a>
+        <span class="bp">self</span><span class="o">.</span><span class="n">batch_handle</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span></div>
+
 
     <span class="nd">@staticmethod</span>
     <span class="k">def</span><span class="w"> </span><span class="nf">_normalize_requests</span><span class="p">(</span><span class="n">requests</span><span class="p">:</span> <span class="n">Any</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">[</span><span class="n">BatchRequest</span><span class="p">]:</span>
@@ -1018,10 +1029,16 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
     <span class="k">def</span><span class="w"> </span><span class="nf">_connection</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Connection</span><span class="p">:</span>
         <span class="k">return</span> <span class="n">BaseHook</span><span class="o">.</span><span class="n">get_connection</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">llm_conn_id</span><span class="p">)</span>
 
-    <span class="k">def</span><span class="w"> </span><span class="nf">_build_adapter</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">conn</span><span class="p">:</span> <span class="n">Connection</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">tuple</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">BatchAdapter</span><span class="p">]:</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">_build_adapter</span><span class="p">(</span>
+        <span class="bp">self</span><span class="p">,</span> <span class="n">conn</span><span class="p">:</span> <span class="n">Connection</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">batch_handle</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
+    <span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">tuple</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">BatchAdapter</span><span class="p">]:</span>
         <span class="n">conn</span> <span class="o">=</span> <span class="n">conn</span> <span class="ow">or</span> <span class="bp">self</span><span class="o">.</span><span class="n">_connection</span><span class="p">()</span>
-        <span class="n">adapter_cls</span> <span class="o">=</span> <span class="n">dispatch</span><span class="o">.</span><span class="n">get_adapter_class</span><span class="p">(</span><span class="n">conn</span><span class="o">.</span><span class="n">conn_type</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">_resolve_model_id</span><span class="p">(</span><span class="n">conn</span><span class="p">))</span>
-        <span class="k">return</span> <span class="n">adapter_cls</span><span class="o">.</span><span class="n">name</span><span class="p">,</span> <span class="n">dispatch</span><span class="o">.</span><span class="n">build_adapter_from_connection</span><span class="p">(</span><span class="n">adapter_cls</span><span class="o">.</span><span class="n">name</span><span class="p">,</span> <span class="n">conn</span><span class="p">)</span>
+        <span class="n">model_id</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_resolve_model_id</span><span class="p">(</span><span class="n">conn</span><span class="p">)</span>
+        <span class="n">adapter_cls</span> <span class="o">=</span> <span class="n">dispatch</span><span class="o">.</span><span class="n">get_adapter_class</span><span class="p">(</span><span class="n">conn</span><span class="o">.</span><span class="n">conn_type</span><span class="p">,</span> <span class="n">model_id</span><span class="p">)</span>
+        <span class="n">adapter</span> <span class="o">=</span> <span class="n">dispatch</span><span class="o">.</span><span class="n">build_adapter_from_connection</span><span class="p">(</span>
+            <span class="n">adapter_cls</span><span class="o">.</span><span class="n">name</span><span class="p">,</span> <span class="n">conn</span><span class="p">,</span> <span class="n">model_id</span><span class="o">=</span><span class="n">model_id</span><span class="p">,</span> <span class="n">batch_handle</span><span class="o">=</span><span class="n">batch_handle</span>
+        <span class="p">)</span>
+        <span class="k">return</span> <span class="n">adapter_cls</span><span class="o">.</span><span class="n">name</span><span class="p">,</span> <span class="n">adapter</span>
 
     <span class="nd">@staticmethod</span>
     <span class="k">def</span><span class="w"> </span><span class="nf">_identity</span><span class="p">(</span><span class="n">context</span><span class="p">:</span> <span class="n">Context</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">tuple</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]:</span>
@@ -1045,10 +1062,14 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
             <span class="k">if</span> <span class="n">request</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"model"</span><span class="p">):</span>
                 <span class="n">request</span><span class="p">[</span><span class="s2">"model"</span><span class="p">]</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_qualify_model_id</span><span class="p">(</span><span class="n">request</span><span class="p">[</span><span class="s2">"model"</span><span class="p">],</span> <span class="n">conn</span><span class="p">)</span>
         <span class="n">model_id</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_resolve_model_id</span><span class="p">(</span><span class="n">conn</span><span class="p">)</span>
-        <span class="n">adapter_name</span><span class="p">,</span> <span class="n">adapter</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_build_adapter</span><span class="p">(</span><span class="n">conn</span><span class="p">)</span>
         <span class="n">_</span><span class="p">,</span> <span class="n">bare_model</span> <span class="o">=</span> <span class="n">dispatch</span><span class="o">.</span><span class="n">split_model_id</span><span class="p">(</span><span class="n">model_id</span><span class="p">)</span>
 
         <span class="n">key</span><span class="p">,</span> <span class="n">key16</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_identity</span><span class="p">(</span><span class="n">context</span><span class="p">)</span>
+        <span class="n">result_path_osp</span> <span class="o">=</span> <span class="n">ObjectStoragePath</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">result_path</span><span class="p">)</span>
+        <span class="n">record</span> <span class="o">=</span> <span class="n">state</span><span class="o">.</span><span class="n">read_state</span><span class="p">(</span><span class="n">result_path_osp</span><span class="p">,</span> <span class="n">key</span><span class="p">)</span>
+        <span class="n">adapter_name</span><span class="p">,</span> <span class="n">adapter</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_build_adapter</span><span class="p">(</span>
+            <span class="n">conn</span><span class="p">,</span> <span class="n">batch_handle</span><span class="o">=</span><span class="n">record</span><span class="o">.</span><span class="n">provider_handle</span> <span class="k">if</span> <span class="n">record</span> <span class="k">else</span> <span class="kc">None</span>
+        <span class="p">)</span>
         <span class="n">fingerprint</span> <span class="o">=</span> <span class="n">state</span><span class="o">.</span><span class="n">compute_fingerprint</span><span class="p">(</span>
             <span class="n">requests</span><span class="o">=</span><span class="n">requests</span><span class="p">,</span>
             <span class="n">llm_conn_id</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">llm_conn_id</span><span class="p">,</span>
@@ -1071,8 +1092,6 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
                 <span class="n">request_params</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">request_params</span><span class="p">,</span>
             <span class="p">)</span>
 
-            <span class="n">result_path_osp</span> <span class="o">=</span> <span class="n">ObjectStoragePath</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">result_path</span><span class="p">)</span>
-            <span class="n">record</span> <span class="o">=</span> <span class="n">state</span><span class="o">.</span><span class="n">read_state</span><span class="p">(</span><span class="n">result_path_osp</span><span class="p">,</span> <span class="n">key</span><span class="p">)</span>
             <span class="n">reattach_batch_id</span><span class="p">,</span> <span class="n">reattach_submitted_at</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_resolve_reattach_target</span><span class="p">(</span>
                 <span class="n">record</span><span class="p">,</span>
                 <span class="n">adapter</span><span class="o">=</span><span class="n">adapter</span><span class="p">,</span>
@@ -1091,6 +1110,7 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
                 <span class="n">batch_state</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_get_recorded_batch</span><span class="p">(</span><span class="n">adapter</span><span class="p">,</span> <span class="n">reattach_batch_id</span><span class="p">)</span>
                 <span class="k">if</span> <span class="n">batch_state</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
                     <span class="bp">self</span><span class="o">.</span><span class="n">batch_id</span> <span class="o">=</span> <span class="n">reattach_batch_id</span>
+                    <span class="bp">self</span><span class="o">.</span><span class="n">batch_handle</span> <span class="o">=</span> <span class="n">record</span><span class="o">.</span><span class="n">provider_handle</span> <span class="k">if</span> <span class="n">record</span> <span class="k">else</span> <span class="kc">None</span>
                     <span class="bp">self</span><span class="o">.</span><span class="n">_push_batch_id_xcom</span><span class="p">(</span><span class="n">context</span><span class="p">)</span>
                     <span class="k">if</span> <span class="n">batch_state</span><span class="o">.</span><span class="n">status</span> <span class="o">!=</span> <span class="s2">"in_progress"</span><span class="p">:</span>
                         <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">_handle_event</span><span class="p">(</span>
@@ -1101,6 +1121,8 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
                         <span class="n">adapter_name</span><span class="o">=</span><span class="n">adapter_name</span><span class="p">,</span>
                         <span class="n">adapter</span><span class="o">=</span><span class="n">adapter</span><span class="p">,</span>
                         <span class="n">batch_id</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">batch_id</span><span class="p">,</span>
+                        <span class="n">batch_handle</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">batch_handle</span><span class="p">,</span>
+                        <span class="n">model_id</span><span class="o">=</span><span class="n">model_id</span><span class="p">,</span>
                         <span class="n">key</span><span class="o">=</span><span class="n">key</span><span class="p">,</span>
                         <span class="n">spec</span><span class="o">=</span><span class="n">spec</span><span class="p">,</span>
                         <span class="n">submitted_at</span><span class="o">=</span><span class="n">reattach_submitted_at</span> <span class="ow">or</span> <span class="n">datetime</span><span class="o">.</span><span class="n">now</span><span class="p">(</span><span class="n">UTC</span><span class="p">)</span><span class="o">.</span><span class="n">isoformat</span><span class="p">(),</span>
@@ -1117,6 +1139,15 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
                 <span class="n">output_schema_digest</span><span class="o">=</span><span class="n">output_schema_digest</span><span class="p">,</span>
                 <span class="n">intent_at</span><span class="o">=</span><span class="n">intent_at</span><span class="p">,</span>
             <span class="p">)</span>
+            <span class="k">if</span> <span class="p">(</span>
+                <span class="bp">self</span><span class="o">.</span><span class="n">completion_window</span> <span class="o">!=</span> <span class="n">_DEFAULT_COMPLETION_WINDOW</span>
+                <span class="ow">and</span> <span class="ow">not</span> <span class="n">adapter</span><span class="o">.</span><span class="n">supports_completion_window</span>
+            <span class="p">):</span>
+                <span class="bp">self</span><span class="o">.</span><span class="n">log</span><span class="o">.</span><span class="n">warning</span><span class="p">(</span>
+                    <span class="s2">"completion_window=</span><span class="si">%r</span><span class="s2"> is ignored: </span><span class="si">%s</span><span class="s2"> batches run on the provider's default window."</span><span class="p">,</span>
+                    <span class="bp">self</span><span class="o">.</span><span class="n">completion_window</span><span class="p">,</span>
+                    <span class="n">adapter_name</span><span class="p">,</span>
+                <span class="p">)</span>
             <span class="n">submit_result</span> <span class="o">=</span> <span class="n">adapter</span><span class="o">.</span><span class="n">submit</span><span class="p">(</span>
                 <span class="n">requests</span><span class="p">,</span>
                 <span class="n">model</span><span class="o">=</span><span class="n">bare_model</span><span class="p">,</span>
@@ -1143,8 +1174,10 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
                 <span class="n">provider_input_ref</span><span class="o">=</span><span class="n">submit_result</span><span class="o">.</span><span class="n">provider_input_ref</span><span class="p">,</span>
                 <span class="n">request_count</span><span class="o">=</span><span class="nb">len</span><span class="p">(</span><span class="n">requests</span><span class="p">),</span>
                 <span class="n">submitted_at</span><span class="o">=</span><span class="n">submitted_at</span><span class="p">,</span>
+                <span class="n">provider_handle</span><span class="o">=</span><span class="n">submit_result</span><span class="o">.</span><span class="n">handle</span><span class="p">,</span>
             <span class="p">)</span>
             <span class="bp">self</span><span class="o">.</span><span class="n">batch_id</span> <span class="o">=</span> <span class="n">submit_result</span><span class="o">.</span><span class="n">batch_id</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">batch_handle</span> <span class="o">=</span> <span class="n">submit_result</span><span class="o">.</span><span class="n">handle</span>
             <span class="c1"># Observability only. XCom is cleared at the start of every retry, so recovery</span>
             <span class="c1"># never relies on reading this back.</span>
             <span class="bp">self</span><span class="o">.</span><span class="n">_push_batch_id_xcom</span><span class="p">(</span><span class="n">context</span><span class="p">)</span>
@@ -1156,6 +1189,8 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
                 <span class="n">adapter_name</span><span class="o">=</span><span class="n">adapter_name</span><span class="p">,</span>
                 <span class="n">adapter</span><span class="o">=</span><span class="n">adapter</span><span class="p">,</span>
                 <span class="n">batch_id</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">batch_id</span><span class="p">,</span>
+                <span class="n">batch_handle</span><span class="o">=</span><span class="n">submit_result</span><span class="o">.</span><span class="n">handle</span><span class="p">,</span>
+                <span class="n">model_id</span><span class="o">=</span><span class="n">model_id</span><span class="p">,</span>
                 <span class="n">key</span><span class="o">=</span><span class="n">key</span><span class="p">,</span>
                 <span class="n">spec</span><span class="o">=</span><span class="n">spec</span><span class="p">,</span>
                 <span class="n">submitted_at</span><span class="o">=</span><span class="n">submitted_at</span><span class="p">,</span>
@@ -1183,9 +1218,9 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
 <span class="w">        </span><span class="sd">"""</span>
 <span class="sd">        Decide whether this attempt re-attaches to a recorded batch, and which one.</span>
 
-<span class="sd">        Returns ``(batch_id, submitted_at)`` to re-attach to, or ``(None, None)``</span>
-<span class="sd">        to submit fresh. Handles the three recorded shapes: a matching batch,</span>
-<span class="sd">        a stale batch (input changed), and an intent record with no batch id.</span>
+<span class="sd">        Returns ``(batch_id, submitted_at)`` to re-attach to, or ``(None, None)`` to submit fresh.</span>
+<span class="sd">        Handles the three recorded shapes: a matching batch, a stale batch (input changed), and an</span>
+<span class="sd">        intent record with no batch id.</span>
 <span class="sd">        """</span>
         <span class="k">if</span> <span class="n">record</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
             <span class="k">return</span> <span class="kc">None</span><span class="p">,</span> <span class="kc">None</span>
@@ -1278,12 +1313,17 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
     <span class="k">def</span><span class="w"> </span><span class="nf">_cancel_recorded_batch</span><span class="p">(</span>
         <span class="bp">self</span><span class="p">,</span> <span class="n">record</span><span class="p">:</span> <span class="n">BatchStateRecord</span><span class="p">,</span> <span class="n">adapter</span><span class="p">:</span> <span class="n">BatchAdapter</span><span class="p">,</span> <span class="n">adapter_name</span><span class="p">:</span> <span class="nb">str</span>
     <span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
-<span class="w">        </span><span class="sd">"""Cancel a stale batch through the connection that owns it, which may differ from the current one."""</span>
+<span class="w">        </span><span class="sd">"""Cancel a stale batch through the connection and model that own it, which may differ from the current ones."""</span>
         <span class="n">owner</span><span class="p">:</span> <span class="n">BatchAdapter</span> <span class="o">=</span> <span class="n">adapter</span>
         <span class="n">own_adapter</span> <span class="o">=</span> <span class="kc">False</span>
         <span class="k">if</span> <span class="n">record</span><span class="o">.</span><span class="n">llm_conn_id</span> <span class="ow">and</span> <span class="p">(</span><span class="n">record</span><span class="o">.</span><span class="n">llm_conn_id</span> <span class="o">!=</span> <span class="bp">self</span><span class="o">.</span><span class="n">llm_conn_id</span> <span class="ow">or</span> <span class="n">record</span><span class="o">.</span><span class="n">adapter</span> <span class="o">!=</span> <span class="n">adapter_name</span><span class="p">):</span>
             <span class="k">try</span><span class="p">:</span>
-                <span class="n">owner</span> <span class="o">=</span> <span class="n">dispatch</span><span class="o">.</span><span class="n">build_adapter</span><span class="p">(</span><span class="n">record</span><span class="o">.</span><span class="n">adapter</span> <span class="ow">or</span> <span class="n">adapter_name</span><span class="p">,</span> <span class="n">llm_conn_id</span><span class="o">=</span><span class="n">record</span><span class="o">.</span><span class="n">llm_conn_id</span><span class="p">)</span>
+                <span class="n">owner</span> <span class="o">=</span> <span class="n">dispatch</span><span class="o">.</span><span class="n">build_adapter</span><span class="p">(</span>
+                    <span class="n">record</span><span class="o">.</span><span class="n">adapter</span> <span class="ow">or</span> <span class="n">adapter_name</span><span class="p">,</span>
+                    <span class="n">llm_conn_id</span><span class="o">=</span><span class="n">record</span><span class="o">.</span><span class="n">llm_conn_id</span><span class="p">,</span>
+                    <span class="n">model_id</span><span class="o">=</span><span class="n">record</span><span class="o">.</span><span class="n">model_id</span><span class="p">,</span>
+                    <span class="n">batch_handle</span><span class="o">=</span><span class="n">record</span><span class="o">.</span><span class="n">provider_handle</span><span class="p">,</span>
+                <span class="p">)</span>
                 <span class="n">own_adapter</span> <span class="o">=</span> <span class="kc">True</span>
             <span class="k">except</span> <span class="ne">Exception</span> <span class="k">as</span> <span class="n">e</span><span class="p">:</span>
                 <span class="bp">self</span><span class="o">.</span><span class="n">log</span><span class="o">.</span><span class="n">warning</span><span class="p">(</span>
@@ -1326,6 +1366,8 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
         <span class="n">adapter_name</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
         <span class="n">adapter</span><span class="p">:</span> <span class="n">BatchAdapter</span><span class="p">,</span>
         <span class="n">batch_id</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
+        <span class="n">batch_handle</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span><span class="p">,</span>
+        <span class="n">model_id</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span><span class="p">,</span>
         <span class="n">key</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
         <span class="n">spec</span><span class="p">:</span> <span class="n">OutputSpec</span><span class="p">,</span>
         <span class="n">submitted_at</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
@@ -1357,6 +1399,8 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
                     <span class="n">timeout</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">timeout</span><span class="p">,</span>
                     <span class="n">cancel_on_kill</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">cancel_on_kill</span><span class="p">,</span>
                     <span class="n">cancel_on_timeout</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">cancel_on_timeout</span><span class="p">,</span>
+                    <span class="n">model_id</span><span class="o">=</span><span class="n">model_id</span><span class="p">,</span>
+                    <span class="n">batch_handle</span><span class="o">=</span><span class="n">batch_handle</span><span class="p">,</span>
                 <span class="p">),</span>
                 <span class="n">method_name</span><span class="o">=</span><span class="s2">"execute_complete"</span><span class="p">,</span>
             <span class="p">)</span>
@@ -1430,31 +1474,28 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
         <span class="n">batch_id</span> <span class="o">=</span> <span class="n">event</span><span class="p">[</span><span class="s2">"batch_id"</span><span class="p">]</span>
         <span class="n">result_path_osp</span> <span class="o">=</span> <span class="n">ObjectStoragePath</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">result_path</span><span class="p">)</span>
 
-        <span class="k">if</span> <span class="n">status</span> <span class="ow">in</span> <span class="p">(</span><span class="s2">"success"</span><span class="p">,</span> <span class="s2">"expired"</span><span class="p">):</span>
+        <span class="k">if</span> <span class="n">status</span> <span class="ow">in</span> <span class="p">(</span><span class="s2">"success"</span><span class="p">,</span> <span class="s2">"expired"</span><span class="p">,</span> <span class="s2">"cancelled"</span><span class="p">):</span>
             <span class="n">manifest</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_land</span><span class="p">(</span>
                 <span class="n">result_path_osp</span><span class="p">,</span> <span class="n">batch_id</span><span class="o">=</span><span class="n">batch_id</span><span class="p">,</span> <span class="n">key</span><span class="o">=</span><span class="n">key</span><span class="p">,</span> <span class="n">spec</span><span class="o">=</span><span class="n">spec</span><span class="p">,</span> <span class="n">extra_counts</span><span class="o">=</span><span class="n">event</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"counts"</span><span class="p">)</span>
             <span class="p">)</span>
             <span class="bp">self</span><span class="o">.</span><span class="n">_log_landed</span><span class="p">(</span><span class="n">manifest</span><span class="p">)</span>
-            <span class="bp">self</span><span class="o">.</span><span class="n">_raise_if_partial</span><span class="p">(</span><span class="n">manifest</span><span class="p">)</span>
-            <span class="k">return</span> <span class="n">manifest</span>
-
-        <span class="k">if</span> <span class="n">status</span> <span class="o">==</span> <span class="s2">"cancelled"</span><span class="p">:</span>
-            <span class="n">manifest</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_land</span><span class="p">(</span>
-                <span class="n">result_path_osp</span><span class="p">,</span> <span class="n">batch_id</span><span class="o">=</span><span class="n">batch_id</span><span class="p">,</span> <span class="n">key</span><span class="o">=</span><span class="n">key</span><span class="p">,</span> <span class="n">spec</span><span class="o">=</span><span class="n">spec</span><span class="p">,</span> <span class="n">extra_counts</span><span class="o">=</span><span class="n">event</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"counts"</span><span class="p">)</span>
-            <span class="p">)</span>
-            <span class="bp">self</span><span class="o">.</span><span class="n">_log_landed</span><span class="p">(</span><span class="n">manifest</span><span class="p">)</span>
-            <span class="n">lost</span> <span class="o">=</span> <span class="n">manifest</span><span class="p">[</span><span class="s2">"counts"</span><span class="p">][</span><span class="s2">"cancelled"</span><span class="p">]</span> <span class="o">+</span> <span class="n">manifest</span><span class="p">[</span><span class="s2">"counts"</span><span class="p">][</span><span class="s2">"missing"</span><span class="p">]</span>
-            <span class="k">if</span> <span class="n">lost</span><span class="p">:</span>
-                <span class="c1"># The cancel was deliberate (ours or out of band), so there is nothing in flight to</span>
-                <span class="c1"># protect: clear the state so the next attempt submits fresh instead of re-landing</span>
-                <span class="c1"># the same truncated results as a success.</span>
-                <span class="n">state</span><span class="o">.</span><span class="n">delete_state</span><span class="p">(</span><span class="n">result_path_osp</span><span class="p">,</span> <span class="n">key</span><span class="p">)</span>
-                <span class="k">raise</span> <span class="n">LLMBatchCancelledError</span><span class="p">(</span>
-                    <span class="sa">f</span><span class="s2">"Batch </span><span class="si">{</span><span class="n">batch_id</span><span class="si">!r}</span><span class="s2"> was cancelled before </span><span class="si">{</span><span class="n">lost</span><span class="si">}</span><span class="s2"> of </span><span class="si">{</span><span class="n">manifest</span><span class="p">[</span><span class="s1">'request_count'</span><span class="p">]</span><span class="si">}</span><span class="s2"> requests "</span>
-                    <span class="sa">f</span><span class="s2">"completed (cancel_on_kill/cancel_on_timeout, or cancelled out of band). The results that "</span>
-                    <span class="sa">f</span><span class="s2">"did complete are at </span><span class="si">{</span><span class="n">manifest</span><span class="p">[</span><span class="s1">'result_uri'</span><span class="p">]</span><span class="si">}</span><span class="s2">. The recorded state was cleared, so a retry "</span>
-                    <span class="s2">"submits a new batch."</span>
-                <span class="p">)</span>
+            <span class="k">if</span> <span class="n">status</span> <span class="o">!=</span> <span class="s2">"expired"</span><span class="p">:</span>
+                <span class="c1"># Whether requests were cancelled is only known once the results are read: a provider</span>
+                <span class="c1"># that reports an ended batch (Anthropic) does not say it was cancelled. Requests the</span>
+                <span class="c1"># results never listed count as lost only when the job itself said it was cancelled.</span>
+                <span class="n">counts</span> <span class="o">=</span> <span class="n">manifest</span><span class="p">[</span><span class="s2">"counts"</span><span class="p">]</span>
+                <span class="n">lost</span> <span class="o">=</span> <span class="n">counts</span><span class="p">[</span><span class="s2">"cancelled"</span><span class="p">]</span> <span class="o">+</span> <span class="p">(</span><span class="n">counts</span><span class="p">[</span><span class="s2">"missing"</span><span class="p">]</span> <span class="k">if</span> <span class="n">status</span> <span class="o">==</span> <span class="s2">"cancelled"</span> <span class="k">else</span> <span class="mi">0</span><span class="p">)</span>
+                <span class="k">if</span> <span class="n">lost</span><span class="p">:</span>
+                    <span class="c1"># The cancel was deliberate (ours or out of band), so there is nothing in flight to</span>
+                    <span class="c1"># protect: clear the state so the next attempt submits fresh instead of re-landing</span>
+                    <span class="c1"># the same truncated results as a success.</span>
+                    <span class="n">state</span><span class="o">.</span><span class="n">delete_state</span><span class="p">(</span><span class="n">result_path_osp</span><span class="p">,</span> <span class="n">key</span><span class="p">)</span>
+                    <span class="k">raise</span> <span class="n">LLMBatchCancelledError</span><span class="p">(</span>
+                        <span class="sa">f</span><span class="s2">"Batch </span><span class="si">{</span><span class="n">batch_id</span><span class="si">!r}</span><span class="s2"> was cancelled before </span><span class="si">{</span><span class="n">lost</span><span class="si">}</span><span class="s2"> of </span><span class="si">{</span><span class="n">manifest</span><span class="p">[</span><span class="s1">'request_count'</span><span class="p">]</span><span class="si">}</span><span class="s2"> "</span>
+                        <span class="sa">f</span><span class="s2">"requests completed (cancel_on_kill/cancel_on_timeout, or cancelled out of band). "</span>
+                        <span class="sa">f</span><span class="s2">"The results that did complete are at </span><span class="si">{</span><span class="n">manifest</span><span class="p">[</span><span class="s1">'result_uri'</span><span class="p">]</span><span class="si">}</span><span class="s2">. The recorded state "</span>
+                        <span class="s2">"was cleared, so a retry submits a new batch."</span>
+                    <span class="p">)</span>
             <span class="bp">self</span><span class="o">.</span><span class="n">_raise_if_partial</span><span class="p">(</span><span class="n">manifest</span><span class="p">)</span>
             <span class="k">return</span> <span class="n">manifest</span>
 
@@ -1520,7 +1561,13 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
             <span class="p">)</span>
         <span class="n">llm_conn_id</span> <span class="o">=</span> <span class="n">record</span><span class="o">.</span><span class="n">llm_conn_id</span> <span class="ow">or</span> <span class="bp">self</span><span class="o">.</span><span class="n">llm_conn_id</span>
         <span class="n">model_id</span> <span class="o">=</span> <span class="n">record</span><span class="o">.</span><span class="n">model_id</span> <span class="k">if</span> <span class="n">record</span><span class="o">.</span><span class="n">model_id</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="k">else</span> <span class="bp">self</span><span class="o">.</span><span class="n">model_id</span>
-        <span class="n">adapter</span> <span class="o">=</span> <span class="n">dispatch</span><span class="o">.</span><span class="n">build_adapter</span><span class="p">(</span><span class="n">record</span><span class="o">.</span><span class="n">adapter</span> <span class="ow">or</span> <span class="s2">""</span><span class="p">,</span> <span class="n">llm_conn_id</span><span class="o">=</span><span class="n">llm_conn_id</span><span class="p">)</span>
+        <span class="n">adapter</span> <span class="o">=</span> <span class="n">dispatch</span><span class="o">.</span><span class="n">build_adapter</span><span class="p">(</span>
+            <span class="n">record</span><span class="o">.</span><span class="n">adapter</span> <span class="ow">or</span> <span class="s2">""</span><span class="p">,</span>
+            <span class="n">llm_conn_id</span><span class="o">=</span><span class="n">llm_conn_id</span><span class="p">,</span>
+            <span class="n">model_id</span><span class="o">=</span><span class="n">model_id</span><span class="p">,</span>
+            <span class="n">batch_handle</span><span class="o">=</span><span class="n">record</span><span class="o">.</span><span class="n">provider_handle</span><span class="p">,</span>
+            <span class="n">output_spec</span><span class="o">=</span><span class="n">spec</span><span class="p">,</span>
+        <span class="p">)</span>
         <span class="n">key16</span> <span class="o">=</span> <span class="n">state</span><span class="o">.</span><span class="n">key16</span><span class="p">(</span><span class="n">key</span><span class="p">)</span>
         <span class="n">destination</span> <span class="o">=</span> <span class="n">result_path_osp</span> <span class="o">/</span> <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">key16</span><span class="si">}</span><span class="s2">.jsonl"</span>
         <span class="k">try</span><span class="p">:</span>
@@ -1564,7 +1611,7 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
             <span class="k">return</span>
         <span class="n">adapter</span> <span class="o">=</span> <span class="kc">None</span>
         <span class="k">try</span><span class="p">:</span>
-            <span class="n">_</span><span class="p">,</span> <span class="n">adapter</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_build_adapter</span><span class="p">()</span>
+            <span class="n">_</span><span class="p">,</span> <span class="n">adapter</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_build_adapter</span><span class="p">(</span><span class="n">batch_handle</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">batch_handle</span><span class="p">)</span>
             <span class="n">adapter</span><span class="o">.</span><span class="n">cancel_batch</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">batch_id</span><span class="p">)</span>
             <span class="bp">self</span><span class="o">.</span><span class="n">log</span><span class="o">.</span><span class="n">info</span><span class="p">(</span><span class="s2">"on_kill: cancelled batch </span><span class="si">%s</span><span class="s2">"</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">batch_id</span><span class="p">)</span>
         <span class="k">except</span> <span class="ne">Exception</span> <span class="k">as</span> <span class="n">e</span><span class="p">:</span>
@@ -1833,7 +1880,7 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
     <script src="../../../../../../_static/_gen/external/js/jquery-3.4.1.min.js" integrity="sha256-CSXorXvZcTkaix6Yvo6HppcZGetbYMGWSFlBw8HfCJo=" crossorigin="anonymous"></script>
     <script src="../../../../../../_static/_gen/external/js/popper-2.11.8.min.js"></script>
     <script src="../../../../../../_static/_gen/external/js/bootstrap-5.3.3.min.js"></script>
-        <script src="../../../../../../_static/documentation_options.js?v=6efca38a"></script>
+        <script src="../../../../../../_static/documentation_options.js?v=1f29e9d3"></script>
         <script src="../../../../../../_static/doctools.js?v=fd6eb6e6"></script>
         <script src="../../../../../../_static/sphinx_highlight.js?v=6ffebe34"></script>
         <script src="../../../../../../_static/clipboard.min.js?v=a7894cd8"></script>

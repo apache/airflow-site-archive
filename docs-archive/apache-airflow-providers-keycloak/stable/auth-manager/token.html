@@ -369,7 +369,7 @@
 <div id="docs-version-selector" class="docs-version-selector sidebar__version-selector">
     <a class="dropdown-toggle" href="#" id="versionDropdown" role="button" data-bs-toggle="dropdown" aria-haspopup="true"
        aria-expanded="false">
-        <span class="version-label">Version: </span><span class="version">0.13.0</span>
+        <span class="version-label">Version: </span><span class="version">0.14.0</span>
     </a>
     <div class="dropdown-menu" aria-labelledby="versionDropdown">
         <div class="version-filter-wrapper">
@@ -485,7 +485,7 @@
 <div id="docs-version-selector" class="docs-version-selector sidebar__version-selector">
     <a class="dropdown-toggle" href="#" id="versionDropdown" role="button" data-bs-toggle="dropdown" aria-haspopup="true"
        aria-expanded="false">
-        <span class="version-label">Version: </span><span class="version">0.13.0</span>
+        <span class="version-label">Version: </span><span class="version">0.14.0</span>
     </a>
     <div class="dropdown-menu" aria-labelledby="versionDropdown">
         <div class="version-filter-wrapper">
@@ -666,8 +666,11 @@ To generate a JWT token, use the <code class="docutils literal notranslate"><spa
 <p>If a user or service needs to interact with the Airflow public API, they can create a token using their credentials.</p>
 <ul class="simple">
 <li><p><code class="docutils literal notranslate"><span class="pre">/auth/token</span></code>: Create token using username and password, client credentials, or a Keycloak-issued JWT assertion, with a <code class="docutils literal notranslate"><span class="pre">[config][api_auth]jwt_expiration_time</span></code> expiration time.</p></li>
-<li><p><code class="docutils literal notranslate"><span class="pre">/auth/token/cli</span></code>: Create token for Airflow CLI using username and password with a <code class="docutils literal notranslate"><span class="pre">[config][api_auth]jwt_cli_expiration_time</span></code> expiration time.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">/auth/token/cli</span></code>: Create token for command-line clients such as <code class="docutils literal notranslate"><span class="pre">airflowctl</span></code>, with a <code class="docutils literal notranslate"><span class="pre">[config][api_auth]jwt_cli_expiration_time</span></code> expiration time.
+Besides username and password, it supports token refresh and browser login, see <a class="reference internal" href="#keycloak-cli-browser-login"><span class="std std-ref">Command-line clients</span></a>.</p></li>
 </ul>
+<p>Both endpoints return <code class="docutils literal notranslate"><span class="pre">503</span></code> when Keycloak cannot be reached or answers with a server error. The client can try again
+later.</p>
 <section id="example">
 <h2>Example<a class="headerlink" href="#example" title="Link to this heading">¶</a></h2>
 <div class="highlight-bash notranslate"><div class="highlight"><pre><span></span><span class="nv">ENDPOINT_URL</span><span class="o">=</span><span class="s2">"http://localhost:8080"</span>
@@ -760,6 +763,100 @@ curl<span class="w"> </span>-s<span class="w"> </span><span class="s2">"</span><
 </pre></div>
 </div>
 </section>
+<section id="command-line-clients">
+<span id="keycloak-cli-browser-login"></span><h2>Command-line clients<a class="headerlink" href="#command-line-clients" title="Link to this heading">¶</a></h2>
+<p>Command-line clients such as <code class="docutils literal notranslate"><span class="pre">airflowctl</span></code> get their token from <code class="docutils literal notranslate"><span class="pre">/auth/token/cli</span></code>. Besides username and password,
+this endpoint offers three more ways to get a token:</p>
+<ul class="simple">
+<li><p><strong>Refresh</strong>: get fresh Keycloak tokens without logging in again.</p></li>
+<li><p><strong>Browser login</strong>: log in through Keycloak in the browser. It is turned off by default.</p></li>
+<li><p><strong>Device code login</strong>: log in through Keycloak on another device, for example when the client runs over SSH. It is
+turned off by default.</p></li>
+</ul>
+<p>Clients find out which of these the server offers by calling <code class="docutils literal notranslate"><span class="pre">GET</span> <span class="pre">/api/v2/auth/cli/metadata</span></code>.</p>
+<div class="admonition note">
+<p class="admonition-title">Note</p>
+<p>The metadata route exists on Airflow 3.5 and later. On earlier versions, refresh, browser and device code login
+still work when called directly, but clients such as <code class="docutils literal notranslate"><span class="pre">airflowctl</span></code> cannot discover them, so they cannot offer
+browser or device code login.</p>
+</div>
+<section id="refresh">
+<h3>Refresh<a class="headerlink" href="#refresh" title="Link to this heading">¶</a></h3>
+<p>A CLI token contains a Keycloak access token, which usually expires after a few minutes. To keep calling the API, the
+client exchanges its current CLI token for a new one:</p>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>curl<span class="w"> </span>-X<span class="w"> </span><span class="s1">'POST'</span><span class="w"> </span><span class="se">\</span>
+<span class="w">    </span><span class="s2">"</span><span class="si">${</span><span class="nv">ENDPOINT_URL</span><span class="si">}</span><span class="s2">/auth/token/cli"</span><span class="w"> </span><span class="se">\</span>
+<span class="w">    </span>-H<span class="w"> </span><span class="s1">'Content-Type: application/json'</span><span class="w"> </span><span class="se">\</span>
+<span class="w">    </span>-d<span class="w"> </span><span class="s1">'{"grant_type": "refresh_token", "token": "&lt;current CLI token&gt;"}'</span>
+</pre></div>
+</div>
+<p>The new token:</p>
+<ul class="simple">
+<li><p>never expires later than the current one, so refreshing never extends a session.</p></li>
+<li><p>lasts at most <code class="docutils literal notranslate"><span class="pre">[api_auth]</span> <span class="pre">jwt_cli_expiration_time</span></code>, so refreshing a longer-lived token from <code class="docutils literal notranslate"><span class="pre">/auth/token</span></code>
+shortens it.</p></li>
+<li><p>can expire up to a minute earlier than the current one, because its lifetime is rounded down to the minute. These
+minutes add up, so frequent refreshes end the session sooner.</p></li>
+</ul>
+<p>On Airflow 3.2 and later, the current token is revoked once the new one is issued. Airflow 3.0 and 3.1 cannot revoke
+tokens, so there the current token keeps working until it expires, even after logging out.</p>
+<p>A refresh fails with:</p>
+<ul class="simple">
+<li><p><code class="docutils literal notranslate"><span class="pre">403</span></code> when the token is expired or revoked, or the Keycloak session has ended. The user has to log in again.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">400</span></code> when Keycloak issued the token without a refresh token, which happens when “Use Refresh Tokens” is turned
+off in the Keycloak client. The user has to log in again.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">503</span></code> when Keycloak cannot be reached or answers with a server error. The client can try again later. Before
+Airflow 3.1.7, a server error returns <code class="docutils literal notranslate"><span class="pre">403</span></code> instead.</p></li>
+</ul>
+</section>
+<section id="browser-login">
+<h3>Browser login<a class="headerlink" href="#browser-login" title="Link to this heading">¶</a></h3>
+<p>Browser login uses the OAuth 2.0 authorization code flow with PKCE. To turn it on:</p>
+<ol class="arabic simple">
+<li><p>Set <code class="docutils literal notranslate"><span class="pre">[keycloak_auth_manager]</span> <span class="pre">cli_authorization_code_enabled</span> <span class="pre">=</span> <span class="pre">True</span></code>.</p></li>
+<li><p>In the Keycloak client, add <code class="docutils literal notranslate"><span class="pre">http://127.0.0.1/callback</span></code> and <code class="docutils literal notranslate"><span class="pre">http://[::1]/callback</span></code> to the valid redirect
+URIs. Keycloak ignores the port of loopback redirect URIs, as RFC 8252 requires, so the client can listen on any
+port.</p></li>
+<li><p>Leave PKCE turned off in the Keycloak client. Airflow requires it for command-line clients, and turning it on in
+Keycloak would break the web login, which does not use it.</p></li>
+</ol>
+<p>A login then goes like this:</p>
+<ol class="arabic simple">
+<li><p>The client listens on <code class="docutils literal notranslate"><span class="pre">http://127.0.0.1:&lt;port&gt;/callback</span></code> (or <code class="docutils literal notranslate"><span class="pre">[::1]</span></code>) and opens <code class="docutils literal notranslate"><span class="pre">/auth/login/cli</span></code> in the
+browser, with <code class="docutils literal notranslate"><span class="pre">redirect_uri</span></code>, <code class="docutils literal notranslate"><span class="pre">state</span></code>, <code class="docutils literal notranslate"><span class="pre">code_challenge</span></code> and <code class="docutils literal notranslate"><span class="pre">code_challenge_method=S256</span></code>.</p></li>
+<li><p>The user logs in to Keycloak, which redirects the browser to the client’s callback with <code class="docutils literal notranslate"><span class="pre">code</span></code> and <code class="docutils literal notranslate"><span class="pre">state</span></code>.</p></li>
+<li><p>The client sends <code class="docutils literal notranslate"><span class="pre">grant_type=authorization_code</span></code>, <code class="docutils literal notranslate"><span class="pre">code</span></code>, <code class="docutils literal notranslate"><span class="pre">code_verifier</span></code> and <code class="docutils literal notranslate"><span class="pre">redirect_uri</span></code> to
+<code class="docutils literal notranslate"><span class="pre">/auth/token/cli</span></code>, and gets its CLI token.</p></li>
+</ol>
+<p>Airflow refuses any challenge method other than <code class="docutils literal notranslate"><span class="pre">S256</span></code>, and any <code class="docutils literal notranslate"><span class="pre">redirect_uri</span></code> that is not a loopback callback
+like the one above.</p>
+</section>
+<section id="device-code-login">
+<h3>Device code login<a class="headerlink" href="#device-code-login" title="Link to this heading">¶</a></h3>
+<p>Device code login uses the OAuth 2.0 device authorization grant (RFC 8628). To turn it on:</p>
+<ol class="arabic simple">
+<li><p>Set <code class="docutils literal notranslate"><span class="pre">[keycloak_auth_manager]</span> <span class="pre">cli_device_code_enabled</span> <span class="pre">=</span> <span class="pre">True</span></code>.</p></li>
+<li><p>In the Keycloak client, turn on “OAuth 2.0 Device Authorization Grant”.</p></li>
+</ol>
+<p>A login then goes like this:</p>
+<ol class="arabic simple">
+<li><p>The client calls <code class="docutils literal notranslate"><span class="pre">POST</span> <span class="pre">/auth/token/cli/device</span></code>, with no body, and gets <code class="docutils literal notranslate"><span class="pre">device_code</span></code>, <code class="docutils literal notranslate"><span class="pre">user_code</span></code>,
+<code class="docutils literal notranslate"><span class="pre">verification_uri</span></code>, <code class="docutils literal notranslate"><span class="pre">verification_uri_complete</span></code>, <code class="docutils literal notranslate"><span class="pre">expires_in</span></code> and <code class="docutils literal notranslate"><span class="pre">interval</span></code>.</p></li>
+<li><p>The user opens <code class="docutils literal notranslate"><span class="pre">verification_uri</span></code> on any device, enters <code class="docutils literal notranslate"><span class="pre">user_code</span></code> and logs in to Keycloak.</p></li>
+<li><p>Every <code class="docutils literal notranslate"><span class="pre">interval</span></code> seconds, the client sends <code class="docutils literal notranslate"><span class="pre">grant_type=urn:ietf:params:oauth:grant-type:device_code</span></code> and
+<code class="docutils literal notranslate"><span class="pre">device_code</span></code> to <code class="docutils literal notranslate"><span class="pre">/auth/token/cli</span></code>, until it gets its CLI token.</p></li>
+</ol>
+<p>Until then, <code class="docutils literal notranslate"><span class="pre">/auth/token/cli</span></code> answers <code class="docutils literal notranslate"><span class="pre">400</span></code> with the RFC 8628 error code as <code class="docutils literal notranslate"><span class="pre">detail</span></code>:
+<code class="docutils literal notranslate"><span class="pre">authorization_pending</span></code> while the user has not approved the login yet, <code class="docutils literal notranslate"><span class="pre">slow_down</span></code> when the client polls too
+often, <code class="docutils literal notranslate"><span class="pre">access_denied</span></code> when the user refuses it and <code class="docutils literal notranslate"><span class="pre">expired_token</span></code> when the code expired. It answers <code class="docutils literal notranslate"><span class="pre">403</span></code>
+for an unknown or already used device code, and <code class="docutils literal notranslate"><span class="pre">503</span></code> when Keycloak cannot be reached.</p>
+<div class="admonition warning">
+<p class="admonition-title">Warning</p>
+<p>Anyone can start a device code login and send the code to someone else, who would log them in by approving it.
+Users should only approve codes they started themselves.</p>
+</div>
+</section>
+</section>
 </section>
 
 
@@ -839,6 +936,12 @@ curl<span class="w"> </span>-s<span class="w"> </span><span class="s2">"</span><
             <ul>
 <li><a class="reference internal" href="#">Generate JWT token with Keycloak auth manager</a><ul>
 <li><a class="reference internal" href="#example">Example</a></li>
+<li><a class="reference internal" href="#command-line-clients">Command-line clients</a><ul>
+<li><a class="reference internal" href="#refresh">Refresh</a></li>
+<li><a class="reference internal" href="#browser-login">Browser login</a></li>
+<li><a class="reference internal" href="#device-code-login">Device code login</a></li>
+</ul>
+</li>
 </ul>
 </li>
 </ul>
@@ -1058,7 +1161,7 @@ curl<span class="w"> </span>-s<span class="w"> </span><span class="s2">"</span><
     <script src="../_static/_gen/external/js/jquery-3.4.1.min.js" integrity="sha256-CSXorXvZcTkaix6Yvo6HppcZGetbYMGWSFlBw8HfCJo=" crossorigin="anonymous"></script>
     <script src="../_static/_gen/external/js/popper-2.11.8.min.js"></script>
     <script src="../_static/_gen/external/js/bootstrap-5.3.3.min.js"></script>
-        <script src="../_static/documentation_options.js?v=1019fba8"></script>
+        <script src="../_static/documentation_options.js?v=9e420a66"></script>
         <script src="../_static/doctools.js?v=fd6eb6e6"></script>
         <script src="../_static/sphinx_highlight.js?v=6ffebe34"></script>
         <script src="../_static/clipboard.min.js?v=a7894cd8"></script>

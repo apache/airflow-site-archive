@@ -71,6 +71,7 @@ Functions
 .. autoapisummary::
 
    airflow.providers.common.ai.durable.journal.build_task_storage
+   airflow.providers.common.ai.durable.journal.get_executing_step
    airflow.providers.common.ai.durable.journal.journal_scope
    airflow.providers.common.ai.durable.journal.find_active_journal
    airflow.providers.common.ai.durable.journal.current_journal
@@ -264,6 +265,16 @@ Module Contents
 
 
       The position the next claimed step will take.
+
+
+
+   .. py:method:: ran_steps()
+
+      Whether this attempt ran a step of this run that running it live again would repeat.
+
+      Any step it recorded counts, and any other step it started, even one that raised or is never
+      recorded: a tool or a capability's hook may act before raising. A model request that raised
+      does not, so a run ``ModelFallback`` moved off a failed request can go again.
 
 
 
@@ -483,7 +494,9 @@ Module Contents
       Make a retry ask the model again for the final answer of top-level run ``number``.
 
       See :meth:`DurableRun.ask_model_again`. The top-level runs after it followed from that
-      answer, so they are deleted: a retry starts them over.
+      answer, so they are deleted: a retry starts them over. A run not on the run list recorded
+      nothing, since a run's steps are written only once it is listed, and runs from its start
+      anyway; a note for it would be on no list either, so nothing would ever delete it.
 
 
 
@@ -504,15 +517,26 @@ Module Contents
 
 
 
+   .. py:method:: holds_steps()
+
+      Whether running the agent again without durable execution could repeat a step.
+
+      See :meth:`DurableRun.ran_steps`. A run an earlier attempt started counts too, as it may
+      hold steps this attempt has not reached.
+
+
+
    .. py:method:: cleanup()
 
       Delete the steps of every run in this attempt. Call only once the task's work has succeeded.
 
 
 
-   .. py:method:: log_summary(logger)
+   .. py:method:: log_summary(logger, *, mode)
 
       Log what this attempt replayed and recorded, and which steps a retry would run again.
+
+      :param mode: How durable execution was turned on, such as ``"on by default"``.
 
 
 
@@ -523,6 +547,11 @@ Module Contents
    On Airflow >= 3.3 the journal lives in the AIP-103 task state store, which handles
    persistence and large-value offload, so ``[common.ai] durable_cache_path`` is not
    needed. On older versions it is a JSON file under that ObjectStorage path.
+
+
+.. py:function:: get_executing_step()
+
+   Return the step whose work is running in this context, such as a tool call, or ``None``.
 
 
 .. py:function:: journal_scope(journal)

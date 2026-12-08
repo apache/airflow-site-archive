@@ -1,0 +1,137 @@
+airflow.providers.keycloak.auth_manager.services.token
+======================================================
+
+.. py:module:: airflow.providers.keycloak.auth_manager.services.token
+
+
+Attributes
+----------
+
+.. autoapisummary::
+
+   airflow.providers.keycloak.auth_manager.services.token.CLI_LOOPBACK_HOSTS
+   airflow.providers.keycloak.auth_manager.services.token.CLI_CALLBACK_PATH
+   airflow.providers.keycloak.auth_manager.services.token.DEVICE_CODE_CLIENT_ERRORS
+   airflow.providers.keycloak.auth_manager.services.token.log
+
+
+Functions
+---------
+
+.. autoapisummary::
+
+   airflow.providers.keycloak.auth_manager.services.token.build_keycloak_unavailable_error
+   airflow.providers.keycloak.auth_manager.services.token.translate_keycloak_outage
+   airflow.providers.keycloak.auth_manager.services.token.is_cli_loopback_redirect_uri
+   airflow.providers.keycloak.auth_manager.services.token.build_user_from_userinfo
+   airflow.providers.keycloak.auth_manager.services.token.create_token_for
+   airflow.providers.keycloak.auth_manager.services.token.create_jwt_federated_token
+   airflow.providers.keycloak.auth_manager.services.token.create_client_credentials_token
+   airflow.providers.keycloak.auth_manager.services.token.create_token_from_authorization_code
+   airflow.providers.keycloak.auth_manager.services.token.start_device_authorization
+   airflow.providers.keycloak.auth_manager.services.token.create_token_from_device_code
+   airflow.providers.keycloak.auth_manager.services.token.refresh_cli_token
+
+
+Module Contents
+---------------
+
+.. py:data:: CLI_LOOPBACK_HOSTS
+
+.. py:data:: CLI_CALLBACK_PATH
+   :value: '/callback'
+
+
+.. py:data:: DEVICE_CODE_CLIENT_ERRORS
+
+.. py:data:: log
+
+.. py:function:: build_keycloak_unavailable_error(error)
+
+.. py:function:: translate_keycloak_outage(rejected_detail = None)
+
+   Raise a ``503`` instead of a Keycloak error that :func:`is_keycloak_outage` matches.
+
+   With ``rejected_detail``, any other Keycloak error becomes a ``403`` with that detail.
+
+
+.. py:function:: is_cli_loopback_redirect_uri(redirect_uri)
+
+   Return whether ``redirect_uri`` is a loopback callback a command-line client listens on.
+
+
+.. py:function:: build_user_from_userinfo(client, tokens, *, is_service_account = False)
+
+   Build the Airflow user that Keycloak's UserInfo endpoint describes for ``tokens``.
+
+
+.. py:function:: create_token_for(username, password, expiration_time_in_seconds = conf.getint('api_auth', 'jwt_expiration_time'))
+
+.. py:function:: create_jwt_federated_token(assertion, expiration_time_in_seconds = conf.getint('api_auth', 'jwt_expiration_time'))
+
+   Create a token from a Keycloak access token obtained outside of Airflow.
+
+   This authentication flow accepts an access token issued by Keycloak through any
+   Keycloak-native mechanism (e.g. a "Signed JWT - Federated" client bound to an
+   external OIDC identity provider such as a Kubernetes ServiceAccount issuer, or AWS
+   IAM outbound identity federation). Airflow does not obtain the token on the caller's
+   behalf, the caller must obtain it directly from Keycloak's token endpoint. Airflow
+   verifies the token and calls Keycloak's UserInfo endpoint to validate it and retrieve
+   user information.
+
+   The token's signature, issuer, and audience are verified against this realm's JWKS.
+   The ``aud`` claim (a string or a list) must include this Airflow client's id, which
+   requires an Audience mapper on the federated client's scope in Keycloak. The calling
+   client (``azp``) must also appear in the ``jwt_federated_client_ids`` allow-list
+   below -- an ``aud`` match alone only proves the token was meant for Airflow, not
+   that the issuing client has been vetted for machine auth. Any Keycloak validation
+   error is returned as a generic ``403 Invalid Keycloak assertion`` response.
+
+
+.. py:function:: create_client_credentials_token(client_id, client_secret, expiration_time_in_seconds = conf.getint('api_auth', 'jwt_expiration_time'))
+
+   Create token using OAuth2 client_credentials grant type.
+
+   This authentication flow uses the provided client_id and client_secret
+   to obtain a token for a service account. The Keycloak client must have:
+   - Service accounts roles: ON
+   - Client Authentication: ON (confidential client)
+
+   The service account must be configured with the appropriate roles/permissions.
+
+   Only the client Airflow is configured to use is accepted. The route this is reached
+   from is unauthenticated, so without that restriction the credentials of any
+   confidential client in the realm would be usable to obtain an Airflow token.
+
+
+.. py:function:: create_token_from_authorization_code(code, code_verifier, redirect_uri, expiration_time_in_seconds)
+
+   Create a CLI token from an authorization code obtained through ``/login/cli``.
+
+   Keycloak checks ``code_verifier`` against the challenge ``/login/cli`` forwarded, so
+   the code is useless to anyone who intercepted it on the loopback redirect.
+
+
+.. py:function:: start_device_authorization()
+
+   Start a device code login of a command-line client and return Keycloak's RFC 8628 response.
+
+
+.. py:function:: create_token_from_device_code(device_code, expiration_time_in_seconds)
+
+   Create a CLI token from a device code that the user approved.
+
+   While the login is not approved, this raises a ``400`` whose ``detail`` is the RFC 8628 error code.
+
+
+.. py:function:: refresh_cli_token(token, expiration_time_in_seconds)
+
+   Create a CLI token with fresh Keycloak tokens from a CLI token that is still valid.
+
+   The new token expires no later than the old one, so refreshing never extends a CLI session, and
+   lasts at most ``expiration_time_in_seconds``, so a longer-lived API token does not refresh into a
+   CLI token outliving ``[api_auth] jwt_cli_expiration_time``. On Airflow 3.2+ the old token is
+   revoked; earlier versions have no token revocation, so it stays usable until it expires. Expired
+   and revoked tokens are refused by ``get_user_from_token``.
+
+

@@ -366,7 +366,7 @@
 <div id="docs-version-selector" class="docs-version-selector sidebar__version-selector">
     <a class="dropdown-toggle" href="#" id="versionDropdown" role="button" data-bs-toggle="dropdown" aria-haspopup="true"
        aria-expanded="false">
-        <span class="version-label">Version: </span><span class="version">9.41.0</span>
+        <span class="version-label">Version: </span><span class="version">9.42.0</span>
     </a>
     <div class="dropdown-menu" aria-labelledby="versionDropdown">
         <div class="version-filter-wrapper">
@@ -408,6 +408,7 @@
 <li class="toctree-l1"><a class="reference internal" href="../../../../../../index.html">Home</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../../../../../changelog.html">Changelog</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../../../../../security.html">Security</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../../../../../deprecation-policy.html">Deprecation policy</a></li>
 </ul>
 <p class="caption" role="heading"><span class="caption-text">Guides</span></p>
 <ul>
@@ -494,7 +495,7 @@
 <div id="docs-version-selector" class="docs-version-selector sidebar__version-selector">
     <a class="dropdown-toggle" href="#" id="versionDropdown" role="button" data-bs-toggle="dropdown" aria-haspopup="true"
        aria-expanded="false">
-        <span class="version-label">Version: </span><span class="version">9.41.0</span>
+        <span class="version-label">Version: </span><span class="version">9.42.0</span>
     </a>
     <div class="dropdown-menu" aria-labelledby="versionDropdown">
         <div class="version-filter-wrapper">
@@ -536,6 +537,7 @@
 <li class="toctree-l1"><a class="reference internal" href="../../../../../../index.html">Home</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../../../../../changelog.html">Changelog</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../../../../../security.html">Security</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../../../../../deprecation-policy.html">Deprecation policy</a></li>
 </ul>
 <p class="caption" role="heading"><span class="caption-text">Guides</span></p>
 <ul>
@@ -731,6 +733,9 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
         <span class="n">RawLogStream</span><span class="p">,</span>
         <span class="n">StreamingLogResponse</span><span class="p">,</span>
     <span class="p">)</span>
+
+
+<span class="n">_GET_LOG_EVENTS_MAX_LIMIT</span> <span class="o">=</span> <span class="mi">10_000</span>
 
 
 <div class="viewcode-block" id="json_serialize_legacy">
@@ -994,22 +999,37 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
 
 <div class="viewcode-block" id="CloudWatchRemoteLogIO.stream">
 <a class="viewcode-back" href="../../../../../../_api/airflow/providers/amazon/aws/log/cloudwatch_task_handler/index.html#airflow.providers.amazon.aws.log.cloudwatch_task_handler.CloudWatchRemoteLogIO.stream">[docs]</a>
-    <span class="k">def</span><span class="w"> </span><span class="nf">stream</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">relative_path</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">ti</span><span class="p">:</span> <span class="n">RuntimeTI</span> <span class="o">|</span> <span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">StreamingLogResponse</span><span class="p">:</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">stream</span><span class="p">(</span>
+        <span class="bp">self</span><span class="p">,</span> <span class="n">relative_path</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">ti</span><span class="p">:</span> <span class="n">RuntimeTI</span> <span class="o">|</span> <span class="kc">None</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">tail_lines</span><span class="p">:</span> <span class="nb">int</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
+    <span class="p">)</span> <span class="o">-&gt;</span> <span class="n">StreamingLogResponse</span><span class="p">:</span>
+<span class="w">        </span><span class="sd">"""</span>
+<span class="sd">        Read the stream at the path, or every stream under a path ending in ``/``.</span>
+
+<span class="sd">        With ``tail_lines``, read only the last ``tail_lines`` events of each stream, from its end.</span>
+<span class="sd">        """</span>
+        <span class="c1"># Read as a stream name, a directory would give a "No log stream found" notice as a log line.</span>
+        <span class="c1"># One that can't be listed raises, as the S3 reader does.</span>
+        <span class="n">names</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_list_log_stream_names</span><span class="p">(</span><span class="n">relative_path</span><span class="p">)</span> <span class="k">if</span> <span class="n">relative_path</span><span class="o">.</span><span class="n">endswith</span><span class="p">(</span><span class="s2">"/"</span><span class="p">)</span> <span class="k">else</span> <span class="p">[</span><span class="n">relative_path</span><span class="p">]</span>
+        <span class="n">messages</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="p">[]</span>
         <span class="n">logs</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="n">RawLogStream</span><span class="p">]</span> <span class="o">=</span> <span class="p">[]</span>
-        <span class="n">messages</span> <span class="o">=</span> <span class="p">[</span>
-            <span class="sa">f</span><span class="s2">"Reading remote log from Cloudwatch log_group: </span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">log_group</span><span class="si">}</span><span class="s2"> log_stream: </span><span class="si">{</span><span class="n">relative_path</span><span class="si">}</span><span class="s2">"</span>
-        <span class="p">]</span>
-        <span class="k">try</span><span class="p">:</span>
-            <span class="n">gen</span><span class="p">:</span> <span class="n">RawLogStream</span> <span class="o">=</span> <span class="p">(</span>
-                <span class="bp">self</span><span class="o">.</span><span class="n">_parse_log_event_as_dumped_json</span><span class="p">(</span><span class="n">event</span><span class="p">)</span>
-                <span class="k">for</span> <span class="n">event</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">get_cloudwatch_logs</span><span class="p">(</span><span class="n">relative_path</span><span class="p">,</span> <span class="n">ti</span><span class="p">)</span>
+        <span class="k">for</span> <span class="n">name</span> <span class="ow">in</span> <span class="n">names</span><span class="p">:</span>
+            <span class="n">messages</span><span class="o">.</span><span class="n">append</span><span class="p">(</span>
+                <span class="sa">f</span><span class="s2">"Reading remote log from Cloudwatch log_group: </span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">log_group</span><span class="si">}</span><span class="s2"> log_stream: </span><span class="si">{</span><span class="n">name</span><span class="si">}</span><span class="s2">"</span>
             <span class="p">)</span>
-            <span class="n">logs</span> <span class="o">=</span> <span class="p">[</span><span class="n">gen</span><span class="p">]</span>
-        <span class="k">except</span> <span class="ne">Exception</span> <span class="k">as</span> <span class="n">e</span><span class="p">:</span>
-            <span class="n">messages</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="nb">str</span><span class="p">(</span><span class="n">e</span><span class="p">))</span>
+            <span class="n">events</span> <span class="o">=</span> <span class="p">(</span>
+                <span class="bp">self</span><span class="o">.</span><span class="n">get_cloudwatch_logs</span><span class="p">(</span><span class="n">name</span><span class="p">,</span> <span class="n">ti</span><span class="p">)</span>
+                <span class="k">if</span> <span class="n">tail_lines</span> <span class="ow">is</span> <span class="kc">None</span>
+                <span class="k">else</span> <span class="bp">self</span><span class="o">.</span><span class="n">get_cloudwatch_logs_tail</span><span class="p">(</span><span class="n">name</span><span class="p">,</span> <span class="n">ti</span><span class="p">,</span> <span class="n">tail_lines</span><span class="o">=</span><span class="n">tail_lines</span><span class="p">)</span>
+            <span class="p">)</span>
+            <span class="n">logs</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_parse_log_event_as_dumped_json</span><span class="p">(</span><span class="n">event</span><span class="p">)</span> <span class="k">for</span> <span class="n">event</span> <span class="ow">in</span> <span class="n">events</span><span class="p">)</span>
 
         <span class="k">return</span> <span class="n">messages</span><span class="p">,</span> <span class="n">logs</span></div>
 
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">_list_log_stream_names</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">prefix</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">[</span><span class="nb">str</span><span class="p">]:</span>
+        <span class="n">paginator</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">hook</span><span class="o">.</span><span class="n">conn</span><span class="o">.</span><span class="n">get_paginator</span><span class="p">(</span><span class="s2">"describe_log_streams"</span><span class="p">)</span>
+        <span class="n">pages</span> <span class="o">=</span> <span class="n">paginator</span><span class="o">.</span><span class="n">paginate</span><span class="p">(</span><span class="n">logGroupName</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">log_group</span><span class="p">,</span> <span class="n">logStreamNamePrefix</span><span class="o">=</span><span class="n">prefix</span><span class="o">.</span><span class="n">replace</span><span class="p">(</span><span class="s2">":"</span><span class="p">,</span> <span class="s2">"_"</span><span class="p">))</span>
+        <span class="k">return</span> <span class="p">[</span><span class="n">log_stream</span><span class="p">[</span><span class="s2">"logStreamName"</span><span class="p">]</span> <span class="k">for</span> <span class="n">page</span> <span class="ow">in</span> <span class="n">pages</span> <span class="k">for</span> <span class="n">log_stream</span> <span class="ow">in</span> <span class="n">page</span><span class="p">[</span><span class="s2">"logStreams"</span><span class="p">]]</span>
 
 <div class="viewcode-block" id="CloudWatchRemoteLogIO.get_cloudwatch_logs">
 <a class="viewcode-back" href="../../../../../../_api/airflow/providers/amazon/aws/log/cloudwatch_task_handler/index.html#airflow.providers.amazon.aws.log.cloudwatch_task_handler.CloudWatchRemoteLogIO.get_cloudwatch_logs">[docs]</a>
@@ -1024,13 +1044,7 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
 <span class="sd">        :return: string of all logs from the given log stream</span>
 <span class="sd">        """</span>
         <span class="n">stream_name</span> <span class="o">=</span> <span class="n">stream_name</span><span class="o">.</span><span class="n">replace</span><span class="p">(</span><span class="s2">":"</span><span class="p">,</span> <span class="s2">"_"</span><span class="p">)</span>
-        <span class="c1"># If there is an end_date to the task instance, fetch logs until that date + 30 seconds</span>
-        <span class="c1"># 30 seconds is an arbitrary buffer so that we don't miss any logs that were emitted</span>
-        <span class="n">end_time</span> <span class="o">=</span> <span class="p">(</span>
-            <span class="kc">None</span>
-            <span class="k">if</span> <span class="p">(</span><span class="n">end_date</span> <span class="o">:=</span> <span class="nb">getattr</span><span class="p">(</span><span class="n">task_instance</span><span class="p">,</span> <span class="s2">"end_date"</span><span class="p">,</span> <span class="kc">None</span><span class="p">))</span> <span class="ow">is</span> <span class="kc">None</span>
-            <span class="k">else</span> <span class="n">datetime_to_epoch_utc_ms</span><span class="p">(</span><span class="n">end_date</span> <span class="o">+</span> <span class="n">timedelta</span><span class="p">(</span><span class="n">seconds</span><span class="o">=</span><span class="mi">30</span><span class="p">))</span>
-        <span class="p">)</span>
+        <span class="n">end_time</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_get_end_time</span><span class="p">(</span><span class="n">task_instance</span><span class="p">)</span>
         <span class="n">events</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">hook</span><span class="o">.</span><span class="n">get_log_events</span><span class="p">(</span>
             <span class="n">log_group</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">log_group</span><span class="p">,</span>
             <span class="n">log_stream_name</span><span class="o">=</span><span class="n">stream_name</span><span class="p">,</span>
@@ -1041,25 +1055,76 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
             <span class="k">try</span><span class="p">:</span>
                 <span class="k">yield from</span> <span class="n">events</span>
             <span class="k">except</span> <span class="n">ClientError</span> <span class="k">as</span> <span class="n">e</span><span class="p">:</span>
-                <span class="c1"># A missing log stream means no logs were written for this stream</span>
-                <span class="c1"># (e.g. the task logged to stdout instead of remote storage, or has</span>
-                <span class="c1"># not produced any logs). Surface a hint instead of a 500 error, and</span>
-                <span class="c1"># instead of an empty view that looks like remote logging silently failed.</span>
                 <span class="k">if</span> <span class="n">e</span><span class="o">.</span><span class="n">response</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"Error"</span><span class="p">,</span> <span class="p">{})</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"Code"</span><span class="p">)</span> <span class="o">!=</span> <span class="s2">"ResourceNotFoundException"</span><span class="p">:</span>
                     <span class="k">raise</span>
-                <span class="n">notice_ts</span> <span class="o">=</span> <span class="n">end_time</span> <span class="ow">or</span> <span class="n">datetime_to_epoch_utc_ms</span><span class="p">(</span><span class="n">datetime</span><span class="o">.</span><span class="n">now</span><span class="p">(</span><span class="n">tz</span><span class="o">=</span><span class="n">UTC</span><span class="p">))</span>
-                <span class="k">yield</span> <span class="p">{</span>
-                    <span class="s2">"timestamp"</span><span class="p">:</span> <span class="n">notice_ts</span><span class="p">,</span>
-                    <span class="s2">"ingestionTime"</span><span class="p">:</span> <span class="n">notice_ts</span><span class="p">,</span>
-                    <span class="s2">"message"</span><span class="p">:</span> <span class="p">(</span>
-                        <span class="sa">f</span><span class="s2">"No log stream found in CloudWatch (log_group=</span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">log_group</span><span class="si">}</span><span class="s2">, "</span>
-                        <span class="sa">f</span><span class="s2">"log_stream=</span><span class="si">{</span><span class="n">stream_name</span><span class="si">}</span><span class="s2">). The task may have logged to stdout only, "</span>
-                        <span class="sa">f</span><span class="s2">"not produced any logs yet, or remote logging may be misconfigured."</span>
-                    <span class="p">),</span>
-                <span class="p">}</span>
+                <span class="k">yield</span> <span class="bp">self</span><span class="o">.</span><span class="n">_missing_stream_notice</span><span class="p">(</span><span class="n">stream_name</span><span class="p">,</span> <span class="n">end_time</span><span class="p">)</span>
 
         <span class="k">return</span> <span class="n">_iter_events</span><span class="p">()</span></div>
 
+
+<div class="viewcode-block" id="CloudWatchRemoteLogIO.get_cloudwatch_logs_tail">
+<a class="viewcode-back" href="../../../../../../_api/airflow/providers/amazon/aws/log/cloudwatch_task_handler/index.html#airflow.providers.amazon.aws.log.cloudwatch_task_handler.CloudWatchRemoteLogIO.get_cloudwatch_logs_tail">[docs]</a>
+    <span class="k">def</span><span class="w"> </span><span class="nf">get_cloudwatch_logs_tail</span><span class="p">(</span>
+        <span class="bp">self</span><span class="p">,</span> <span class="n">stream_name</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">task_instance</span><span class="p">:</span> <span class="n">RuntimeTI</span> <span class="o">|</span> <span class="kc">None</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">tail_lines</span><span class="p">:</span> <span class="nb">int</span>
+    <span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Generator</span><span class="p">[</span><span class="n">CloudWatchLogEvent</span><span class="p">,</span> <span class="kc">None</span><span class="p">,</span> <span class="kc">None</span><span class="p">]:</span>
+<span class="w">        </span><span class="sd">"""Return the last ``tail_lines`` events of the given log stream, oldest first, read lazily from its end."""</span>
+        <span class="n">stream_name</span> <span class="o">=</span> <span class="n">stream_name</span><span class="o">.</span><span class="n">replace</span><span class="p">(</span><span class="s2">":"</span><span class="p">,</span> <span class="s2">"_"</span><span class="p">)</span>
+        <span class="n">end_time</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_get_end_time</span><span class="p">(</span><span class="n">task_instance</span><span class="p">)</span>
+
+        <span class="k">def</span><span class="w"> </span><span class="nf">_iter_events</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="n">Generator</span><span class="p">[</span><span class="n">CloudWatchLogEvent</span><span class="p">,</span> <span class="kc">None</span><span class="p">,</span> <span class="kc">None</span><span class="p">]:</span>
+            <span class="n">pages</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="nb">list</span><span class="p">[</span><span class="n">CloudWatchLogEvent</span><span class="p">]]</span> <span class="o">=</span> <span class="p">[]</span>
+            <span class="n">found</span> <span class="o">=</span> <span class="mi">0</span>
+            <span class="n">token</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
+            <span class="k">try</span><span class="p">:</span>
+                <span class="k">while</span> <span class="n">found</span> <span class="o">&lt;</span> <span class="n">tail_lines</span><span class="p">:</span>
+                    <span class="n">response</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">hook</span><span class="o">.</span><span class="n">conn</span><span class="o">.</span><span class="n">get_log_events</span><span class="p">(</span>
+                        <span class="n">logGroupName</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">log_group</span><span class="p">,</span>
+                        <span class="n">logStreamName</span><span class="o">=</span><span class="n">stream_name</span><span class="p">,</span>
+                        <span class="n">startFromHead</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span>
+                        <span class="n">limit</span><span class="o">=</span><span class="nb">min</span><span class="p">(</span><span class="n">tail_lines</span> <span class="o">-</span> <span class="n">found</span><span class="p">,</span> <span class="n">_GET_LOG_EVENTS_MAX_LIMIT</span><span class="p">),</span>
+                        <span class="o">**</span><span class="p">({</span><span class="s2">"endTime"</span><span class="p">:</span> <span class="n">end_time</span><span class="p">}</span> <span class="k">if</span> <span class="n">end_time</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="k">else</span> <span class="p">{}),</span>
+                        <span class="o">**</span><span class="p">({</span><span class="s2">"nextToken"</span><span class="p">:</span> <span class="n">token</span><span class="p">}</span> <span class="k">if</span> <span class="n">token</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="k">else</span> <span class="p">{}),</span>
+                    <span class="p">)</span>
+                    <span class="n">pages</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">response</span><span class="p">[</span><span class="s2">"events"</span><span class="p">])</span>
+                    <span class="n">found</span> <span class="o">+=</span> <span class="nb">len</span><span class="p">(</span><span class="n">response</span><span class="p">[</span><span class="s2">"events"</span><span class="p">])</span>
+                    <span class="c1"># The same token back means the head of the stream was reached.</span>
+                    <span class="k">if</span> <span class="n">response</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"nextBackwardToken"</span><span class="p">)</span> <span class="ow">in</span> <span class="p">(</span><span class="kc">None</span><span class="p">,</span> <span class="n">token</span><span class="p">):</span>
+                        <span class="k">break</span>
+                    <span class="n">token</span> <span class="o">=</span> <span class="n">response</span><span class="p">[</span><span class="s2">"nextBackwardToken"</span><span class="p">]</span>
+            <span class="k">except</span> <span class="n">ClientError</span> <span class="k">as</span> <span class="n">e</span><span class="p">:</span>
+                <span class="k">if</span> <span class="n">e</span><span class="o">.</span><span class="n">response</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"Error"</span><span class="p">,</span> <span class="p">{})</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"Code"</span><span class="p">)</span> <span class="o">!=</span> <span class="s2">"ResourceNotFoundException"</span><span class="p">:</span>
+                    <span class="k">raise</span>
+                <span class="k">yield</span> <span class="bp">self</span><span class="o">.</span><span class="n">_missing_stream_notice</span><span class="p">(</span><span class="n">stream_name</span><span class="p">,</span> <span class="n">end_time</span><span class="p">)</span>
+                <span class="k">return</span>
+            <span class="c1"># Each page is oldest first, and older than the one before it.</span>
+            <span class="n">events</span> <span class="o">=</span> <span class="p">[</span><span class="n">event</span> <span class="k">for</span> <span class="n">page</span> <span class="ow">in</span> <span class="nb">reversed</span><span class="p">(</span><span class="n">pages</span><span class="p">)</span> <span class="k">for</span> <span class="n">event</span> <span class="ow">in</span> <span class="n">page</span><span class="p">]</span>
+            <span class="k">yield from</span> <span class="n">events</span><span class="p">[</span><span class="o">-</span><span class="n">tail_lines</span><span class="p">:]</span>
+
+        <span class="k">return</span> <span class="n">_iter_events</span><span class="p">()</span></div>
+
+
+    <span class="nd">@staticmethod</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">_get_end_time</span><span class="p">(</span><span class="n">task_instance</span><span class="p">:</span> <span class="n">RuntimeTI</span> <span class="o">|</span> <span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">int</span> <span class="o">|</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="c1"># If there is an end_date to the task instance, fetch logs until that date + 30 seconds</span>
+        <span class="c1"># 30 seconds is an arbitrary buffer so that we don't miss any logs that were emitted</span>
+        <span class="k">if</span> <span class="p">(</span><span class="n">end_date</span> <span class="o">:=</span> <span class="nb">getattr</span><span class="p">(</span><span class="n">task_instance</span><span class="p">,</span> <span class="s2">"end_date"</span><span class="p">,</span> <span class="kc">None</span><span class="p">))</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="k">return</span> <span class="kc">None</span>
+        <span class="k">return</span> <span class="n">datetime_to_epoch_utc_ms</span><span class="p">(</span><span class="n">end_date</span> <span class="o">+</span> <span class="n">timedelta</span><span class="p">(</span><span class="n">seconds</span><span class="o">=</span><span class="mi">30</span><span class="p">))</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">_missing_stream_notice</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">stream_name</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">end_time</span><span class="p">:</span> <span class="nb">int</span> <span class="o">|</span> <span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">CloudWatchLogEvent</span><span class="p">:</span>
+        <span class="c1"># A missing log stream means no logs were written for this stream (e.g. the task logged</span>
+        <span class="c1"># to stdout instead of remote storage, or has not produced any logs). Surface a hint</span>
+        <span class="c1"># instead of a 500 error, or an empty view that looks like remote logging silently failed.</span>
+        <span class="n">notice_ts</span> <span class="o">=</span> <span class="n">end_time</span> <span class="ow">or</span> <span class="n">datetime_to_epoch_utc_ms</span><span class="p">(</span><span class="n">datetime</span><span class="o">.</span><span class="n">now</span><span class="p">(</span><span class="n">tz</span><span class="o">=</span><span class="n">UTC</span><span class="p">))</span>
+        <span class="k">return</span> <span class="p">{</span>
+            <span class="s2">"timestamp"</span><span class="p">:</span> <span class="n">notice_ts</span><span class="p">,</span>
+            <span class="s2">"ingestionTime"</span><span class="p">:</span> <span class="n">notice_ts</span><span class="p">,</span>
+            <span class="s2">"message"</span><span class="p">:</span> <span class="p">(</span>
+                <span class="sa">f</span><span class="s2">"No log stream found in CloudWatch (log_group=</span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">log_group</span><span class="si">}</span><span class="s2">, "</span>
+                <span class="sa">f</span><span class="s2">"log_stream=</span><span class="si">{</span><span class="n">stream_name</span><span class="si">}</span><span class="s2">). The task may have logged to stdout only, "</span>
+                <span class="sa">f</span><span class="s2">"not produced any logs yet, or remote logging may be misconfigured."</span>
+            <span class="p">),</span>
+        <span class="p">}</span>
 
     <span class="k">def</span><span class="w"> </span><span class="nf">_parse_log_event_as_dumped_json</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">event</span><span class="p">:</span> <span class="n">CloudWatchLogEvent</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
         <span class="n">event_dt</span> <span class="o">=</span> <span class="n">datetime</span><span class="o">.</span><span class="n">fromtimestamp</span><span class="p">(</span><span class="n">event</span><span class="p">[</span><span class="s2">"timestamp"</span><span class="p">]</span> <span class="o">/</span> <span class="mf">1000.0</span><span class="p">,</span> <span class="n">tz</span><span class="o">=</span><span class="n">UTC</span><span class="p">)</span><span class="o">.</span><span class="n">isoformat</span><span class="p">()</span>
@@ -1471,7 +1536,7 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
     <script src="../../../../../../_static/_gen/external/js/jquery-3.4.1.min.js" integrity="sha256-CSXorXvZcTkaix6Yvo6HppcZGetbYMGWSFlBw8HfCJo=" crossorigin="anonymous"></script>
     <script src="../../../../../../_static/_gen/external/js/popper-2.11.8.min.js"></script>
     <script src="../../../../../../_static/_gen/external/js/bootstrap-5.3.3.min.js"></script>
-        <script src="../../../../../../_static/documentation_options.js?v=141d86a4"></script>
+        <script src="../../../../../../_static/documentation_options.js?v=8662584f"></script>
         <script src="../../../../../../_static/doctools.js?v=fd6eb6e6"></script>
         <script src="../../../../../../_static/sphinx_highlight.js?v=6ffebe34"></script>
         <script src="../../../../../../_static/clipboard.min.js?v=a7894cd8"></script>

@@ -366,7 +366,7 @@
 <div id="docs-version-selector" class="docs-version-selector sidebar__version-selector">
     <a class="dropdown-toggle" href="#" id="versionDropdown" role="button" data-bs-toggle="dropdown" aria-haspopup="true"
        aria-expanded="false">
-        <span class="version-label">Version: </span><span class="version">9.41.0</span>
+        <span class="version-label">Version: </span><span class="version">9.42.0</span>
     </a>
     <div class="dropdown-menu" aria-labelledby="versionDropdown">
         <div class="version-filter-wrapper">
@@ -408,6 +408,7 @@
 <li class="toctree-l1"><a class="reference internal" href="../../../../../../index.html">Home</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../../../../../changelog.html">Changelog</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../../../../../security.html">Security</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../../../../../deprecation-policy.html">Deprecation policy</a></li>
 </ul>
 <p class="caption" role="heading"><span class="caption-text">Guides</span></p>
 <ul>
@@ -494,7 +495,7 @@
 <div id="docs-version-selector" class="docs-version-selector sidebar__version-selector">
     <a class="dropdown-toggle" href="#" id="versionDropdown" role="button" data-bs-toggle="dropdown" aria-haspopup="true"
        aria-expanded="false">
-        <span class="version-label">Version: </span><span class="version">9.41.0</span>
+        <span class="version-label">Version: </span><span class="version">9.42.0</span>
     </a>
     <div class="dropdown-menu" aria-labelledby="versionDropdown">
         <div class="version-filter-wrapper">
@@ -536,6 +537,7 @@
 <li class="toctree-l1"><a class="reference internal" href="../../../../../../index.html">Home</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../../../../../changelog.html">Changelog</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../../../../../security.html">Security</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../../../../../deprecation-policy.html">Deprecation policy</a></li>
 </ul>
 <p class="caption" role="heading"><span class="caption-text">Guides</span></p>
 <ul>
@@ -694,10 +696,12 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
 <span class="kn">from</span><span class="w"> </span><span class="nn">__future__</span><span class="w"> </span><span class="kn">import</span> <span class="n">annotations</span>
 
 <span class="kn">import</span><span class="w"> </span><span class="nn">json</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">logging</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">collections.abc</span><span class="w"> </span><span class="kn">import</span> <span class="n">Sequence</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">time</span><span class="w"> </span><span class="kn">import</span> <span class="n">sleep</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">TYPE_CHECKING</span><span class="p">,</span> <span class="n">Any</span><span class="p">,</span> <span class="n">Literal</span>
 
+<span class="kn">import</span><span class="w"> </span><span class="nn">tenacity</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">botocore.exceptions</span><span class="w"> </span><span class="kn">import</span> <span class="n">ClientError</span>
 
 <span class="kn">from</span><span class="w"> </span><span class="nn">airflow.providers.amazon.aws.hooks.bedrock</span><span class="w"> </span><span class="kn">import</span> <span class="p">(</span>
@@ -728,6 +732,7 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
 <span class="k">if</span> <span class="n">TYPE_CHECKING</span><span class="p">:</span>
     <span class="kn">from</span><span class="w"> </span><span class="nn">airflow.providers.amazon.aws.triggers.bedrock</span><span class="w"> </span><span class="kn">import</span> <span class="n">BedrockBaseBatchInferenceTrigger</span>
     <span class="kn">from</span><span class="w"> </span><span class="nn">airflow.sdk</span><span class="w"> </span><span class="kn">import</span> <span class="n">Context</span>
+    <span class="kn">from</span><span class="w"> </span><span class="nn">airflow.sdk.types</span><span class="w"> </span><span class="kn">import</span> <span class="n">Logger</span>
 
 
 <div class="viewcode-block" id="BedrockInvokeModelOperator">
@@ -2505,8 +2510,8 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
 <span class="sd">    Create an Amazon Bedrock guardrail to implement safeguards for generative AI applications.</span>
 
 <span class="sd">    A guardrail can filter harmful content, block denied topics, filter words,</span>
-<span class="sd">    and mask sensitive information. The guardrail is created with a DRAFT version</span>
-<span class="sd">    that is immediately usable.</span>
+<span class="sd">    and mask sensitive information. The guardrail is created with a DRAFT version,</span>
+<span class="sd">    which is usable once it reaches READY. The operator waits for that by default.</span>
 
 <span class="sd">    .. seealso::</span>
 <span class="sd">        For more information on how to use this operator, take a look at the guide:</span>
@@ -2525,6 +2530,9 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
 <span class="sd">    :param tags: Tags to attach to the guardrail.</span>
 <span class="sd">    :param if_exists: Behavior when a guardrail with the same name already exists.</span>
 <span class="sd">        ``"fail"`` raises an error, ``"skip"`` returns the existing guardrail ID.</span>
+<span class="sd">    :param wait_for_completion: Whether to wait for the guardrail to reach READY status. (default: True)</span>
+<span class="sd">    :param waiter_delay: Time in seconds to wait between status checks. (default: 2)</span>
+<span class="sd">    :param waiter_max_attempts: Maximum number of attempts to check for guardrail readiness. (default: 60)</span>
 <span class="sd">    """</span>
 
 <div class="viewcode-block" id="BedrockCreateGuardrailOperator.aws_hook_class">
@@ -2565,6 +2573,9 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
         <span class="n">kms_key_id</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
         <span class="n">tags</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
         <span class="n">if_exists</span><span class="p">:</span> <span class="n">Literal</span><span class="p">[</span><span class="s2">"fail"</span><span class="p">,</span> <span class="s2">"skip"</span><span class="p">]</span> <span class="o">=</span> <span class="s2">"skip"</span><span class="p">,</span>
+        <span class="n">wait_for_completion</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span><span class="p">,</span>
+        <span class="n">waiter_delay</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">2</span><span class="p">,</span>
+        <span class="n">waiter_max_attempts</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">60</span><span class="p">,</span>
         <span class="o">**</span><span class="n">kwargs</span><span class="p">,</span>
     <span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
         <span class="nb">super</span><span class="p">()</span><span class="o">.</span><span class="fm">__init__</span><span class="p">(</span><span class="o">**</span><span class="n">kwargs</span><span class="p">)</span>
@@ -2616,6 +2627,18 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
 <a class="viewcode-back" href="../../../../../../_api/airflow/providers/amazon/aws/operators/bedrock/index.html#airflow.providers.amazon.aws.operators.bedrock.BedrockCreateGuardrailOperator.if_exists">[docs]</a>
         <span class="bp">self</span><span class="o">.</span><span class="n">if_exists</span> <span class="o">=</span> <span class="n">if_exists</span></div>
 
+<div class="viewcode-block" id="BedrockCreateGuardrailOperator.wait_for_completion">
+<a class="viewcode-back" href="../../../../../../_api/airflow/providers/amazon/aws/operators/bedrock/index.html#airflow.providers.amazon.aws.operators.bedrock.BedrockCreateGuardrailOperator.wait_for_completion">[docs]</a>
+        <span class="bp">self</span><span class="o">.</span><span class="n">wait_for_completion</span> <span class="o">=</span> <span class="n">wait_for_completion</span></div>
+
+<div class="viewcode-block" id="BedrockCreateGuardrailOperator.waiter_delay">
+<a class="viewcode-back" href="../../../../../../_api/airflow/providers/amazon/aws/operators/bedrock/index.html#airflow.providers.amazon.aws.operators.bedrock.BedrockCreateGuardrailOperator.waiter_delay">[docs]</a>
+        <span class="bp">self</span><span class="o">.</span><span class="n">waiter_delay</span> <span class="o">=</span> <span class="n">waiter_delay</span></div>
+
+<div class="viewcode-block" id="BedrockCreateGuardrailOperator.waiter_max_attempts">
+<a class="viewcode-back" href="../../../../../../_api/airflow/providers/amazon/aws/operators/bedrock/index.html#airflow.providers.amazon.aws.operators.bedrock.BedrockCreateGuardrailOperator.waiter_max_attempts">[docs]</a>
+        <span class="bp">self</span><span class="o">.</span><span class="n">waiter_max_attempts</span> <span class="o">=</span> <span class="n">waiter_max_attempts</span></div>
+
 
 <div class="viewcode-block" id="BedrockCreateGuardrailOperator.execute">
 <a class="viewcode-back" href="../../../../../../_api/airflow/providers/amazon/aws/operators/bedrock/index.html#airflow.providers.amazon.aws.operators.bedrock.BedrockCreateGuardrailOperator.execute">[docs]</a>
@@ -2647,9 +2670,43 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
             <span class="k">else</span><span class="p">:</span>
                 <span class="k">raise</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">log</span><span class="o">.</span><span class="n">info</span><span class="p">(</span><span class="s2">"Guardrail </span><span class="si">%s</span><span class="s2">: </span><span class="si">%s</span><span class="s2">"</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">guardrail_name</span><span class="p">,</span> <span class="n">guardrail_id</span><span class="p">)</span>
+
+        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">wait_for_completion</span><span class="p">:</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">log</span><span class="o">.</span><span class="n">info</span><span class="p">(</span><span class="s2">"Waiting for guardrail </span><span class="si">%s</span><span class="s2"> to be ready."</span><span class="p">,</span> <span class="n">guardrail_id</span><span class="p">)</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">hook</span><span class="o">.</span><span class="n">get_waiter</span><span class="p">(</span><span class="s2">"guardrail_ready"</span><span class="p">)</span><span class="o">.</span><span class="n">wait</span><span class="p">(</span>
+                <span class="n">guardrailIdentifier</span><span class="o">=</span><span class="n">guardrail_id</span><span class="p">,</span>
+                <span class="n">guardrailVersion</span><span class="o">=</span><span class="s2">"DRAFT"</span><span class="p">,</span>
+                <span class="n">WaiterConfig</span><span class="o">=</span><span class="p">{</span><span class="s2">"Delay"</span><span class="p">:</span> <span class="bp">self</span><span class="o">.</span><span class="n">waiter_delay</span><span class="p">,</span> <span class="s2">"MaxAttempts"</span><span class="p">:</span> <span class="bp">self</span><span class="o">.</span><span class="n">waiter_max_attempts</span><span class="p">},</span>
+            <span class="p">)</span>
+
         <span class="k">return</span> <span class="n">guardrail_id</span></div>
 </div>
 
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_is_guardrail_in_transition_error</span><span class="p">(</span><span class="n">exception</span><span class="p">:</span> <span class="ne">BaseException</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span><span class="p">:</span>
+    <span class="k">if</span> <span class="ow">not</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">exception</span><span class="p">,</span> <span class="n">ClientError</span><span class="p">):</span>
+        <span class="k">return</span> <span class="kc">False</span>
+    <span class="n">error</span> <span class="o">=</span> <span class="n">exception</span><span class="o">.</span><span class="n">response</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"Error"</span><span class="p">,</span> <span class="p">{})</span>
+    <span class="n">code</span> <span class="o">=</span> <span class="n">error</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"Code"</span><span class="p">)</span>
+    <span class="c1"># Bedrock reports a guardrail in a transitional status as a ValidationException, the code it</span>
+    <span class="c1"># also uses for invalid input, so only the message tells the two apart. ConflictException is</span>
+    <span class="c1"># what the guardrail APIs document for a conflict, so it is retried in case Bedrock switches to it.</span>
+    <span class="k">return</span> <span class="n">code</span> <span class="o">==</span> <span class="s2">"ConflictException"</span> <span class="ow">or</span> <span class="p">(</span>
+        <span class="n">code</span> <span class="o">==</span> <span class="s2">"ValidationException"</span> <span class="ow">and</span> <span class="s2">"be modified at this time"</span> <span class="ow">in</span> <span class="n">error</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"Message"</span><span class="p">,</span> <span class="s2">""</span><span class="p">)</span>
+    <span class="p">)</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_build_guardrail_in_transition_retrying</span><span class="p">(</span>
+    <span class="n">logger</span><span class="p">:</span> <span class="n">Logger</span> <span class="o">|</span> <span class="n">logging</span><span class="o">.</span><span class="n">Logger</span><span class="p">,</span> <span class="n">waiter_delay</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span> <span class="n">waiter_max_attempts</span><span class="p">:</span> <span class="nb">int</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="n">tenacity</span><span class="o">.</span><span class="n">Retrying</span><span class="p">:</span>
+    <span class="k">return</span> <span class="n">tenacity</span><span class="o">.</span><span class="n">Retrying</span><span class="p">(</span>
+        <span class="n">retry</span><span class="o">=</span><span class="n">tenacity</span><span class="o">.</span><span class="n">retry_if_exception</span><span class="p">(</span><span class="n">_is_guardrail_in_transition_error</span><span class="p">),</span>
+        <span class="n">wait</span><span class="o">=</span><span class="n">tenacity</span><span class="o">.</span><span class="n">wait_fixed</span><span class="p">(</span><span class="n">waiter_delay</span><span class="p">),</span>
+        <span class="n">stop</span><span class="o">=</span><span class="n">tenacity</span><span class="o">.</span><span class="n">stop_after_attempt</span><span class="p">(</span><span class="n">waiter_max_attempts</span><span class="p">),</span>
+        <span class="n">before_sleep</span><span class="o">=</span><span class="n">tenacity</span><span class="o">.</span><span class="n">before_sleep_log</span><span class="p">(</span><span class="n">logger</span><span class="p">,</span> <span class="n">logging</span><span class="o">.</span><span class="n">WARNING</span><span class="p">),</span>
+        <span class="n">reraise</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
+    <span class="p">)</span>
 
 
 <div class="viewcode-block" id="BedrockDeleteGuardrailOperator">
@@ -2658,12 +2715,18 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
 <span class="w">    </span><span class="sd">"""</span>
 <span class="sd">    Delete an Amazon Bedrock guardrail.</span>
 
+<span class="sd">    Amazon Bedrock rejects the delete while the guardrail is in a transitional status, for example</span>
+<span class="sd">    right after a version is published. The operator retries until the guardrail can be deleted.</span>
+
 <span class="sd">    .. seealso::</span>
 <span class="sd">        For more information on how to use this operator, take a look at the guide:</span>
 <span class="sd">        :ref:`howto/operator:BedrockDeleteGuardrailOperator`</span>
 
 <span class="sd">    :param guardrail_identifier: The ID or ARN of the guardrail to delete. (templated)</span>
 <span class="sd">    :param guardrail_version: Optional version number to delete a specific version. (templated)</span>
+<span class="sd">    :param waiter_delay: Time in seconds to wait before retrying a delete that was rejected because</span>
+<span class="sd">        the guardrail was in a transitional status. (default: 2)</span>
+<span class="sd">    :param waiter_max_attempts: Maximum number of times to attempt the delete. (default: 60)</span>
 <span class="sd">    """</span>
 
 <div class="viewcode-block" id="BedrockDeleteGuardrailOperator.aws_hook_class">
@@ -2680,6 +2743,8 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
         <span class="o">*</span><span class="p">,</span>
         <span class="n">guardrail_identifier</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
         <span class="n">guardrail_version</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+        <span class="n">waiter_delay</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">2</span><span class="p">,</span>
+        <span class="n">waiter_max_attempts</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">60</span><span class="p">,</span>
         <span class="o">**</span><span class="n">kwargs</span><span class="p">,</span>
     <span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
         <span class="nb">super</span><span class="p">()</span><span class="o">.</span><span class="fm">__init__</span><span class="p">(</span><span class="o">**</span><span class="n">kwargs</span><span class="p">)</span>
@@ -2690,6 +2755,14 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
 <div class="viewcode-block" id="BedrockDeleteGuardrailOperator.guardrail_version">
 <a class="viewcode-back" href="../../../../../../_api/airflow/providers/amazon/aws/operators/bedrock/index.html#airflow.providers.amazon.aws.operators.bedrock.BedrockDeleteGuardrailOperator.guardrail_version">[docs]</a>
         <span class="bp">self</span><span class="o">.</span><span class="n">guardrail_version</span> <span class="o">=</span> <span class="n">guardrail_version</span></div>
+
+<div class="viewcode-block" id="BedrockDeleteGuardrailOperator.waiter_delay">
+<a class="viewcode-back" href="../../../../../../_api/airflow/providers/amazon/aws/operators/bedrock/index.html#airflow.providers.amazon.aws.operators.bedrock.BedrockDeleteGuardrailOperator.waiter_delay">[docs]</a>
+        <span class="bp">self</span><span class="o">.</span><span class="n">waiter_delay</span> <span class="o">=</span> <span class="n">waiter_delay</span></div>
+
+<div class="viewcode-block" id="BedrockDeleteGuardrailOperator.waiter_max_attempts">
+<a class="viewcode-back" href="../../../../../../_api/airflow/providers/amazon/aws/operators/bedrock/index.html#airflow.providers.amazon.aws.operators.bedrock.BedrockDeleteGuardrailOperator.waiter_max_attempts">[docs]</a>
+        <span class="bp">self</span><span class="o">.</span><span class="n">waiter_max_attempts</span> <span class="o">=</span> <span class="n">waiter_max_attempts</span></div>
 
 
 <div class="viewcode-block" id="BedrockDeleteGuardrailOperator.execute">
@@ -2702,7 +2775,9 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
                 <span class="s2">"guardrailVersion"</span><span class="p">:</span> <span class="bp">self</span><span class="o">.</span><span class="n">guardrail_version</span><span class="p">,</span>
             <span class="p">}</span>
         <span class="p">)</span>
-        <span class="bp">self</span><span class="o">.</span><span class="n">hook</span><span class="o">.</span><span class="n">conn</span><span class="o">.</span><span class="n">delete_guardrail</span><span class="p">(</span><span class="o">**</span><span class="n">kwargs</span><span class="p">)</span>
+        <span class="n">_build_guardrail_in_transition_retrying</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">log</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">waiter_delay</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">waiter_max_attempts</span><span class="p">)(</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">hook</span><span class="o">.</span><span class="n">conn</span><span class="o">.</span><span class="n">delete_guardrail</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span>
+        <span class="p">)</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">log</span><span class="o">.</span><span class="n">info</span><span class="p">(</span><span class="s2">"Deleted guardrail </span><span class="si">%s</span><span class="s2">"</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">guardrail_identifier</span><span class="p">)</span></div>
 </div>
 
@@ -2717,12 +2792,22 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
 <span class="sd">    Guardrails are created as DRAFT. This operator publishes a numbered version</span>
 <span class="sd">    that can be referenced in production workloads.</span>
 
+<span class="sd">    Amazon Bedrock rejects the call while the guardrail is in a transitional status, for example</span>
+<span class="sd">    right after another version is published. The operator retries until the version can be created,</span>
+<span class="sd">    whether or not ``wait_for_completion`` is set.</span>
+
 <span class="sd">    .. seealso::</span>
 <span class="sd">        For more information on how to use this operator, take a look at the guide:</span>
 <span class="sd">        :ref:`howto/operator:BedrockCreateGuardrailVersionOperator`</span>
 
 <span class="sd">    :param guardrail_identifier: The ID or ARN of the guardrail to version. (templated)</span>
 <span class="sd">    :param description: Optional description for this version. (templated)</span>
+<span class="sd">    :param wait_for_completion: Whether to wait for the guardrail to be in READY status, both before</span>
+<span class="sd">        creating the version and after. (default: True)</span>
+<span class="sd">    :param waiter_delay: Time in seconds to wait between status checks, and before retrying a call</span>
+<span class="sd">        that was rejected because the guardrail was in a transitional status. (default: 2)</span>
+<span class="sd">    :param waiter_max_attempts: Maximum number of attempts to check for guardrail readiness, and to</span>
+<span class="sd">        create the version. (default: 60)</span>
 <span class="sd">    """</span>
 
 <div class="viewcode-block" id="BedrockCreateGuardrailVersionOperator.aws_hook_class">
@@ -2739,6 +2824,9 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
         <span class="o">*</span><span class="p">,</span>
         <span class="n">guardrail_identifier</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
         <span class="n">description</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+        <span class="n">wait_for_completion</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span><span class="p">,</span>
+        <span class="n">waiter_delay</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">2</span><span class="p">,</span>
+        <span class="n">waiter_max_attempts</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">60</span><span class="p">,</span>
         <span class="o">**</span><span class="n">kwargs</span><span class="p">,</span>
     <span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
         <span class="nb">super</span><span class="p">()</span><span class="o">.</span><span class="fm">__init__</span><span class="p">(</span><span class="o">**</span><span class="n">kwargs</span><span class="p">)</span>
@@ -2750,10 +2838,36 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
 <a class="viewcode-back" href="../../../../../../_api/airflow/providers/amazon/aws/operators/bedrock/index.html#airflow.providers.amazon.aws.operators.bedrock.BedrockCreateGuardrailVersionOperator.description">[docs]</a>
         <span class="bp">self</span><span class="o">.</span><span class="n">description</span> <span class="o">=</span> <span class="n">description</span></div>
 
+<div class="viewcode-block" id="BedrockCreateGuardrailVersionOperator.wait_for_completion">
+<a class="viewcode-back" href="../../../../../../_api/airflow/providers/amazon/aws/operators/bedrock/index.html#airflow.providers.amazon.aws.operators.bedrock.BedrockCreateGuardrailVersionOperator.wait_for_completion">[docs]</a>
+        <span class="bp">self</span><span class="o">.</span><span class="n">wait_for_completion</span> <span class="o">=</span> <span class="n">wait_for_completion</span></div>
+
+<div class="viewcode-block" id="BedrockCreateGuardrailVersionOperator.waiter_delay">
+<a class="viewcode-back" href="../../../../../../_api/airflow/providers/amazon/aws/operators/bedrock/index.html#airflow.providers.amazon.aws.operators.bedrock.BedrockCreateGuardrailVersionOperator.waiter_delay">[docs]</a>
+        <span class="bp">self</span><span class="o">.</span><span class="n">waiter_delay</span> <span class="o">=</span> <span class="n">waiter_delay</span></div>
+
+<div class="viewcode-block" id="BedrockCreateGuardrailVersionOperator.waiter_max_attempts">
+<a class="viewcode-back" href="../../../../../../_api/airflow/providers/amazon/aws/operators/bedrock/index.html#airflow.providers.amazon.aws.operators.bedrock.BedrockCreateGuardrailVersionOperator.waiter_max_attempts">[docs]</a>
+        <span class="bp">self</span><span class="o">.</span><span class="n">waiter_max_attempts</span> <span class="o">=</span> <span class="n">waiter_max_attempts</span></div>
+
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">_wait_for_guardrail_ready</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">guardrail_identifier</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">log</span><span class="o">.</span><span class="n">info</span><span class="p">(</span><span class="s2">"Waiting for guardrail </span><span class="si">%s</span><span class="s2"> to be ready."</span><span class="p">,</span> <span class="n">guardrail_identifier</span><span class="p">)</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">hook</span><span class="o">.</span><span class="n">get_waiter</span><span class="p">(</span><span class="s2">"guardrail_ready"</span><span class="p">)</span><span class="o">.</span><span class="n">wait</span><span class="p">(</span>
+            <span class="n">guardrailIdentifier</span><span class="o">=</span><span class="n">guardrail_identifier</span><span class="p">,</span>
+            <span class="n">guardrailVersion</span><span class="o">=</span><span class="s2">"DRAFT"</span><span class="p">,</span>
+            <span class="n">WaiterConfig</span><span class="o">=</span><span class="p">{</span><span class="s2">"Delay"</span><span class="p">:</span> <span class="bp">self</span><span class="o">.</span><span class="n">waiter_delay</span><span class="p">,</span> <span class="s2">"MaxAttempts"</span><span class="p">:</span> <span class="bp">self</span><span class="o">.</span><span class="n">waiter_max_attempts</span><span class="p">},</span>
+        <span class="p">)</span>
 
 <div class="viewcode-block" id="BedrockCreateGuardrailVersionOperator.execute">
 <a class="viewcode-back" href="../../../../../../_api/airflow/providers/amazon/aws/operators/bedrock/index.html#airflow.providers.amazon.aws.operators.bedrock.BedrockCreateGuardrailVersionOperator.execute">[docs]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">execute</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">context</span><span class="p">:</span> <span class="n">Context</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
+        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">wait_for_completion</span><span class="p">:</span>
+            <span class="c1"># A wait that fails only after the version is published, for example when the role lacks</span>
+            <span class="c1"># bedrock:GetGuardrail, makes every retry publish another version. Waiting first fails</span>
+            <span class="c1"># the task while there is still nothing to duplicate.</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">_wait_for_guardrail_ready</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">guardrail_identifier</span><span class="p">)</span>
+
         <span class="bp">self</span><span class="o">.</span><span class="n">log</span><span class="o">.</span><span class="n">info</span><span class="p">(</span><span class="s2">"Creating version for guardrail </span><span class="si">%s</span><span class="s2">"</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">guardrail_identifier</span><span class="p">)</span>
         <span class="n">kwargs</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="n">prune_dict</span><span class="p">(</span>
             <span class="p">{</span>
@@ -2761,9 +2875,16 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
                 <span class="s2">"description"</span><span class="p">:</span> <span class="bp">self</span><span class="o">.</span><span class="n">description</span><span class="p">,</span>
             <span class="p">}</span>
         <span class="p">)</span>
-        <span class="n">response</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">hook</span><span class="o">.</span><span class="n">conn</span><span class="o">.</span><span class="n">create_guardrail_version</span><span class="p">(</span><span class="o">**</span><span class="n">kwargs</span><span class="p">)</span>
+        <span class="n">response</span> <span class="o">=</span> <span class="n">_build_guardrail_in_transition_retrying</span><span class="p">(</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">log</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">waiter_delay</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">waiter_max_attempts</span>
+        <span class="p">)(</span><span class="bp">self</span><span class="o">.</span><span class="n">hook</span><span class="o">.</span><span class="n">conn</span><span class="o">.</span><span class="n">create_guardrail_version</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">)</span>
+        <span class="n">guardrail_id</span> <span class="o">=</span> <span class="n">response</span><span class="p">[</span><span class="s2">"guardrailId"</span><span class="p">]</span>
         <span class="n">version</span> <span class="o">=</span> <span class="n">response</span><span class="p">[</span><span class="s2">"version"</span><span class="p">]</span>
-        <span class="bp">self</span><span class="o">.</span><span class="n">log</span><span class="o">.</span><span class="n">info</span><span class="p">(</span><span class="s2">"Guardrail </span><span class="si">%s</span><span class="s2"> version </span><span class="si">%s</span><span class="s2"> created."</span><span class="p">,</span> <span class="n">response</span><span class="p">[</span><span class="s2">"guardrailId"</span><span class="p">],</span> <span class="n">version</span><span class="p">)</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">log</span><span class="o">.</span><span class="n">info</span><span class="p">(</span><span class="s2">"Guardrail </span><span class="si">%s</span><span class="s2"> version </span><span class="si">%s</span><span class="s2"> created."</span><span class="p">,</span> <span class="n">guardrail_id</span><span class="p">,</span> <span class="n">version</span><span class="p">)</span>
+
+        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">wait_for_completion</span><span class="p">:</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">_wait_for_guardrail_ready</span><span class="p">(</span><span class="n">guardrail_id</span><span class="p">)</span>
+
         <span class="k">return</span> <span class="n">version</span></div>
 </div>
 
@@ -2774,6 +2895,10 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
 <span class="k">class</span><span class="w"> </span><span class="nc">BedrockUpdateGuardrailOperator</span><span class="p">(</span><span class="n">AwsBaseOperator</span><span class="p">[</span><span class="n">BedrockHook</span><span class="p">]):</span>
 <span class="w">    </span><span class="sd">"""</span>
 <span class="sd">    Update an Amazon Bedrock guardrail configuration.</span>
+
+<span class="sd">    Amazon Bedrock rejects the update while the guardrail is in a transitional status, for example</span>
+<span class="sd">    right after a version is published. The operator retries until the update is accepted, whether</span>
+<span class="sd">    or not ``wait_for_completion`` is set.</span>
 
 <span class="sd">    .. seealso::</span>
 <span class="sd">        For more information on how to use this operator, take a look at the guide:</span>
@@ -2788,6 +2913,11 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
 <span class="sd">    :param content_policy_config: Optional content filter policy configuration dict.</span>
 <span class="sd">    :param word_policy_config: Optional word filter policy configuration dict.</span>
 <span class="sd">    :param sensitive_information_policy_config: Optional sensitive information policy dict.</span>
+<span class="sd">    :param wait_for_completion: Whether to wait for the guardrail to return to READY status. (default: True)</span>
+<span class="sd">    :param waiter_delay: Time in seconds to wait between status checks, and before retrying an update</span>
+<span class="sd">        that was rejected because the guardrail was in a transitional status. (default: 2)</span>
+<span class="sd">    :param waiter_max_attempts: Maximum number of attempts to check for guardrail readiness, and to</span>
+<span class="sd">        update the guardrail. (default: 60)</span>
 <span class="sd">    """</span>
 
 <div class="viewcode-block" id="BedrockUpdateGuardrailOperator.aws_hook_class">
@@ -2813,6 +2943,9 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
         <span class="n">content_policy_config</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
         <span class="n">word_policy_config</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
         <span class="n">sensitive_information_policy_config</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+        <span class="n">wait_for_completion</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span><span class="p">,</span>
+        <span class="n">waiter_delay</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">2</span><span class="p">,</span>
+        <span class="n">waiter_max_attempts</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">60</span><span class="p">,</span>
         <span class="o">**</span><span class="n">kwargs</span><span class="p">,</span>
     <span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
         <span class="nb">super</span><span class="p">()</span><span class="o">.</span><span class="fm">__init__</span><span class="p">(</span><span class="o">**</span><span class="n">kwargs</span><span class="p">)</span>
@@ -2852,6 +2985,18 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
 <a class="viewcode-back" href="../../../../../../_api/airflow/providers/amazon/aws/operators/bedrock/index.html#airflow.providers.amazon.aws.operators.bedrock.BedrockUpdateGuardrailOperator.sensitive_information_policy_config">[docs]</a>
         <span class="bp">self</span><span class="o">.</span><span class="n">sensitive_information_policy_config</span> <span class="o">=</span> <span class="n">sensitive_information_policy_config</span></div>
 
+<div class="viewcode-block" id="BedrockUpdateGuardrailOperator.wait_for_completion">
+<a class="viewcode-back" href="../../../../../../_api/airflow/providers/amazon/aws/operators/bedrock/index.html#airflow.providers.amazon.aws.operators.bedrock.BedrockUpdateGuardrailOperator.wait_for_completion">[docs]</a>
+        <span class="bp">self</span><span class="o">.</span><span class="n">wait_for_completion</span> <span class="o">=</span> <span class="n">wait_for_completion</span></div>
+
+<div class="viewcode-block" id="BedrockUpdateGuardrailOperator.waiter_delay">
+<a class="viewcode-back" href="../../../../../../_api/airflow/providers/amazon/aws/operators/bedrock/index.html#airflow.providers.amazon.aws.operators.bedrock.BedrockUpdateGuardrailOperator.waiter_delay">[docs]</a>
+        <span class="bp">self</span><span class="o">.</span><span class="n">waiter_delay</span> <span class="o">=</span> <span class="n">waiter_delay</span></div>
+
+<div class="viewcode-block" id="BedrockUpdateGuardrailOperator.waiter_max_attempts">
+<a class="viewcode-back" href="../../../../../../_api/airflow/providers/amazon/aws/operators/bedrock/index.html#airflow.providers.amazon.aws.operators.bedrock.BedrockUpdateGuardrailOperator.waiter_max_attempts">[docs]</a>
+        <span class="bp">self</span><span class="o">.</span><span class="n">waiter_max_attempts</span> <span class="o">=</span> <span class="n">waiter_max_attempts</span></div>
+
 
 <div class="viewcode-block" id="BedrockUpdateGuardrailOperator.execute">
 <a class="viewcode-back" href="../../../../../../_api/airflow/providers/amazon/aws/operators/bedrock/index.html#airflow.providers.amazon.aws.operators.bedrock.BedrockUpdateGuardrailOperator.execute">[docs]</a>
@@ -2870,9 +3015,21 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
                 <span class="s2">"sensitiveInformationPolicyConfig"</span><span class="p">:</span> <span class="bp">self</span><span class="o">.</span><span class="n">sensitive_information_policy_config</span><span class="p">,</span>
             <span class="p">}</span>
         <span class="p">)</span>
-        <span class="n">response</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">hook</span><span class="o">.</span><span class="n">conn</span><span class="o">.</span><span class="n">update_guardrail</span><span class="p">(</span><span class="o">**</span><span class="n">kwargs</span><span class="p">)</span>
-        <span class="bp">self</span><span class="o">.</span><span class="n">log</span><span class="o">.</span><span class="n">info</span><span class="p">(</span><span class="s2">"Updated guardrail </span><span class="si">%s</span><span class="s2"> version </span><span class="si">%s</span><span class="s2">"</span><span class="p">,</span> <span class="n">response</span><span class="p">[</span><span class="s2">"guardrailId"</span><span class="p">],</span> <span class="n">response</span><span class="p">[</span><span class="s2">"version"</span><span class="p">])</span>
-        <span class="k">return</span> <span class="n">response</span><span class="p">[</span><span class="s2">"guardrailId"</span><span class="p">]</span></div>
+        <span class="n">response</span> <span class="o">=</span> <span class="n">_build_guardrail_in_transition_retrying</span><span class="p">(</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">log</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">waiter_delay</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">waiter_max_attempts</span>
+        <span class="p">)(</span><span class="bp">self</span><span class="o">.</span><span class="n">hook</span><span class="o">.</span><span class="n">conn</span><span class="o">.</span><span class="n">update_guardrail</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">)</span>
+        <span class="n">guardrail_id</span> <span class="o">=</span> <span class="n">response</span><span class="p">[</span><span class="s2">"guardrailId"</span><span class="p">]</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">log</span><span class="o">.</span><span class="n">info</span><span class="p">(</span><span class="s2">"Updated guardrail </span><span class="si">%s</span><span class="s2"> version </span><span class="si">%s</span><span class="s2">"</span><span class="p">,</span> <span class="n">guardrail_id</span><span class="p">,</span> <span class="n">response</span><span class="p">[</span><span class="s2">"version"</span><span class="p">])</span>
+
+        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">wait_for_completion</span><span class="p">:</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">log</span><span class="o">.</span><span class="n">info</span><span class="p">(</span><span class="s2">"Waiting for guardrail </span><span class="si">%s</span><span class="s2"> to be ready."</span><span class="p">,</span> <span class="n">guardrail_id</span><span class="p">)</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">hook</span><span class="o">.</span><span class="n">get_waiter</span><span class="p">(</span><span class="s2">"guardrail_ready"</span><span class="p">)</span><span class="o">.</span><span class="n">wait</span><span class="p">(</span>
+                <span class="n">guardrailIdentifier</span><span class="o">=</span><span class="n">guardrail_id</span><span class="p">,</span>
+                <span class="n">guardrailVersion</span><span class="o">=</span><span class="s2">"DRAFT"</span><span class="p">,</span>
+                <span class="n">WaiterConfig</span><span class="o">=</span><span class="p">{</span><span class="s2">"Delay"</span><span class="p">:</span> <span class="bp">self</span><span class="o">.</span><span class="n">waiter_delay</span><span class="p">,</span> <span class="s2">"MaxAttempts"</span><span class="p">:</span> <span class="bp">self</span><span class="o">.</span><span class="n">waiter_max_attempts</span><span class="p">},</span>
+            <span class="p">)</span>
+
+        <span class="k">return</span> <span class="n">guardrail_id</span></div>
 </div>
 
 
@@ -3227,7 +3384,7 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
     <script src="../../../../../../_static/_gen/external/js/jquery-3.4.1.min.js" integrity="sha256-CSXorXvZcTkaix6Yvo6HppcZGetbYMGWSFlBw8HfCJo=" crossorigin="anonymous"></script>
     <script src="../../../../../../_static/_gen/external/js/popper-2.11.8.min.js"></script>
     <script src="../../../../../../_static/_gen/external/js/bootstrap-5.3.3.min.js"></script>
-        <script src="../../../../../../_static/documentation_options.js?v=141d86a4"></script>
+        <script src="../../../../../../_static/documentation_options.js?v=8662584f"></script>
         <script src="../../../../../../_static/doctools.js?v=fd6eb6e6"></script>
         <script src="../../../../../../_static/sphinx_highlight.js?v=6ffebe34"></script>
         <script src="../../../../../../_static/clipboard.min.js?v=a7894cd8"></script>

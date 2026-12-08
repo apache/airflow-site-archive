@@ -1041,7 +1041,7 @@ Module Contents
 
 
 
-.. py:class:: BedrockCreateGuardrailOperator(*, guardrail_name, blocked_input_messaging, blocked_outputs_messaging, description = None, topic_policy_config = None, content_policy_config = None, word_policy_config = None, sensitive_information_policy_config = None, contextual_grounding_policy_config = None, kms_key_id = None, tags = None, if_exists = 'skip', **kwargs)
+.. py:class:: BedrockCreateGuardrailOperator(*, guardrail_name, blocked_input_messaging, blocked_outputs_messaging, description = None, topic_policy_config = None, content_policy_config = None, word_policy_config = None, sensitive_information_policy_config = None, contextual_grounding_policy_config = None, kms_key_id = None, tags = None, if_exists = 'skip', wait_for_completion = True, waiter_delay = 2, waiter_max_attempts = 60, **kwargs)
 
    Bases: :py:obj:`airflow.providers.amazon.aws.operators.base_aws.AwsBaseOperator`\ [\ :py:obj:`airflow.providers.amazon.aws.hooks.bedrock.BedrockHook`\ ]
 
@@ -1049,8 +1049,8 @@ Module Contents
    Create an Amazon Bedrock guardrail to implement safeguards for generative AI applications.
 
    A guardrail can filter harmful content, block denied topics, filter words,
-   and mask sensitive information. The guardrail is created with a DRAFT version
-   that is immediately usable.
+   and mask sensitive information. The guardrail is created with a DRAFT version,
+   which is usable once it reaches READY. The operator waits for that by default.
 
    .. seealso::
        For more information on how to use this operator, take a look at the guide:
@@ -1069,6 +1069,9 @@ Module Contents
    :param tags: Tags to attach to the guardrail.
    :param if_exists: Behavior when a guardrail with the same name already exists.
        ``"fail"`` raises an error, ``"skip"`` returns the existing guardrail ID.
+   :param wait_for_completion: Whether to wait for the guardrail to reach READY status. (default: True)
+   :param waiter_delay: Time in seconds to wait between status checks. (default: 2)
+   :param waiter_max_attempts: Maximum number of attempts to check for guardrail readiness. (default: 60)
 
 
    .. py:attribute:: aws_hook_class
@@ -1135,6 +1138,21 @@ Module Contents
 
 
 
+   .. py:attribute:: wait_for_completion
+      :value: True
+
+
+
+   .. py:attribute:: waiter_delay
+      :value: 2
+
+
+
+   .. py:attribute:: waiter_max_attempts
+      :value: 60
+
+
+
    .. py:method:: execute(context)
 
       Derive when creating an operator.
@@ -1146,12 +1164,15 @@ Module Contents
 
 
 
-.. py:class:: BedrockDeleteGuardrailOperator(*, guardrail_identifier, guardrail_version = None, **kwargs)
+.. py:class:: BedrockDeleteGuardrailOperator(*, guardrail_identifier, guardrail_version = None, waiter_delay = 2, waiter_max_attempts = 60, **kwargs)
 
    Bases: :py:obj:`airflow.providers.amazon.aws.operators.base_aws.AwsBaseOperator`\ [\ :py:obj:`airflow.providers.amazon.aws.hooks.bedrock.BedrockHook`\ ]
 
 
    Delete an Amazon Bedrock guardrail.
+
+   Amazon Bedrock rejects the delete while the guardrail is in a transitional status, for example
+   right after a version is published. The operator retries until the guardrail can be deleted.
 
    .. seealso::
        For more information on how to use this operator, take a look at the guide:
@@ -1159,6 +1180,9 @@ Module Contents
 
    :param guardrail_identifier: The ID or ARN of the guardrail to delete. (templated)
    :param guardrail_version: Optional version number to delete a specific version. (templated)
+   :param waiter_delay: Time in seconds to wait before retrying a delete that was rejected because
+       the guardrail was in a transitional status. (default: 2)
+   :param waiter_max_attempts: Maximum number of times to attempt the delete. (default: 60)
 
 
    .. py:attribute:: aws_hook_class
@@ -1176,6 +1200,16 @@ Module Contents
 
 
 
+   .. py:attribute:: waiter_delay
+      :value: 2
+
+
+
+   .. py:attribute:: waiter_max_attempts
+      :value: 60
+
+
+
    .. py:method:: execute(context)
 
       Derive when creating an operator.
@@ -1187,7 +1221,7 @@ Module Contents
 
 
 
-.. py:class:: BedrockCreateGuardrailVersionOperator(*, guardrail_identifier, description = None, **kwargs)
+.. py:class:: BedrockCreateGuardrailVersionOperator(*, guardrail_identifier, description = None, wait_for_completion = True, waiter_delay = 2, waiter_max_attempts = 60, **kwargs)
 
    Bases: :py:obj:`airflow.providers.amazon.aws.operators.base_aws.AwsBaseOperator`\ [\ :py:obj:`airflow.providers.amazon.aws.hooks.bedrock.BedrockHook`\ ]
 
@@ -1197,12 +1231,22 @@ Module Contents
    Guardrails are created as DRAFT. This operator publishes a numbered version
    that can be referenced in production workloads.
 
+   Amazon Bedrock rejects the call while the guardrail is in a transitional status, for example
+   right after another version is published. The operator retries until the version can be created,
+   whether or not ``wait_for_completion`` is set.
+
    .. seealso::
        For more information on how to use this operator, take a look at the guide:
        :ref:`howto/operator:BedrockCreateGuardrailVersionOperator`
 
    :param guardrail_identifier: The ID or ARN of the guardrail to version. (templated)
    :param description: Optional description for this version. (templated)
+   :param wait_for_completion: Whether to wait for the guardrail to be in READY status, both before
+       creating the version and after. (default: True)
+   :param waiter_delay: Time in seconds to wait between status checks, and before retrying a call
+       that was rejected because the guardrail was in a transitional status. (default: 2)
+   :param waiter_max_attempts: Maximum number of attempts to check for guardrail readiness, and to
+       create the version. (default: 60)
 
 
    .. py:attribute:: aws_hook_class
@@ -1220,6 +1264,21 @@ Module Contents
 
 
 
+   .. py:attribute:: wait_for_completion
+      :value: True
+
+
+
+   .. py:attribute:: waiter_delay
+      :value: 2
+
+
+
+   .. py:attribute:: waiter_max_attempts
+      :value: 60
+
+
+
    .. py:method:: execute(context)
 
       Derive when creating an operator.
@@ -1231,12 +1290,16 @@ Module Contents
 
 
 
-.. py:class:: BedrockUpdateGuardrailOperator(*, guardrail_identifier, guardrail_name, blocked_input_messaging, blocked_outputs_messaging, description = None, topic_policy_config = None, content_policy_config = None, word_policy_config = None, sensitive_information_policy_config = None, **kwargs)
+.. py:class:: BedrockUpdateGuardrailOperator(*, guardrail_identifier, guardrail_name, blocked_input_messaging, blocked_outputs_messaging, description = None, topic_policy_config = None, content_policy_config = None, word_policy_config = None, sensitive_information_policy_config = None, wait_for_completion = True, waiter_delay = 2, waiter_max_attempts = 60, **kwargs)
 
    Bases: :py:obj:`airflow.providers.amazon.aws.operators.base_aws.AwsBaseOperator`\ [\ :py:obj:`airflow.providers.amazon.aws.hooks.bedrock.BedrockHook`\ ]
 
 
    Update an Amazon Bedrock guardrail configuration.
+
+   Amazon Bedrock rejects the update while the guardrail is in a transitional status, for example
+   right after a version is published. The operator retries until the update is accepted, whether
+   or not ``wait_for_completion`` is set.
 
    .. seealso::
        For more information on how to use this operator, take a look at the guide:
@@ -1251,6 +1314,11 @@ Module Contents
    :param content_policy_config: Optional content filter policy configuration dict.
    :param word_policy_config: Optional word filter policy configuration dict.
    :param sensitive_information_policy_config: Optional sensitive information policy dict.
+   :param wait_for_completion: Whether to wait for the guardrail to return to READY status. (default: True)
+   :param waiter_delay: Time in seconds to wait between status checks, and before retrying an update
+       that was rejected because the guardrail was in a transitional status. (default: 2)
+   :param waiter_max_attempts: Maximum number of attempts to check for guardrail readiness, and to
+       update the guardrail. (default: 60)
 
 
    .. py:attribute:: aws_hook_class
@@ -1294,6 +1362,21 @@ Module Contents
 
    .. py:attribute:: sensitive_information_policy_config
       :value: None
+
+
+
+   .. py:attribute:: wait_for_completion
+      :value: True
+
+
+
+   .. py:attribute:: waiter_delay
+      :value: 2
+
+
+
+   .. py:attribute:: waiter_max_attempts
+      :value: 60
 
 
 

@@ -366,7 +366,7 @@
 <div id="docs-version-selector" class="docs-version-selector sidebar__version-selector">
     <a class="dropdown-toggle" href="#" id="versionDropdown" role="button" data-bs-toggle="dropdown" aria-haspopup="true"
        aria-expanded="false">
-        <span class="version-label">Version: </span><span class="version">0.13.0</span>
+        <span class="version-label">Version: </span><span class="version">0.14.0</span>
     </a>
     <div class="dropdown-menu" aria-labelledby="versionDropdown">
         <div class="version-filter-wrapper">
@@ -482,7 +482,7 @@
 <div id="docs-version-selector" class="docs-version-selector sidebar__version-selector">
     <a class="dropdown-toggle" href="#" id="versionDropdown" role="button" data-bs-toggle="dropdown" aria-haspopup="true"
        aria-expanded="false">
-        <span class="version-label">Version: </span><span class="version">0.13.0</span>
+        <span class="version-label">Version: </span><span class="version">0.14.0</span>
     </a>
     <div class="dropdown-menu" aria-labelledby="versionDropdown">
         <div class="version-filter-wrapper">
@@ -671,12 +671,19 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
 <span class="kn">from</span><span class="w"> </span><span class="nn">__future__</span><span class="w"> </span><span class="kn">import</span> <span class="n">annotations</span>
 
 <span class="kn">import</span><span class="w"> </span><span class="nn">json</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">logging</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">time</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">collections.abc</span><span class="w"> </span><span class="kn">import</span> <span class="n">Iterator</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">contextlib</span><span class="w"> </span><span class="kn">import</span> <span class="n">contextmanager</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">functools</span><span class="w"> </span><span class="kn">import</span> <span class="n">cache</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">cast</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">urllib.parse</span><span class="w"> </span><span class="kn">import</span> <span class="n">urlsplit</span>
 
 <span class="kn">import</span><span class="w"> </span><span class="nn">jwt</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">asgiref.sync</span><span class="w"> </span><span class="kn">import</span> <span class="n">async_to_sync</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">fastapi</span><span class="w"> </span><span class="kn">import</span> <span class="n">HTTPException</span><span class="p">,</span> <span class="n">status</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">jwt</span><span class="w"> </span><span class="kn">import</span> <span class="n">PyJWKClient</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">keycloak</span><span class="w"> </span><span class="kn">import</span> <span class="n">KeycloakAuthenticationError</span><span class="p">,</span> <span class="n">KeycloakError</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">keycloak</span><span class="w"> </span><span class="kn">import</span> <span class="n">KeycloakAuthenticationError</span><span class="p">,</span> <span class="n">KeycloakError</span><span class="p">,</span> <span class="n">KeycloakOpenID</span>
 
 <span class="kn">from</span><span class="w"> </span><span class="nn">airflow.api_fastapi.app</span><span class="w"> </span><span class="kn">import</span> <span class="n">get_auth_manager</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">airflow.providers.common.compat.sdk</span><span class="w"> </span><span class="kn">import</span> <span class="n">conf</span>
@@ -686,9 +693,133 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
     <span class="n">CONF_REALM_KEY</span><span class="p">,</span>
     <span class="n">CONF_SECTION_NAME</span><span class="p">,</span>
     <span class="n">CONF_SERVER_URL_KEY</span><span class="p">,</span>
+    <span class="n">DEVICE_CODE_GRANT_TYPE</span><span class="p">,</span>
 <span class="p">)</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">airflow.providers.keycloak.auth_manager.keycloak_auth_manager</span><span class="w"> </span><span class="kn">import</span> <span class="n">KeycloakAuthManager</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">airflow.providers.keycloak.auth_manager.exceptions</span><span class="w"> </span><span class="kn">import</span> <span class="p">(</span>
+    <span class="n">AuthManagerRefreshTokenExpiredException</span><span class="p">,</span>
+    <span class="n">is_keycloak_outage</span><span class="p">,</span>
+<span class="p">)</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">airflow.providers.keycloak.auth_manager.keycloak_auth_manager</span><span class="w"> </span><span class="kn">import</span> <span class="p">(</span>
+    <span class="n">KeycloakAuthManager</span><span class="p">,</span>
+    <span class="n">is_cli_authorization_code_enabled</span><span class="p">,</span>
+    <span class="n">is_cli_device_code_enabled</span><span class="p">,</span>
+<span class="p">)</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">airflow.providers.keycloak.auth_manager.user</span><span class="w"> </span><span class="kn">import</span> <span class="n">KeycloakAuthManagerUser</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">airflow.providers.keycloak.version_compat</span><span class="w"> </span><span class="kn">import</span> <span class="n">AIRFLOW_V_3_2_PLUS</span>
+
+<span class="c1"># RFC 8252 section 7.3 loopback redirects. ``localhost`` is left out because it can resolve</span>
+<span class="c1"># to a non-loopback interface.</span>
+<div class="viewcode-block" id="CLI_LOOPBACK_HOSTS">
+<a class="viewcode-back" href="../../../../../../_api/airflow/providers/keycloak/auth_manager/services/token/index.html#airflow.providers.keycloak.auth_manager.services.token.CLI_LOOPBACK_HOSTS">[docs]</a>
+<span class="n">CLI_LOOPBACK_HOSTS</span> <span class="o">=</span> <span class="nb">frozenset</span><span class="p">({</span><span class="s2">"127.0.0.1"</span><span class="p">,</span> <span class="s2">"::1"</span><span class="p">})</span></div>
+
+<div class="viewcode-block" id="CLI_CALLBACK_PATH">
+<a class="viewcode-back" href="../../../../../../_api/airflow/providers/keycloak/auth_manager/services/token/index.html#airflow.providers.keycloak.auth_manager.services.token.CLI_CALLBACK_PATH">[docs]</a>
+<span class="n">CLI_CALLBACK_PATH</span> <span class="o">=</span> <span class="s2">"/callback"</span></div>
+
+<span class="c1"># RFC 8628 section 3.5 errors that the polling client acts on, so they are passed on as-is.</span>
+<div class="viewcode-block" id="DEVICE_CODE_CLIENT_ERRORS">
+<a class="viewcode-back" href="../../../../../../_api/airflow/providers/keycloak/auth_manager/services/token/index.html#airflow.providers.keycloak.auth_manager.services.token.DEVICE_CODE_CLIENT_ERRORS">[docs]</a>
+<span class="n">DEVICE_CODE_CLIENT_ERRORS</span> <span class="o">=</span> <span class="nb">frozenset</span><span class="p">(</span>
+    <span class="p">{</span><span class="s2">"authorization_pending"</span><span class="p">,</span> <span class="s2">"slow_down"</span><span class="p">,</span> <span class="s2">"access_denied"</span><span class="p">,</span> <span class="s2">"expired_token"</span><span class="p">}</span>
+<span class="p">)</span></div>
+
+
+<div class="viewcode-block" id="log">
+<a class="viewcode-back" href="../../../../../../_api/airflow/providers/keycloak/auth_manager/services/token/index.html#airflow.providers.keycloak.auth_manager.services.token.log">[docs]</a>
+<span class="n">log</span> <span class="o">=</span> <span class="n">logging</span><span class="o">.</span><span class="n">getLogger</span><span class="p">(</span><span class="vm">__name__</span><span class="p">)</span></div>
+
+
+
+<div class="viewcode-block" id="build_keycloak_unavailable_error">
+<a class="viewcode-back" href="../../../../../../_api/airflow/providers/keycloak/auth_manager/services/token/index.html#airflow.providers.keycloak.auth_manager.services.token.build_keycloak_unavailable_error">[docs]</a>
+<span class="k">def</span><span class="w"> </span><span class="nf">build_keycloak_unavailable_error</span><span class="p">(</span><span class="n">error</span><span class="p">:</span> <span class="ne">Exception</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">HTTPException</span><span class="p">:</span>
+    <span class="n">log</span><span class="o">.</span><span class="n">warning</span><span class="p">(</span>
+        <span class="s2">"Keycloak is unavailable (</span><span class="si">%s</span><span class="s2">, response code </span><span class="si">%s</span><span class="s2">)"</span><span class="p">,</span>
+        <span class="nb">type</span><span class="p">(</span><span class="n">error</span><span class="p">)</span><span class="o">.</span><span class="vm">__name__</span><span class="p">,</span>
+        <span class="nb">getattr</span><span class="p">(</span><span class="n">error</span><span class="p">,</span> <span class="s2">"response_code"</span><span class="p">,</span> <span class="kc">None</span><span class="p">),</span>
+    <span class="p">)</span>
+    <span class="k">return</span> <span class="n">HTTPException</span><span class="p">(</span><span class="n">status_code</span><span class="o">=</span><span class="n">status</span><span class="o">.</span><span class="n">HTTP_503_SERVICE_UNAVAILABLE</span><span class="p">,</span> <span class="n">detail</span><span class="o">=</span><span class="s2">"Keycloak is unavailable"</span><span class="p">)</span></div>
+
+
+
+<span class="nd">@contextmanager</span>
+<div class="viewcode-block" id="translate_keycloak_outage">
+<a class="viewcode-back" href="../../../../../../_api/airflow/providers/keycloak/auth_manager/services/token/index.html#airflow.providers.keycloak.auth_manager.services.token.translate_keycloak_outage">[docs]</a>
+<span class="k">def</span><span class="w"> </span><span class="nf">translate_keycloak_outage</span><span class="p">(</span><span class="n">rejected_detail</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Iterator</span><span class="p">[</span><span class="kc">None</span><span class="p">]:</span>
+<span class="w">    </span><span class="sd">"""</span>
+<span class="sd">    Raise a ``503`` instead of a Keycloak error that :func:`is_keycloak_outage` matches.</span>
+
+<span class="sd">    With ``rejected_detail``, any other Keycloak error becomes a ``403`` with that detail.</span>
+<span class="sd">    """</span>
+    <span class="k">try</span><span class="p">:</span>
+        <span class="k">yield</span>
+    <span class="k">except</span> <span class="n">KeycloakError</span> <span class="k">as</span> <span class="n">e</span><span class="p">:</span>
+        <span class="k">if</span> <span class="n">is_keycloak_outage</span><span class="p">(</span><span class="n">e</span><span class="p">):</span>
+            <span class="k">raise</span> <span class="n">build_keycloak_unavailable_error</span><span class="p">(</span><span class="n">e</span><span class="p">)</span> <span class="kn">from</span><span class="w"> </span><span class="nn">e</span>
+        <span class="k">if</span> <span class="n">rejected_detail</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="k">raise</span>
+        <span class="k">raise</span> <span class="n">HTTPException</span><span class="p">(</span><span class="n">status_code</span><span class="o">=</span><span class="n">status</span><span class="o">.</span><span class="n">HTTP_403_FORBIDDEN</span><span class="p">,</span> <span class="n">detail</span><span class="o">=</span><span class="n">rejected_detail</span><span class="p">)</span></div>
+
+
+
+<div class="viewcode-block" id="is_cli_loopback_redirect_uri">
+<a class="viewcode-back" href="../../../../../../_api/airflow/providers/keycloak/auth_manager/services/token/index.html#airflow.providers.keycloak.auth_manager.services.token.is_cli_loopback_redirect_uri">[docs]</a>
+<span class="k">def</span><span class="w"> </span><span class="nf">is_cli_loopback_redirect_uri</span><span class="p">(</span><span class="n">redirect_uri</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">"""Return whether ``redirect_uri`` is a loopback callback a command-line client listens on."""</span>
+    <span class="k">try</span><span class="p">:</span>
+        <span class="n">parts</span> <span class="o">=</span> <span class="n">urlsplit</span><span class="p">(</span><span class="n">redirect_uri</span><span class="p">)</span>
+        <span class="n">port</span> <span class="o">=</span> <span class="n">parts</span><span class="o">.</span><span class="n">port</span>
+    <span class="k">except</span> <span class="ne">ValueError</span><span class="p">:</span>
+        <span class="k">return</span> <span class="kc">False</span>
+    <span class="k">return</span> <span class="p">(</span>
+        <span class="n">parts</span><span class="o">.</span><span class="n">scheme</span> <span class="o">==</span> <span class="s2">"http"</span>
+        <span class="ow">and</span> <span class="n">parts</span><span class="o">.</span><span class="n">hostname</span> <span class="ow">in</span> <span class="n">CLI_LOOPBACK_HOSTS</span>
+        <span class="ow">and</span> <span class="n">port</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span>
+        <span class="c1"># Reject userinfo: ``:x@127.0.0.1:1`` still has a loopback hostname.</span>
+        <span class="ow">and</span> <span class="s2">"@"</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">parts</span><span class="o">.</span><span class="n">netloc</span>
+        <span class="ow">and</span> <span class="n">parts</span><span class="o">.</span><span class="n">path</span> <span class="o">==</span> <span class="n">CLI_CALLBACK_PATH</span>
+        <span class="ow">and</span> <span class="ow">not</span> <span class="n">parts</span><span class="o">.</span><span class="n">query</span>
+        <span class="ow">and</span> <span class="ow">not</span> <span class="n">parts</span><span class="o">.</span><span class="n">fragment</span>
+    <span class="p">)</span></div>
+
+
+
+<div class="viewcode-block" id="build_user_from_userinfo">
+<a class="viewcode-back" href="../../../../../../_api/airflow/providers/keycloak/auth_manager/services/token/index.html#airflow.providers.keycloak.auth_manager.services.token.build_user_from_userinfo">[docs]</a>
+<span class="k">def</span><span class="w"> </span><span class="nf">build_user_from_userinfo</span><span class="p">(</span>
+    <span class="n">client</span><span class="p">:</span> <span class="n">KeycloakOpenID</span><span class="p">,</span> <span class="n">tokens</span><span class="p">:</span> <span class="nb">dict</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">is_service_account</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="n">KeycloakAuthManagerUser</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">"""Build the Airflow user that Keycloak's UserInfo endpoint describes for ``tokens``."""</span>
+    <span class="n">userinfo_raw</span><span class="p">:</span> <span class="nb">dict</span> <span class="o">|</span> <span class="nb">bytes</span> <span class="o">=</span> <span class="n">client</span><span class="o">.</span><span class="n">userinfo</span><span class="p">(</span><span class="n">tokens</span><span class="p">[</span><span class="s2">"access_token"</span><span class="p">])</span>
+    <span class="n">userinfo</span><span class="p">:</span> <span class="nb">dict</span> <span class="o">=</span> <span class="n">json</span><span class="o">.</span><span class="n">loads</span><span class="p">(</span><span class="n">userinfo_raw</span><span class="p">)</span> <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">userinfo_raw</span><span class="p">,</span> <span class="nb">bytes</span><span class="p">)</span> <span class="k">else</span> <span class="n">userinfo_raw</span>
+
+    <span class="c1"># The fallback is for machine clients only: a real user must never appear as "service-account".</span>
+    <span class="n">name</span> <span class="o">=</span> <span class="p">(</span>
+        <span class="n">userinfo</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"preferred_username"</span><span class="p">,</span> <span class="n">userinfo</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"clientId"</span><span class="p">,</span> <span class="s2">"service-account"</span><span class="p">))</span>
+        <span class="k">if</span> <span class="n">is_service_account</span>
+        <span class="k">else</span> <span class="n">userinfo</span><span class="p">[</span><span class="s2">"preferred_username"</span><span class="p">]</span>
+    <span class="p">)</span>
+
+    <span class="k">return</span> <span class="n">KeycloakAuthManagerUser</span><span class="p">(</span>
+        <span class="n">user_id</span><span class="o">=</span><span class="n">userinfo</span><span class="p">[</span><span class="s2">"sub"</span><span class="p">],</span>
+        <span class="n">name</span><span class="o">=</span><span class="n">name</span><span class="p">,</span>
+        <span class="n">access_token</span><span class="o">=</span><span class="n">tokens</span><span class="p">[</span><span class="s2">"access_token"</span><span class="p">],</span>
+        <span class="c1"># Absent for client_credentials and clients with "Use Refresh Tokens" off.</span>
+        <span class="n">refresh_token</span><span class="o">=</span><span class="n">tokens</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"refresh_token"</span><span class="p">),</span>
+    <span class="p">)</span></div>
+
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_create_api_jwt_from_keycloak_tokens</span><span class="p">(</span>
+    <span class="n">client</span><span class="p">:</span> <span class="n">KeycloakOpenID</span><span class="p">,</span>
+    <span class="n">tokens</span><span class="p">:</span> <span class="nb">dict</span><span class="p">,</span>
+    <span class="n">expiration_time_in_seconds</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span>
+    <span class="o">*</span><span class="p">,</span>
+    <span class="n">is_service_account</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
+    <span class="n">user</span> <span class="o">=</span> <span class="n">build_user_from_userinfo</span><span class="p">(</span><span class="n">client</span><span class="p">,</span> <span class="n">tokens</span><span class="p">,</span> <span class="n">is_service_account</span><span class="o">=</span><span class="n">is_service_account</span><span class="p">)</span>
+    <span class="k">return</span> <span class="n">get_auth_manager</span><span class="p">()</span><span class="o">.</span><span class="n">generate_api_jwt</span><span class="p">(</span><span class="n">user</span><span class="p">,</span> <span class="n">expiration_time_in_seconds</span><span class="o">=</span><span class="n">expiration_time_in_seconds</span><span class="p">)</span>
 
 
 <span class="nd">@cache</span>
@@ -706,26 +837,15 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
 <span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
     <span class="n">client</span> <span class="o">=</span> <span class="n">KeycloakAuthManager</span><span class="o">.</span><span class="n">get_keycloak_client</span><span class="p">()</span>
 
-    <span class="k">try</span><span class="p">:</span>
-        <span class="n">tokens</span> <span class="o">=</span> <span class="n">client</span><span class="o">.</span><span class="n">token</span><span class="p">(</span><span class="n">username</span><span class="p">,</span> <span class="n">password</span><span class="p">)</span>
-    <span class="k">except</span> <span class="n">KeycloakAuthenticationError</span><span class="p">:</span>
-        <span class="k">raise</span> <span class="n">HTTPException</span><span class="p">(</span>
-            <span class="n">status_code</span><span class="o">=</span><span class="n">status</span><span class="o">.</span><span class="n">HTTP_403_FORBIDDEN</span><span class="p">,</span>
-            <span class="n">detail</span><span class="o">=</span><span class="s2">"Invalid credentials"</span><span class="p">,</span>
-        <span class="p">)</span>
-
-    <span class="n">userinfo_raw</span><span class="p">:</span> <span class="nb">dict</span> <span class="o">|</span> <span class="nb">bytes</span> <span class="o">=</span> <span class="n">client</span><span class="o">.</span><span class="n">userinfo</span><span class="p">(</span><span class="n">tokens</span><span class="p">[</span><span class="s2">"access_token"</span><span class="p">])</span>
-    <span class="c1"># Decode bytes to dict if necessary</span>
-    <span class="n">userinfo</span><span class="p">:</span> <span class="nb">dict</span> <span class="o">=</span> <span class="n">json</span><span class="o">.</span><span class="n">loads</span><span class="p">(</span><span class="n">userinfo_raw</span><span class="p">)</span> <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">userinfo_raw</span><span class="p">,</span> <span class="nb">bytes</span><span class="p">)</span> <span class="k">else</span> <span class="n">userinfo_raw</span>
-
-    <span class="n">user</span> <span class="o">=</span> <span class="n">KeycloakAuthManagerUser</span><span class="p">(</span>
-        <span class="n">user_id</span><span class="o">=</span><span class="n">userinfo</span><span class="p">[</span><span class="s2">"sub"</span><span class="p">],</span>
-        <span class="n">name</span><span class="o">=</span><span class="n">userinfo</span><span class="p">[</span><span class="s2">"preferred_username"</span><span class="p">],</span>
-        <span class="n">access_token</span><span class="o">=</span><span class="n">tokens</span><span class="p">[</span><span class="s2">"access_token"</span><span class="p">],</span>
-        <span class="n">refresh_token</span><span class="o">=</span><span class="n">tokens</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"refresh_token"</span><span class="p">),</span>
-    <span class="p">)</span>
-
-    <span class="k">return</span> <span class="n">get_auth_manager</span><span class="p">()</span><span class="o">.</span><span class="n">generate_api_jwt</span><span class="p">(</span><span class="n">user</span><span class="p">,</span> <span class="n">expiration_time_in_seconds</span><span class="o">=</span><span class="n">expiration_time_in_seconds</span><span class="p">)</span></div>
+    <span class="k">with</span> <span class="n">translate_keycloak_outage</span><span class="p">():</span>
+        <span class="k">try</span><span class="p">:</span>
+            <span class="n">tokens</span> <span class="o">=</span> <span class="n">client</span><span class="o">.</span><span class="n">token</span><span class="p">(</span><span class="n">username</span><span class="p">,</span> <span class="n">password</span><span class="p">)</span>
+        <span class="k">except</span> <span class="n">KeycloakAuthenticationError</span><span class="p">:</span>
+            <span class="k">raise</span> <span class="n">HTTPException</span><span class="p">(</span>
+                <span class="n">status_code</span><span class="o">=</span><span class="n">status</span><span class="o">.</span><span class="n">HTTP_403_FORBIDDEN</span><span class="p">,</span>
+                <span class="n">detail</span><span class="o">=</span><span class="s2">"Invalid credentials"</span><span class="p">,</span>
+            <span class="p">)</span>
+        <span class="k">return</span> <span class="n">_create_api_jwt_from_keycloak_tokens</span><span class="p">(</span><span class="n">client</span><span class="p">,</span> <span class="n">tokens</span><span class="p">,</span> <span class="n">expiration_time_in_seconds</span><span class="p">)</span></div>
 
 
 
@@ -769,6 +889,8 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
             <span class="n">audience</span><span class="o">=</span><span class="n">client_id</span><span class="p">,</span>
             <span class="n">issuer</span><span class="o">=</span><span class="n">issuer</span><span class="p">,</span>
         <span class="p">)</span>
+    <span class="k">except</span> <span class="n">jwt</span><span class="o">.</span><span class="n">PyJWKClientConnectionError</span> <span class="k">as</span> <span class="n">e</span><span class="p">:</span>
+        <span class="k">raise</span> <span class="n">build_keycloak_unavailable_error</span><span class="p">(</span><span class="n">e</span><span class="p">)</span> <span class="kn">from</span><span class="w"> </span><span class="nn">e</span>
     <span class="k">except</span> <span class="n">jwt</span><span class="o">.</span><span class="n">PyJWTError</span><span class="p">:</span>
         <span class="k">raise</span> <span class="n">HTTPException</span><span class="p">(</span>
             <span class="n">status_code</span><span class="o">=</span><span class="n">status</span><span class="o">.</span><span class="n">HTTP_403_FORBIDDEN</span><span class="p">,</span>
@@ -787,25 +909,11 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
             <span class="n">detail</span><span class="o">=</span><span class="s2">"Invalid Keycloak assertion"</span><span class="p">,</span>
         <span class="p">)</span>
 
-    <span class="c1"># Confirm the assertion is still live (not revoked) and fetch the same shape of</span>
-    <span class="c1"># user info create_client_credentials_token uses, rather than trusting the JWT's</span>
+    <span class="c1"># Confirm the assertion is still live (not revoked) rather than trusting the JWT's</span>
     <span class="c1"># own claims alone.</span>
     <span class="n">client</span> <span class="o">=</span> <span class="n">KeycloakAuthManager</span><span class="o">.</span><span class="n">get_keycloak_client</span><span class="p">()</span>
-    <span class="k">try</span><span class="p">:</span>
-        <span class="n">userinfo_raw</span><span class="p">:</span> <span class="nb">dict</span> <span class="o">|</span> <span class="nb">bytes</span> <span class="o">=</span> <span class="n">client</span><span class="o">.</span><span class="n">userinfo</span><span class="p">(</span><span class="n">assertion</span><span class="p">)</span>
-    <span class="k">except</span> <span class="n">KeycloakError</span><span class="p">:</span>
-        <span class="k">raise</span> <span class="n">HTTPException</span><span class="p">(</span>
-            <span class="n">status_code</span><span class="o">=</span><span class="n">status</span><span class="o">.</span><span class="n">HTTP_403_FORBIDDEN</span><span class="p">,</span>
-            <span class="n">detail</span><span class="o">=</span><span class="s2">"Invalid Keycloak assertion"</span><span class="p">,</span>
-        <span class="p">)</span>
-    <span class="n">userinfo</span><span class="p">:</span> <span class="nb">dict</span> <span class="o">=</span> <span class="n">json</span><span class="o">.</span><span class="n">loads</span><span class="p">(</span><span class="n">userinfo_raw</span><span class="p">)</span> <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">userinfo_raw</span><span class="p">,</span> <span class="nb">bytes</span><span class="p">)</span> <span class="k">else</span> <span class="n">userinfo_raw</span>
-
-    <span class="n">user</span> <span class="o">=</span> <span class="n">KeycloakAuthManagerUser</span><span class="p">(</span>
-        <span class="n">user_id</span><span class="o">=</span><span class="n">userinfo</span><span class="p">[</span><span class="s2">"sub"</span><span class="p">],</span>
-        <span class="n">name</span><span class="o">=</span><span class="n">userinfo</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"preferred_username"</span><span class="p">,</span> <span class="n">userinfo</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"clientId"</span><span class="p">,</span> <span class="s2">"service-account"</span><span class="p">)),</span>
-        <span class="n">access_token</span><span class="o">=</span><span class="n">assertion</span><span class="p">,</span>
-        <span class="n">refresh_token</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
-    <span class="p">)</span>
+    <span class="k">with</span> <span class="n">translate_keycloak_outage</span><span class="p">(</span><span class="n">rejected_detail</span><span class="o">=</span><span class="s2">"Invalid Keycloak assertion"</span><span class="p">):</span>
+        <span class="n">user</span> <span class="o">=</span> <span class="n">build_user_from_userinfo</span><span class="p">(</span><span class="n">client</span><span class="p">,</span> <span class="p">{</span><span class="s2">"access_token"</span><span class="p">:</span> <span class="n">assertion</span><span class="p">},</span> <span class="n">is_service_account</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
 
     <span class="k">return</span> <span class="n">get_auth_manager</span><span class="p">()</span><span class="o">.</span><span class="n">generate_api_jwt</span><span class="p">(</span><span class="n">user</span><span class="p">,</span> <span class="n">expiration_time_in_seconds</span><span class="o">=</span><span class="n">expiration_time_in_seconds</span><span class="p">)</span></div>
 
@@ -847,30 +955,177 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
         <span class="n">client_secret</span><span class="o">=</span><span class="n">client_secret</span><span class="p">,</span>
     <span class="p">)</span>
 
-    <span class="k">try</span><span class="p">:</span>
-        <span class="n">tokens</span> <span class="o">=</span> <span class="n">client</span><span class="o">.</span><span class="n">token</span><span class="p">(</span><span class="n">grant_type</span><span class="o">=</span><span class="s2">"client_credentials"</span><span class="p">)</span>
-    <span class="k">except</span> <span class="n">KeycloakAuthenticationError</span><span class="p">:</span>
+    <span class="k">with</span> <span class="n">translate_keycloak_outage</span><span class="p">():</span>
+        <span class="k">try</span><span class="p">:</span>
+            <span class="n">tokens</span> <span class="o">=</span> <span class="n">client</span><span class="o">.</span><span class="n">token</span><span class="p">(</span><span class="n">grant_type</span><span class="o">=</span><span class="s2">"client_credentials"</span><span class="p">)</span>
+        <span class="k">except</span> <span class="n">KeycloakAuthenticationError</span><span class="p">:</span>
+            <span class="k">raise</span> <span class="n">HTTPException</span><span class="p">(</span>
+                <span class="n">status_code</span><span class="o">=</span><span class="n">status</span><span class="o">.</span><span class="n">HTTP_403_FORBIDDEN</span><span class="p">,</span>
+                <span class="n">detail</span><span class="o">=</span><span class="s2">"Client credentials authentication failed"</span><span class="p">,</span>
+            <span class="p">)</span>
+        <span class="k">return</span> <span class="n">_create_api_jwt_from_keycloak_tokens</span><span class="p">(</span>
+            <span class="n">client</span><span class="p">,</span> <span class="n">tokens</span><span class="p">,</span> <span class="n">expiration_time_in_seconds</span><span class="p">,</span> <span class="n">is_service_account</span><span class="o">=</span><span class="kc">True</span>
+        <span class="p">)</span></div>
+
+
+
+<div class="viewcode-block" id="create_token_from_authorization_code">
+<a class="viewcode-back" href="../../../../../../_api/airflow/providers/keycloak/auth_manager/services/token/index.html#airflow.providers.keycloak.auth_manager.services.token.create_token_from_authorization_code">[docs]</a>
+<span class="k">def</span><span class="w"> </span><span class="nf">create_token_from_authorization_code</span><span class="p">(</span>
+    <span class="n">code</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
+    <span class="n">code_verifier</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
+    <span class="n">redirect_uri</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
+    <span class="n">expiration_time_in_seconds</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">"""</span>
+<span class="sd">    Create a CLI token from an authorization code obtained through ``/login/cli``.</span>
+
+<span class="sd">    Keycloak checks ``code_verifier`` against the challenge ``/login/cli`` forwarded, so</span>
+<span class="sd">    the code is useless to anyone who intercepted it on the loopback redirect.</span>
+<span class="sd">    """</span>
+    <span class="k">if</span> <span class="ow">not</span> <span class="n">is_cli_authorization_code_enabled</span><span class="p">():</span>
         <span class="k">raise</span> <span class="n">HTTPException</span><span class="p">(</span>
-            <span class="n">status_code</span><span class="o">=</span><span class="n">status</span><span class="o">.</span><span class="n">HTTP_403_FORBIDDEN</span><span class="p">,</span>
-            <span class="n">detail</span><span class="o">=</span><span class="s2">"Client credentials authentication failed"</span><span class="p">,</span>
+            <span class="n">status_code</span><span class="o">=</span><span class="n">status</span><span class="o">.</span><span class="n">HTTP_400_BAD_REQUEST</span><span class="p">,</span>
+            <span class="n">detail</span><span class="o">=</span><span class="s2">"The authorization_code grant is not enabled for command-line clients"</span><span class="p">,</span>
+        <span class="p">)</span>
+    <span class="k">if</span> <span class="ow">not</span> <span class="n">is_cli_loopback_redirect_uri</span><span class="p">(</span><span class="n">redirect_uri</span><span class="p">):</span>
+        <span class="k">raise</span> <span class="n">HTTPException</span><span class="p">(</span><span class="n">status_code</span><span class="o">=</span><span class="n">status</span><span class="o">.</span><span class="n">HTTP_400_BAD_REQUEST</span><span class="p">,</span> <span class="n">detail</span><span class="o">=</span><span class="s2">"Invalid redirect_uri"</span><span class="p">)</span>
+
+    <span class="n">client</span> <span class="o">=</span> <span class="n">KeycloakAuthManager</span><span class="o">.</span><span class="n">get_keycloak_client</span><span class="p">()</span>
+    <span class="k">with</span> <span class="n">translate_keycloak_outage</span><span class="p">(</span><span class="n">rejected_detail</span><span class="o">=</span><span class="s2">"Invalid authorization code"</span><span class="p">):</span>
+        <span class="n">tokens</span> <span class="o">=</span> <span class="n">client</span><span class="o">.</span><span class="n">token</span><span class="p">(</span>
+            <span class="n">grant_type</span><span class="o">=</span><span class="s2">"authorization_code"</span><span class="p">,</span>
+            <span class="n">code</span><span class="o">=</span><span class="n">code</span><span class="p">,</span>
+            <span class="n">redirect_uri</span><span class="o">=</span><span class="n">redirect_uri</span><span class="p">,</span>
+            <span class="n">code_verifier</span><span class="o">=</span><span class="n">code_verifier</span><span class="p">,</span>
+            <span class="n">scope</span><span class="o">=</span><span class="s2">"openid"</span><span class="p">,</span>
+        <span class="p">)</span>
+    <span class="k">with</span> <span class="n">translate_keycloak_outage</span><span class="p">():</span>
+        <span class="k">return</span> <span class="n">_create_api_jwt_from_keycloak_tokens</span><span class="p">(</span><span class="n">client</span><span class="p">,</span> <span class="n">tokens</span><span class="p">,</span> <span class="n">expiration_time_in_seconds</span><span class="p">)</span></div>
+
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_require_cli_device_code_enabled</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+    <span class="k">if</span> <span class="ow">not</span> <span class="n">is_cli_device_code_enabled</span><span class="p">():</span>
+        <span class="k">raise</span> <span class="n">HTTPException</span><span class="p">(</span>
+            <span class="n">status_code</span><span class="o">=</span><span class="n">status</span><span class="o">.</span><span class="n">HTTP_400_BAD_REQUEST</span><span class="p">,</span>
+            <span class="n">detail</span><span class="o">=</span><span class="s2">"Device code login is not enabled for command-line clients"</span><span class="p">,</span>
         <span class="p">)</span>
 
-    <span class="c1"># For client_credentials, get the service account user info</span>
-    <span class="c1"># The token represents the service account associated with the client</span>
-    <span class="n">userinfo_raw</span><span class="p">:</span> <span class="nb">dict</span> <span class="o">|</span> <span class="nb">bytes</span> <span class="o">=</span> <span class="n">client</span><span class="o">.</span><span class="n">userinfo</span><span class="p">(</span><span class="n">tokens</span><span class="p">[</span><span class="s2">"access_token"</span><span class="p">])</span>
-    <span class="c1"># Decode bytes to dict if necessary</span>
-    <span class="n">userinfo</span><span class="p">:</span> <span class="nb">dict</span> <span class="o">=</span> <span class="n">json</span><span class="o">.</span><span class="n">loads</span><span class="p">(</span><span class="n">userinfo_raw</span><span class="p">)</span> <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">userinfo_raw</span><span class="p">,</span> <span class="nb">bytes</span><span class="p">)</span> <span class="k">else</span> <span class="n">userinfo_raw</span>
 
-    <span class="n">user</span> <span class="o">=</span> <span class="n">KeycloakAuthManagerUser</span><span class="p">(</span>
-        <span class="n">user_id</span><span class="o">=</span><span class="n">userinfo</span><span class="p">[</span><span class="s2">"sub"</span><span class="p">],</span>
-        <span class="n">name</span><span class="o">=</span><span class="n">userinfo</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"preferred_username"</span><span class="p">,</span> <span class="n">userinfo</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"clientId"</span><span class="p">,</span> <span class="s2">"service-account"</span><span class="p">)),</span>
-        <span class="n">access_token</span><span class="o">=</span><span class="n">tokens</span><span class="p">[</span><span class="s2">"access_token"</span><span class="p">],</span>
-        <span class="n">refresh_token</span><span class="o">=</span><span class="n">tokens</span><span class="o">.</span><span class="n">get</span><span class="p">(</span>
-            <span class="s2">"refresh_token"</span>
-        <span class="p">),</span>  <span class="c1"># client_credentials may not return refresh_token (RFC6749 section 4.4.3)</span>
-    <span class="p">)</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">_find_oauth_error</span><span class="p">(</span><span class="n">error</span><span class="p">:</span> <span class="n">KeycloakError</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">"""Return the RFC 6749 ``error`` code of a Keycloak error response, or ``None``."""</span>
+    <span class="k">try</span><span class="p">:</span>
+        <span class="n">body</span> <span class="o">=</span> <span class="n">json</span><span class="o">.</span><span class="n">loads</span><span class="p">(</span><span class="n">error</span><span class="o">.</span><span class="n">response_body</span> <span class="ow">or</span> <span class="sa">b</span><span class="s2">""</span><span class="p">)</span>
+    <span class="k">except</span> <span class="p">(</span><span class="ne">TypeError</span><span class="p">,</span> <span class="ne">ValueError</span><span class="p">):</span>
+        <span class="k">return</span> <span class="kc">None</span>
+    <span class="n">code</span> <span class="o">=</span> <span class="n">body</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"error"</span><span class="p">)</span> <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">body</span><span class="p">,</span> <span class="nb">dict</span><span class="p">)</span> <span class="k">else</span> <span class="kc">None</span>
+    <span class="k">return</span> <span class="n">code</span> <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">code</span><span class="p">,</span> <span class="nb">str</span><span class="p">)</span> <span class="k">else</span> <span class="kc">None</span>
 
-    <span class="k">return</span> <span class="n">get_auth_manager</span><span class="p">()</span><span class="o">.</span><span class="n">generate_api_jwt</span><span class="p">(</span><span class="n">user</span><span class="p">,</span> <span class="n">expiration_time_in_seconds</span><span class="o">=</span><span class="n">expiration_time_in_seconds</span><span class="p">)</span></div>
+
+<div class="viewcode-block" id="start_device_authorization">
+<a class="viewcode-back" href="../../../../../../_api/airflow/providers/keycloak/auth_manager/services/token/index.html#airflow.providers.keycloak.auth_manager.services.token.start_device_authorization">[docs]</a>
+<span class="k">def</span><span class="w"> </span><span class="nf">start_device_authorization</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="nb">dict</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">"""Start a device code login of a command-line client and return Keycloak's RFC 8628 response."""</span>
+    <span class="n">_require_cli_device_code_enabled</span><span class="p">()</span>
+    <span class="n">client</span> <span class="o">=</span> <span class="n">KeycloakAuthManager</span><span class="o">.</span><span class="n">get_keycloak_client</span><span class="p">()</span>
+    <span class="k">try</span><span class="p">:</span>
+        <span class="k">with</span> <span class="n">translate_keycloak_outage</span><span class="p">():</span>
+            <span class="k">return</span> <span class="n">client</span><span class="o">.</span><span class="n">device</span><span class="p">(</span><span class="n">scope</span><span class="o">=</span><span class="s2">"openid"</span><span class="p">)</span>
+    <span class="k">except</span> <span class="n">KeycloakError</span> <span class="k">as</span> <span class="n">e</span><span class="p">:</span>
+        <span class="c1"># Usually the Keycloak client does not have the OAuth 2.0 Device Authorization Grant turned on.</span>
+        <span class="n">log</span><span class="o">.</span><span class="n">error</span><span class="p">(</span><span class="s2">"Keycloak refused the device authorization request: </span><span class="si">%s</span><span class="s2">"</span><span class="p">,</span> <span class="n">_find_oauth_error</span><span class="p">(</span><span class="n">e</span><span class="p">)</span> <span class="ow">or</span> <span class="n">e</span><span class="p">)</span>
+        <span class="k">raise</span> <span class="n">HTTPException</span><span class="p">(</span>
+            <span class="n">status_code</span><span class="o">=</span><span class="n">status</span><span class="o">.</span><span class="n">HTTP_500_INTERNAL_SERVER_ERROR</span><span class="p">,</span>
+            <span class="n">detail</span><span class="o">=</span><span class="s2">"Keycloak refused the device authorization request"</span><span class="p">,</span>
+        <span class="p">)</span></div>
+
+
+
+<div class="viewcode-block" id="create_token_from_device_code">
+<a class="viewcode-back" href="../../../../../../_api/airflow/providers/keycloak/auth_manager/services/token/index.html#airflow.providers.keycloak.auth_manager.services.token.create_token_from_device_code">[docs]</a>
+<span class="k">def</span><span class="w"> </span><span class="nf">create_token_from_device_code</span><span class="p">(</span><span class="n">device_code</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">expiration_time_in_seconds</span><span class="p">:</span> <span class="nb">int</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">"""</span>
+<span class="sd">    Create a CLI token from a device code that the user approved.</span>
+
+<span class="sd">    While the login is not approved, this raises a ``400`` whose ``detail`` is the RFC 8628 error code.</span>
+<span class="sd">    """</span>
+    <span class="n">_require_cli_device_code_enabled</span><span class="p">()</span>
+    <span class="n">client</span> <span class="o">=</span> <span class="n">KeycloakAuthManager</span><span class="o">.</span><span class="n">get_keycloak_client</span><span class="p">()</span>
+    <span class="k">try</span><span class="p">:</span>
+        <span class="k">with</span> <span class="n">translate_keycloak_outage</span><span class="p">():</span>
+            <span class="n">tokens</span> <span class="o">=</span> <span class="n">client</span><span class="o">.</span><span class="n">token</span><span class="p">(</span><span class="n">grant_type</span><span class="o">=</span><span class="n">DEVICE_CODE_GRANT_TYPE</span><span class="p">,</span> <span class="n">device_code</span><span class="o">=</span><span class="n">device_code</span><span class="p">,</span> <span class="n">scope</span><span class="o">=</span><span class="s2">"openid"</span><span class="p">)</span>
+    <span class="k">except</span> <span class="n">KeycloakError</span> <span class="k">as</span> <span class="n">e</span><span class="p">:</span>
+        <span class="n">error</span> <span class="o">=</span> <span class="n">_find_oauth_error</span><span class="p">(</span><span class="n">e</span><span class="p">)</span>
+        <span class="k">if</span> <span class="n">error</span> <span class="ow">in</span> <span class="n">DEVICE_CODE_CLIENT_ERRORS</span><span class="p">:</span>
+            <span class="k">raise</span> <span class="n">HTTPException</span><span class="p">(</span><span class="n">status_code</span><span class="o">=</span><span class="n">status</span><span class="o">.</span><span class="n">HTTP_400_BAD_REQUEST</span><span class="p">,</span> <span class="n">detail</span><span class="o">=</span><span class="n">error</span><span class="p">)</span>
+        <span class="k">if</span> <span class="n">error</span> <span class="o">==</span> <span class="s2">"invalid_grant"</span><span class="p">:</span>
+            <span class="k">raise</span> <span class="n">HTTPException</span><span class="p">(</span><span class="n">status_code</span><span class="o">=</span><span class="n">status</span><span class="o">.</span><span class="n">HTTP_403_FORBIDDEN</span><span class="p">,</span> <span class="n">detail</span><span class="o">=</span><span class="s2">"Invalid device code"</span><span class="p">)</span>
+        <span class="c1"># Not the user's fault: e.g. a wrong client secret or the device grant turned off in Keycloak.</span>
+        <span class="n">log</span><span class="o">.</span><span class="n">error</span><span class="p">(</span><span class="s2">"Keycloak refused the device code token request: </span><span class="si">%s</span><span class="s2">"</span><span class="p">,</span> <span class="n">error</span> <span class="ow">or</span> <span class="n">e</span><span class="p">)</span>
+        <span class="k">raise</span> <span class="n">HTTPException</span><span class="p">(</span>
+            <span class="n">status_code</span><span class="o">=</span><span class="n">status</span><span class="o">.</span><span class="n">HTTP_500_INTERNAL_SERVER_ERROR</span><span class="p">,</span>
+            <span class="n">detail</span><span class="o">=</span><span class="s2">"Keycloak refused the device code token request"</span><span class="p">,</span>
+        <span class="p">)</span>
+    <span class="k">with</span> <span class="n">translate_keycloak_outage</span><span class="p">():</span>
+        <span class="k">return</span> <span class="n">_create_api_jwt_from_keycloak_tokens</span><span class="p">(</span><span class="n">client</span><span class="p">,</span> <span class="n">tokens</span><span class="p">,</span> <span class="n">expiration_time_in_seconds</span><span class="p">)</span></div>
+
+
+
+<div class="viewcode-block" id="refresh_cli_token">
+<a class="viewcode-back" href="../../../../../../_api/airflow/providers/keycloak/auth_manager/services/token/index.html#airflow.providers.keycloak.auth_manager.services.token.refresh_cli_token">[docs]</a>
+<span class="k">def</span><span class="w"> </span><span class="nf">refresh_cli_token</span><span class="p">(</span><span class="n">token</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">expiration_time_in_seconds</span><span class="p">:</span> <span class="nb">int</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">"""</span>
+<span class="sd">    Create a CLI token with fresh Keycloak tokens from a CLI token that is still valid.</span>
+
+<span class="sd">    The new token expires no later than the old one, so refreshing never extends a CLI session, and</span>
+<span class="sd">    lasts at most ``expiration_time_in_seconds``, so a longer-lived API token does not refresh into a</span>
+<span class="sd">    CLI token outliving ``[api_auth] jwt_cli_expiration_time``. On Airflow 3.2+ the old token is</span>
+<span class="sd">    revoked; earlier versions have no token revocation, so it stays usable until it expires. Expired</span>
+<span class="sd">    and revoked tokens are refused by ``get_user_from_token``.</span>
+<span class="sd">    """</span>
+    <span class="n">auth_manager</span> <span class="o">=</span> <span class="n">cast</span><span class="p">(</span><span class="s2">"KeycloakAuthManager"</span><span class="p">,</span> <span class="n">get_auth_manager</span><span class="p">())</span>
+    <span class="k">try</span><span class="p">:</span>
+        <span class="n">user</span> <span class="o">=</span> <span class="n">cast</span><span class="p">(</span><span class="s2">"KeycloakAuthManagerUser | None"</span><span class="p">,</span> <span class="n">async_to_sync</span><span class="p">(</span><span class="n">auth_manager</span><span class="o">.</span><span class="n">get_user_from_token</span><span class="p">)(</span><span class="n">token</span><span class="p">))</span>
+    <span class="k">except</span> <span class="n">jwt</span><span class="o">.</span><span class="n">PyJWTError</span><span class="p">:</span>
+        <span class="n">user</span> <span class="o">=</span> <span class="kc">None</span>
+    <span class="k">if</span> <span class="ow">not</span> <span class="n">user</span><span class="p">:</span>
+        <span class="k">raise</span> <span class="n">HTTPException</span><span class="p">(</span><span class="n">status_code</span><span class="o">=</span><span class="n">status</span><span class="o">.</span><span class="n">HTTP_403_FORBIDDEN</span><span class="p">,</span> <span class="n">detail</span><span class="o">=</span><span class="s2">"Invalid token"</span><span class="p">)</span>
+    <span class="k">if</span> <span class="ow">not</span> <span class="n">user</span><span class="o">.</span><span class="n">refresh_token</span><span class="p">:</span>
+        <span class="k">raise</span> <span class="n">HTTPException</span><span class="p">(</span>
+            <span class="n">status_code</span><span class="o">=</span><span class="n">status</span><span class="o">.</span><span class="n">HTTP_400_BAD_REQUEST</span><span class="p">,</span>
+            <span class="n">detail</span><span class="o">=</span><span class="s2">"This token cannot be refreshed because Keycloak issued it without a refresh token"</span><span class="p">,</span>
+        <span class="p">)</span>
+
+    <span class="c1"># get_user_from_token allows [api_auth] jwt_leeway past exp.</span>
+    <span class="n">expires_at</span> <span class="o">=</span> <span class="n">jwt</span><span class="o">.</span><span class="n">decode</span><span class="p">(</span><span class="n">token</span><span class="p">,</span> <span class="n">options</span><span class="o">=</span><span class="p">{</span><span class="s2">"verify_signature"</span><span class="p">:</span> <span class="kc">False</span><span class="p">})[</span><span class="s2">"exp"</span><span class="p">]</span>
+    <span class="n">expiration_time_in_seconds</span> <span class="o">=</span> <span class="nb">min</span><span class="p">(</span><span class="nb">int</span><span class="p">(</span><span class="n">expires_at</span> <span class="o">-</span> <span class="n">time</span><span class="o">.</span><span class="n">time</span><span class="p">()),</span> <span class="n">expiration_time_in_seconds</span><span class="p">)</span>
+    <span class="c1"># BaseAuthManager._get_token_signer caches one signer per lifetime: keep the distinct lifetimes few.</span>
+    <span class="k">if</span> <span class="n">expiration_time_in_seconds</span> <span class="o">&gt;</span> <span class="mi">60</span><span class="p">:</span>
+        <span class="n">expiration_time_in_seconds</span> <span class="o">-=</span> <span class="n">expiration_time_in_seconds</span> <span class="o">%</span> <span class="mi">60</span>
+    <span class="k">if</span> <span class="n">expiration_time_in_seconds</span> <span class="o">&lt;=</span> <span class="mi">0</span><span class="p">:</span>
+        <span class="k">raise</span> <span class="n">HTTPException</span><span class="p">(</span><span class="n">status_code</span><span class="o">=</span><span class="n">status</span><span class="o">.</span><span class="n">HTTP_403_FORBIDDEN</span><span class="p">,</span> <span class="n">detail</span><span class="o">=</span><span class="s2">"Invalid token"</span><span class="p">)</span>
+
+    <span class="k">try</span><span class="p">:</span>
+        <span class="k">with</span> <span class="n">translate_keycloak_outage</span><span class="p">():</span>
+            <span class="n">tokens</span> <span class="o">=</span> <span class="n">auth_manager</span><span class="o">.</span><span class="n">refresh_tokens</span><span class="p">(</span><span class="n">user</span><span class="o">=</span><span class="n">user</span><span class="p">)</span>
+    <span class="k">except</span> <span class="n">AuthManagerRefreshTokenExpiredException</span> <span class="k">as</span> <span class="n">e</span><span class="p">:</span>
+        <span class="c1"># refresh_tokens raises this for every Keycloak error it gets back, outages included.</span>
+        <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">e</span><span class="o">.</span><span class="n">__context__</span><span class="p">,</span> <span class="n">KeycloakError</span><span class="p">)</span> <span class="ow">and</span> <span class="n">is_keycloak_outage</span><span class="p">(</span><span class="n">e</span><span class="o">.</span><span class="n">__context__</span><span class="p">):</span>
+            <span class="k">raise</span> <span class="n">build_keycloak_unavailable_error</span><span class="p">(</span><span class="n">e</span><span class="o">.</span><span class="n">__context__</span><span class="p">)</span> <span class="kn">from</span><span class="w"> </span><span class="nn">e</span>
+        <span class="n">tokens</span> <span class="o">=</span> <span class="p">{}</span>
+    <span class="c1"># Before Airflow 3.1.7 there is no AuthManagerRefreshTokenExpiredException: refresh_tokens returns {}.</span>
+    <span class="k">if</span> <span class="ow">not</span> <span class="n">tokens</span><span class="p">:</span>
+        <span class="k">raise</span> <span class="n">HTTPException</span><span class="p">(</span><span class="n">status_code</span><span class="o">=</span><span class="n">status</span><span class="o">.</span><span class="n">HTTP_403_FORBIDDEN</span><span class="p">,</span> <span class="n">detail</span><span class="o">=</span><span class="s2">"Invalid token"</span><span class="p">)</span>
+
+    <span class="n">user</span><span class="o">.</span><span class="n">access_token</span> <span class="o">=</span> <span class="n">tokens</span><span class="p">[</span><span class="s2">"access_token"</span><span class="p">]</span>
+    <span class="c1"># RFC 6749 section 6: a refresh response may omit a new refresh token, and the old one stays valid.</span>
+    <span class="n">user</span><span class="o">.</span><span class="n">refresh_token</span> <span class="o">=</span> <span class="n">tokens</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"refresh_token"</span><span class="p">,</span> <span class="n">user</span><span class="o">.</span><span class="n">refresh_token</span><span class="p">)</span>
+    <span class="n">new_token</span> <span class="o">=</span> <span class="n">auth_manager</span><span class="o">.</span><span class="n">generate_api_jwt</span><span class="p">(</span><span class="n">user</span><span class="p">,</span> <span class="n">expiration_time_in_seconds</span><span class="o">=</span><span class="n">expiration_time_in_seconds</span><span class="p">)</span>
+    <span class="k">if</span> <span class="n">AIRFLOW_V_3_2_PLUS</span><span class="p">:</span>
+        <span class="c1"># Otherwise the old token stays usable and refreshable until it expires.</span>
+        <span class="n">auth_manager</span><span class="o">.</span><span class="n">revoke_token</span><span class="p">(</span><span class="n">token</span><span class="p">)</span>
+    <span class="k">return</span> <span class="n">new_token</span></div>
 
 </pre></div>
 
@@ -1131,7 +1386,7 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
     <script src="../../../../../../_static/_gen/external/js/jquery-3.4.1.min.js" integrity="sha256-CSXorXvZcTkaix6Yvo6HppcZGetbYMGWSFlBw8HfCJo=" crossorigin="anonymous"></script>
     <script src="../../../../../../_static/_gen/external/js/popper-2.11.8.min.js"></script>
     <script src="../../../../../../_static/_gen/external/js/bootstrap-5.3.3.min.js"></script>
-        <script src="../../../../../../_static/documentation_options.js?v=1019fba8"></script>
+        <script src="../../../../../../_static/documentation_options.js?v=9e420a66"></script>
         <script src="../../../../../../_static/doctools.js?v=fd6eb6e6"></script>
         <script src="../../../../../../_static/sphinx_highlight.js?v=6ffebe34"></script>
         <script src="../../../../../../_static/clipboard.min.js?v=a7894cd8"></script>

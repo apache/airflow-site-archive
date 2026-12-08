@@ -366,7 +366,7 @@
 <div id="docs-version-selector" class="docs-version-selector sidebar__version-selector">
     <a class="dropdown-toggle" href="#" id="versionDropdown" role="button" data-bs-toggle="dropdown" aria-haspopup="true"
        aria-expanded="false">
-        <span class="version-label">Version: </span><span class="version">23.0.0</span>
+        <span class="version-label">Version: </span><span class="version">23.1.0</span>
     </a>
     <div class="dropdown-menu" aria-labelledby="versionDropdown">
         <div class="version-filter-wrapper">
@@ -488,7 +488,7 @@
 <div id="docs-version-selector" class="docs-version-selector sidebar__version-selector">
     <a class="dropdown-toggle" href="#" id="versionDropdown" role="button" data-bs-toggle="dropdown" aria-haspopup="true"
        aria-expanded="false">
-        <span class="version-label">Version: </span><span class="version">23.0.0</span>
+        <span class="version-label">Version: </span><span class="version">23.1.0</span>
     </a>
     <div class="dropdown-menu" aria-labelledby="versionDropdown">
         <div class="version-filter-wrapper">
@@ -714,8 +714,12 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
 <span class="p">)</span>
 
 <span class="k">if</span> <span class="n">TYPE_CHECKING</span><span class="p">:</span>
+    <span class="kn">from</span><span class="w"> </span><span class="nn">collections.abc</span><span class="w"> </span><span class="kn">import</span> <span class="n">Awaitable</span><span class="p">,</span> <span class="n">Callable</span>
+
     <span class="kn">import</span><span class="w"> </span><span class="nn">google.auth.credentials</span>
     <span class="kn">from</span><span class="w"> </span><span class="nn">google.api_core.retry</span><span class="w"> </span><span class="kn">import</span> <span class="n">Retry</span>
+
+    <span class="kn">from</span><span class="w"> </span><span class="nn">airflow.providers.google.common.hooks.base_google</span><span class="w"> </span><span class="kn">import</span> <span class="n">_CredentialsToken</span>
 
 <div class="viewcode-block" id="OPERATIONAL_POLL_INTERVAL">
 <a class="viewcode-back" href="../../../../../../_api/airflow/providers/google/cloud/hooks/kubernetes_engine/index.html#airflow.providers.google.cloud.hooks.kubernetes_engine.OPERATIONAL_POLL_INTERVAL">[docs]</a>
@@ -752,7 +756,8 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
 <a class="viewcode-back" href="../../../../../../_api/airflow/providers/google/cloud/hooks/kubernetes_engine/index.html#airflow.providers.google.cloud.hooks.kubernetes_engine.GKEClusterConnection.get_conn">[docs]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">get_conn</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">client</span><span class="o">.</span><span class="n">ApiClient</span><span class="p">:</span>
         <span class="n">configuration</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_get_config</span><span class="p">()</span>
-        <span class="n">configuration</span><span class="o">.</span><span class="n">refresh_api_key_hook</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_refresh_api_key_hook</span>
+        <span class="c1"># Kubernetes types this public callback as None.</span>
+        <span class="n">configuration</span><span class="o">.</span><span class="n">refresh_api_key_hook</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_refresh_api_key_hook</span>  <span class="c1"># type: ignore[assignment]</span>
         <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">enable_tcp_keepalive</span><span class="p">:</span>
             <span class="n">configure_tcp_keepalive</span><span class="p">(</span><span class="n">configuration</span><span class="p">)</span>
         <span class="k">return</span> <span class="n">client</span><span class="o">.</span><span class="n">ApiClient</span><span class="p">(</span><span class="n">configuration</span><span class="p">)</span></div>
@@ -1212,6 +1217,31 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
 
 
 
+<span class="k">class</span><span class="w"> </span><span class="nc">_GKEAsyncApiClient</span><span class="p">(</span><span class="n">async_client</span><span class="o">.</span><span class="n">ApiClient</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">"""Retry a rejected GKE token once if refreshing changes it."""</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="fm">__init__</span><span class="p">(</span>
+        <span class="bp">self</span><span class="p">,</span>
+        <span class="n">configuration</span><span class="p">:</span> <span class="n">async_client</span><span class="o">.</span><span class="n">Configuration</span><span class="p">,</span>
+        <span class="n">refresh_token</span><span class="p">:</span> <span class="n">Callable</span><span class="p">[[],</span> <span class="n">Awaitable</span><span class="p">[</span><span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span><span class="p">]],</span>
+    <span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="nb">super</span><span class="p">()</span><span class="o">.</span><span class="fm">__init__</span><span class="p">(</span><span class="n">configuration</span><span class="o">=</span><span class="n">configuration</span><span class="p">)</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">_refresh_token</span> <span class="o">=</span> <span class="n">refresh_token</span>
+
+    <span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">call_api</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="o">*</span><span class="n">args</span><span class="p">:</span> <span class="n">Any</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">:</span> <span class="n">Any</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Any</span><span class="p">:</span>
+        <span class="n">authorization</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">default_headers</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"Authorization"</span><span class="p">)</span>
+        <span class="k">try</span><span class="p">:</span>
+            <span class="k">return</span> <span class="k">await</span> <span class="nb">super</span><span class="p">()</span><span class="o">.</span><span class="n">call_api</span><span class="p">(</span><span class="o">*</span><span class="n">args</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">)</span>
+        <span class="k">except</span> <span class="n">async_client</span><span class="o">.</span><span class="n">ApiException</span> <span class="k">as</span> <span class="n">error</span><span class="p">:</span>
+            <span class="k">if</span> <span class="n">error</span><span class="o">.</span><span class="n">status</span> <span class="o">!=</span> <span class="mi">401</span><span class="p">:</span>
+                <span class="k">raise</span>
+            <span class="n">refreshed_authorization</span> <span class="o">=</span> <span class="sa">f</span><span class="s2">"Bearer </span><span class="si">{</span><span class="k">await</span><span class="w"> </span><span class="bp">self</span><span class="o">.</span><span class="n">_refresh_token</span><span class="p">()</span><span class="si">}</span><span class="s2">"</span>
+            <span class="k">if</span> <span class="n">refreshed_authorization</span> <span class="o">==</span> <span class="n">authorization</span><span class="p">:</span>
+                <span class="k">raise</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">default_headers</span><span class="p">[</span><span class="s2">"Authorization"</span><span class="p">]</span> <span class="o">=</span> <span class="n">refreshed_authorization</span>
+        <span class="k">return</span> <span class="k">await</span> <span class="nb">super</span><span class="p">()</span><span class="o">.</span><span class="n">call_api</span><span class="p">(</span><span class="o">*</span><span class="n">args</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">)</span>
+
+
 <div class="viewcode-block" id="GKEKubernetesAsyncHook">
 <a class="viewcode-back" href="../../../../../../_api/airflow/providers/google/cloud/hooks/kubernetes_engine/index.html#airflow.providers.google.cloud.hooks.kubernetes_engine.GKEKubernetesAsyncHook">[docs]</a>
 <span class="k">class</span><span class="w"> </span><span class="nc">GKEKubernetesAsyncHook</span><span class="p">(</span><span class="n">GoogleBaseAsyncHook</span><span class="p">,</span> <span class="n">AsyncKubernetesHook</span><span class="p">):</span>
@@ -1221,6 +1251,11 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
 <span class="sd">    This hook provides full set of the standard Kubernetes API provided by the AsyncKubernetesHook,</span>
 <span class="sd">    and at the same time it provides a GKE authentication, so it makes it possible to KubernetesHook</span>
 <span class="sd">    functionality against GKE clusters.</span>
+
+<span class="sd">    The API client is reused across ``get_conn()`` calls and is not closed when the context exits.</span>
+<span class="sd">    Direct hook users must call ``await hook.close()`` when finished. Built-in GKE pod and job</span>
+<span class="sd">    triggers close the hook during cleanup; subclasses overriding ``cleanup()`` must call</span>
+<span class="sd">    ``await super().cleanup()`` or close the hook themselves.</span>
 <span class="sd">    """</span>
 
 <div class="viewcode-block" id="GKEKubernetesAsyncHook.sync_hook_class">
@@ -1252,6 +1287,7 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
 <a class="viewcode-back" href="../../../../../../_api/airflow/providers/google/cloud/hooks/kubernetes_engine/index.html#airflow.providers.google.cloud.hooks.kubernetes_engine.GKEKubernetesAsyncHook.use_dns_endpoint">[docs]</a>
         <span class="bp">self</span><span class="o">.</span><span class="n">use_dns_endpoint</span> <span class="o">=</span> <span class="n">use_dns_endpoint</span></div>
 
+        <span class="bp">self</span><span class="o">.</span><span class="n">_cached_token</span><span class="p">:</span> <span class="n">_CredentialsToken</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
         <span class="nb">super</span><span class="p">()</span><span class="o">.</span><span class="fm">__init__</span><span class="p">(</span>
             <span class="n">cluster_url</span><span class="o">=</span><span class="n">cluster_url</span><span class="p">,</span>
             <span class="n">ssl_ca_cert</span><span class="o">=</span><span class="n">ssl_ca_cert</span><span class="p">,</span>
@@ -1263,14 +1299,25 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
     <span class="nd">@contextlib</span><span class="o">.</span><span class="n">asynccontextmanager</span>
 <div class="viewcode-block" id="GKEKubernetesAsyncHook.get_conn">
 <a class="viewcode-back" href="../../../../../../_api/airflow/providers/google/cloud/hooks/kubernetes_engine/index.html#airflow.providers.google.cloud.hooks.kubernetes_engine.GKEKubernetesAsyncHook.get_conn">[docs]</a>
-    <span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">get_conn</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">AsyncGenerator</span><span class="p">[</span><span class="n">async_client</span><span class="o">.</span><span class="n">ApiClient</span><span class="p">,</span> <span class="kc">None</span><span class="p">]:</span>
-        <span class="n">kube_client</span> <span class="o">=</span> <span class="kc">None</span>
-        <span class="k">try</span><span class="p">:</span>
-            <span class="n">kube_client</span> <span class="o">=</span> <span class="k">await</span> <span class="bp">self</span><span class="o">.</span><span class="n">_load_config</span><span class="p">()</span>
-            <span class="k">yield</span> <span class="n">kube_client</span>
-        <span class="k">finally</span><span class="p">:</span>
-            <span class="k">if</span> <span class="n">kube_client</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
-                <span class="k">await</span> <span class="n">kube_client</span><span class="o">.</span><span class="n">close</span><span class="p">()</span></div>
+    <span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">get_conn</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">AsyncGenerator</span><span class="p">[</span><span class="n">async_client</span><span class="o">.</span><span class="n">ApiClient</span><span class="p">,</span> <span class="kc">None</span><span class="p">]:</span>  <span class="c1"># type: ignore[override]</span>
+        <span class="c1"># Reuse one client per hook: construction parses the CA into an SSL context on</span>
+        <span class="c1"># the event loop and opens a new connection pool. Released via close()/cleanup().</span>
+        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">_cached_kube_client</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">_cached_kube_client</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_build_client</span><span class="p">()</span>
+        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">_cached_token</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">_cached_token</span> <span class="o">=</span> <span class="k">await</span> <span class="bp">self</span><span class="o">.</span><span class="n">get_token</span><span class="p">()</span>
+        <span class="c1"># get() only refreshes past half the token's lifetime; re-set the header so refreshes propagate.</span>
+        <span class="n">access_token</span> <span class="o">=</span> <span class="k">await</span> <span class="bp">self</span><span class="o">.</span><span class="n">_cached_token</span><span class="o">.</span><span class="n">get</span><span class="p">()</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">_cached_kube_client</span><span class="o">.</span><span class="n">default_headers</span><span class="p">[</span><span class="s2">"Authorization"</span><span class="p">]</span> <span class="o">=</span> <span class="sa">f</span><span class="s2">"Bearer </span><span class="si">{</span><span class="n">access_token</span><span class="si">}</span><span class="s2">"</span>
+        <span class="k">yield</span> <span class="bp">self</span><span class="o">.</span><span class="n">_cached_kube_client</span></div>
+
+
+<div class="viewcode-block" id="GKEKubernetesAsyncHook.close">
+<a class="viewcode-back" href="../../../../../../_api/airflow/providers/google/cloud/hooks/kubernetes_engine/index.html#airflow.providers.google.cloud.hooks.kubernetes_engine.GKEKubernetesAsyncHook.close">[docs]</a>
+    <span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">close</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+<span class="w">        </span><span class="sd">"""Release the cached API client and token. Safe to call multiple times."""</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">_cached_token</span> <span class="o">=</span> <span class="kc">None</span>
+        <span class="k">await</span> <span class="nb">super</span><span class="p">()</span><span class="o">.</span><span class="n">close</span><span class="p">()</span></div>
 
 
 <div class="viewcode-block" id="GKEKubernetesAsyncHook.list_pods">
@@ -1296,15 +1343,13 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
             <span class="k">return</span> <span class="nb">list</span><span class="p">(</span><span class="n">response</span><span class="o">.</span><span class="n">items</span><span class="p">)</span> <span class="k">if</span> <span class="n">response</span><span class="o">.</span><span class="n">items</span> <span class="k">else</span> <span class="p">[]</span></div>
 
 
-    <span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">_load_config</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">async_client</span><span class="o">.</span><span class="n">ApiClient</span><span class="p">:</span>
-        <span class="n">configuration</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_get_config</span><span class="p">()</span>
-        <span class="n">token</span> <span class="o">=</span> <span class="k">await</span> <span class="bp">self</span><span class="o">.</span><span class="n">get_token</span><span class="p">()</span>
-        <span class="n">access_token</span> <span class="o">=</span> <span class="k">await</span> <span class="n">token</span><span class="o">.</span><span class="n">get</span><span class="p">()</span>
-        <span class="k">return</span> <span class="n">async_client</span><span class="o">.</span><span class="n">ApiClient</span><span class="p">(</span>
-            <span class="n">configuration</span><span class="p">,</span>
-            <span class="n">header_name</span><span class="o">=</span><span class="s2">"Authorization"</span><span class="p">,</span>
-            <span class="n">header_value</span><span class="o">=</span><span class="sa">f</span><span class="s2">"Bearer </span><span class="si">{</span><span class="n">access_token</span><span class="si">}</span><span class="s2">"</span><span class="p">,</span>
-        <span class="p">)</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">_build_client</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">async_client</span><span class="o">.</span><span class="n">ApiClient</span><span class="p">:</span>
+        <span class="k">return</span> <span class="n">_GKEAsyncApiClient</span><span class="p">(</span><span class="n">configuration</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">_get_config</span><span class="p">(),</span> <span class="n">refresh_token</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">_refresh_token</span><span class="p">)</span>
+
+    <span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">_refresh_token</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="c1"># A new wrapper forces credential acquisition even before the cached token's expiry.</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">_cached_token</span> <span class="o">=</span> <span class="k">await</span> <span class="bp">self</span><span class="o">.</span><span class="n">get_token</span><span class="p">()</span>
+        <span class="k">return</span> <span class="k">await</span> <span class="bp">self</span><span class="o">.</span><span class="n">_cached_token</span><span class="o">.</span><span class="n">get</span><span class="p">()</span>
 
     <span class="k">def</span><span class="w"> </span><span class="nf">_get_config</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">async_client</span><span class="o">.</span><span class="n">configuration</span><span class="o">.</span><span class="n">Configuration</span><span class="p">:</span>
         <span class="n">configuration</span> <span class="o">=</span> <span class="n">async_client</span><span class="o">.</span><span class="n">Configuration</span><span class="p">(</span>
@@ -1578,7 +1623,7 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
     <script src="../../../../../../_static/_gen/external/js/jquery-3.4.1.min.js" integrity="sha256-CSXorXvZcTkaix6Yvo6HppcZGetbYMGWSFlBw8HfCJo=" crossorigin="anonymous"></script>
     <script src="../../../../../../_static/_gen/external/js/popper-2.11.8.min.js"></script>
     <script src="../../../../../../_static/_gen/external/js/bootstrap-5.3.3.min.js"></script>
-        <script src="../../../../../../_static/documentation_options.js?v=950e7480"></script>
+        <script src="../../../../../../_static/documentation_options.js?v=e4db3ed9"></script>
         <script src="../../../../../../_static/doctools.js?v=fd6eb6e6"></script>
         <script src="../../../../../../_static/sphinx_highlight.js?v=6ffebe34"></script>
         <script src="../../../../../../_static/clipboard.min.js?v=a7894cd8"></script>

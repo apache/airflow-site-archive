@@ -1,0 +1,316 @@
+airflow.providers.common.ai.batch.pydantic_ai_backend
+=====================================================
+
+.. py:module:: airflow.providers.common.ai.batch.pydantic_ai_backend
+
+.. autoapi-nested-parse::
+
+   Batch adapters built on pydantic-ai's public ``Model.batch_*`` methods.
+
+   One backend drives every provider pydantic-ai can batch: it encodes each request with
+   ``batch_encode``, submits them with ``batch_create``, polls with ``batch_status``, collects with
+   ``batch_results`` and reads each result with ``batch_decode``. The provider subclasses set only
+   what differs between providers (the settings they accept and how a finished job is read).
+
+   pydantic-ai's ``Batch`` handle is plain data. It is stored with the batch's state record, so the
+   trigger and a later worker rebuild a model from the connection and continue the same batch without
+   the original process.
+
+   Importing this module never imports a provider SDK: the model classes are built by
+   :class:`~airflow.providers.common.ai.hooks.pydantic_ai.PydanticAIHook`, and the SDK-specific
+   settings types are imported inside the methods that need them.
+
+
+
+Attributes
+----------
+
+.. autoapisummary::
+
+   airflow.providers.common.ai.batch.pydantic_ai_backend.log
+   airflow.providers.common.ai.batch.pydantic_ai_backend.T
+   airflow.providers.common.ai.batch.pydantic_ai_backend.L
+
+
+Classes
+-------
+
+.. autoapisummary::
+
+   airflow.providers.common.ai.batch.pydantic_ai_backend.PydanticAIBatchAdapter
+   airflow.providers.common.ai.batch.pydantic_ai_backend.OpenAIBatchAdapter
+   airflow.providers.common.ai.batch.pydantic_ai_backend.AnthropicBatchAdapter
+   airflow.providers.common.ai.batch.pydantic_ai_backend.GoogleBatchAdapter
+
+
+Module Contents
+---------------
+
+.. py:data:: log
+
+.. py:data:: T
+
+.. py:data:: L
+
+.. py:class:: PydanticAIBatchAdapter(*, hook = None, model_id = None, batch_handle = None, output_spec = None, model_factory = None)
+
+   Bases: :py:obj:`airflow.providers.common.ai.batch.base.BatchAdapter`
+
+
+   Batch adapter for any provider whose pydantic-ai ``Model`` implements the ``batch_*`` methods.
+
+   .. note::
+
+       Experimental: this can change or be removed in a minor release of this provider.
+       See :ref:`howto/stability`.
+
+   The adapter is bound to one connection and one ``model_id``. It builds a fresh ``Model`` for
+   every operation and runs it in its own event loop, so no client crosses a loop, and it never
+   keeps a connection open between operations.
+
+   :param hook: The hook the models are built from (credentials, ``provider_kwargs``, the
+       connection's extra).
+   :param model_id: The batch's ``"<provider>:<model>"`` id.
+   :param batch_handle: The serialized ``Batch`` handle recorded when the batch was submitted.
+   :param output_spec: The task's output spec. Needed only to read results.
+   :param model_factory: Builds the ``Model`` for a model id instead of the hook. For tests.
+
+
+   .. py:attribute:: conn_types
+
+
+   .. py:attribute:: accepts_raw_params
+      :type:  ClassVar[bool]
+      :value: True
+
+
+
+   .. py:attribute:: input_file_key
+      :type:  ClassVar[str]
+      :value: 'input_file'
+
+
+
+   .. py:attribute:: supports_completion_window
+      :value: False
+
+
+
+   .. py:method:: from_connection(conn, *, model_id = None, batch_handle = None, output_spec = None)
+      :classmethod:
+
+
+      Build the adapter for a fetched connection.
+
+      The default reads ``password`` and ``host`` as ``api_key`` and ``base_url`` and ignores the
+      keyword arguments, which is what an adapter that talks to a vendor SDK directly needs.
+      An adapter that rebuilds a client from the batch's recorded state overrides this.
+
+      :param model_id: The batch's ``"<provider>:<model>"`` id.
+      :param batch_handle: The :attr:`SubmitResult.handle` recorded at submit time, if any.
+      :param output_spec: The task's output spec, for an adapter that decodes results.
+
+
+
+   .. py:method:: validate_requests(requests, *, model, output_spec, idempotency_key, system_prompt = '', max_tokens = 1024, request_params = None, **kwargs)
+
+      Reject an over-limit or otherwise invalid batch before any network call.
+
+      Must check ``len(requests)`` against ``max_requests`` and the serialized
+      request size (including the per-request output directive built from
+      ``output_spec``, which a large schema repeats in every request) against
+      ``max_payload_bytes``, and call :meth:`check_custom_id_length`. Raise a
+      subclass of ``LLMBatchInputError`` naming the limit, the actual
+      count/size, and the ``.expand()`` remedy.
+
+      ``**kwargs`` carries the same batch-level request-building context as
+      :meth:`submit` (``system_prompt``, ``max_tokens``, ``request_params``)
+      so the serialized-size estimate matches what ``submit`` sends.
+
+
+
+   .. py:method:: submit(requests, *, model, idempotency_key, input_fingerprint, output_spec, system_prompt = '', max_tokens = 1024, request_params = None, **kwargs)
+
+      Upload/submit the batch and return the provider's batch id.
+
+      Where the provider offers batch-level metadata, record both
+      ``idempotency_key`` and ``input_fingerprint`` there so
+      :meth:`find_orphaned_batch` can read them back. The key alone identifies
+      the task instance, not this submission of it: it is stable across a
+      ``clear`` even when the prompts changed.
+
+
+
+   .. py:method:: aget_batch(batch_id)
+      :async:
+
+
+      Async counterpart of :meth:`get_batch`, which the trigger calls. Runs the sync one in a thread by default.
+
+
+
+   .. py:method:: get_batch(batch_id)
+
+      Return the current status of a submitted batch. Synchronous; the trigger wraps it in ``to_thread``.
+
+
+
+   .. py:method:: acancel_batch(batch_id)
+      :async:
+
+
+      Async counterpart of :meth:`cancel_batch`, which the trigger calls. Runs the sync one in a thread by default.
+
+
+
+   .. py:method:: cancel_batch(batch_id)
+
+      Request cancellation of a batch.
+
+
+
+   .. py:method:: find_orphaned_batch(idempotency_key, input_fingerprint, not_before)
+
+      Return ``None`` unconditionally: ``batch_create`` takes no metadata to find a batch by.
+
+      A crash between "submit sent" and "response recorded" falls through to ``on_orphaned_intent``.
+
+
+
+   .. py:method:: iter_results(batch_id)
+
+      Return (not ``yield``) a streaming iterator of per-request results.
+
+      Returning a plain iterator rather than using ``yield`` in this method
+      makes an invalid ``batch_id`` (or any other call-time failure) raise
+      immediately, instead of only once the caller starts iterating.
+
+
+
+   .. py:method:: extract_output(raw, spec)
+
+      Pull the model's output out of a provider-native result, in the shape ``ExtractedOutput`` describes.
+
+
+
+.. py:class:: OpenAIBatchAdapter(*, hook = None, model_id = None, batch_handle = None, output_spec = None, model_factory = None)
+
+   Bases: :py:obj:`PydanticAIBatchAdapter`
+
+
+   Batch adapter for OpenAI's Batch API, on the Responses API (``/v1/responses``).
+
+   pydantic-ai batches only its Responses model, so an ``openai-chat:`` model id is built as the
+   ``openai:`` model of the same name and logged. Azure OpenAI has no adapter. A batch's group
+   includes the model, so every request must use the same one. Raw Responses fields in
+   ``request_params`` (``user``, ``metadata``, ...) go through ``extra_body``, so use Responses
+   names: ``openai_reasoning_effort`` or ``reasoning={"effort": ...}``, not ``reasoning_effort``.
+   A Chat Completions parameter that has a Responses equivalent fails before submission.
+
+   A batch gateway that implements ``/v1/files`` and ``/v1/batches`` for ``/v1/responses`` works
+   through the connection's ``host``; one that implements those only for ``/v1/chat/completions``
+   does not.
+
+
+   .. py:attribute:: name
+      :value: 'openai'
+
+
+
+   .. py:attribute:: max_requests
+      :value: 50000
+
+
+
+   .. py:attribute:: max_payload_bytes
+      :value: 200000000
+
+
+
+   .. py:attribute:: allows_per_request_model
+      :value: False
+
+
+
+   .. py:attribute:: input_file_key
+      :value: 'input_file_id'
+
+
+
+   .. py:method:: acancel_batch(batch_id)
+      :async:
+
+
+      Async counterpart of :meth:`cancel_batch`, which the trigger calls. Runs the sync one in a thread by default.
+
+
+
+.. py:class:: AnthropicBatchAdapter(*, hook = None, model_id = None, batch_handle = None, output_spec = None, model_factory = None)
+
+   Bases: :py:obj:`PydanticAIBatchAdapter`
+
+
+   Batch adapter for Anthropic's Message Batches API.
+
+   The batch's group leaves the model out, so one batch can hold requests for different Claude
+   models. Raw Messages API fields in ``request_params`` (``metadata``, ``thinking``, ...) go through
+   ``extra_body``.
+
+
+   .. py:attribute:: name
+      :value: 'anthropic'
+
+
+
+   .. py:attribute:: max_requests
+      :value: 100000
+
+
+
+   .. py:attribute:: max_payload_bytes
+      :value: 256000000
+
+
+
+   .. py:attribute:: allows_per_request_model
+      :value: True
+
+
+
+.. py:class:: GoogleBatchAdapter(*, hook = None, model_id = None, batch_handle = None, output_spec = None, model_factory = None)
+
+   Bases: :py:obj:`PydanticAIBatchAdapter`
+
+
+   Batch adapter for the Gemini Developer API (Batch Mode).
+
+   Vertex AI is not supported, because its batch prediction reads and writes Cloud Storage or BigQuery.
+   The Gemini batch API has no raw request passthrough, so ``request_params`` may only hold typed settings.
+   A batch's group includes the model, so every request must use the same one.
+
+
+   .. py:attribute:: name
+      :value: 'google'
+
+
+
+   .. py:attribute:: max_requests
+      :value: 9223372036854775807
+
+
+
+   .. py:attribute:: max_payload_bytes
+      :value: 2000000000
+
+
+
+   .. py:attribute:: allows_per_request_model
+      :value: False
+
+
+
+   .. py:attribute:: accepts_raw_params
+      :value: False
+
+
+

@@ -369,7 +369,7 @@
 <div id="docs-version-selector" class="docs-version-selector sidebar__version-selector">
     <a class="dropdown-toggle" href="#" id="versionDropdown" role="button" data-bs-toggle="dropdown" aria-haspopup="true"
        aria-expanded="false">
-        <span class="version-label">Version: </span><span class="version">6.3.5</span>
+        <span class="version-label">Version: </span><span class="version">6.4.0</span>
     </a>
     <div class="dropdown-menu" aria-labelledby="versionDropdown">
         <div class="version-filter-wrapper">
@@ -428,7 +428,7 @@
 </ul>
 <p class="caption" role="heading"><span class="caption-text">Resources</span></p>
 <ul>
-<li class="toctree-l1"><a class="reference external" href="https://github.com/apache/airflow/tree/providers-apache-spark/6.3.5/providers/apache/spark/tests/system/apache/spark">Example Dags</a></li>
+<li class="toctree-l1"><a class="reference external" href="https://github.com/apache/airflow/tree/providers-apache-spark/6.4.0/providers/apache/spark/tests/system/apache/spark">Example Dags</a></li>
 <li class="toctree-l1"><a class="reference external" href="https://pypi.org/project/apache-airflow-providers-apache-spark/">PyPI Repository</a></li>
 <li class="toctree-l1"><a class="reference internal" href="installing-providers-from-sources.html">Installing from sources</a></li>
 </ul>
@@ -485,7 +485,7 @@
 <div id="docs-version-selector" class="docs-version-selector sidebar__version-selector">
     <a class="dropdown-toggle" href="#" id="versionDropdown" role="button" data-bs-toggle="dropdown" aria-haspopup="true"
        aria-expanded="false">
-        <span class="version-label">Version: </span><span class="version">6.3.5</span>
+        <span class="version-label">Version: </span><span class="version">6.4.0</span>
     </a>
     <div class="dropdown-menu" aria-labelledby="versionDropdown">
         <div class="version-filter-wrapper">
@@ -544,7 +544,7 @@
 </ul>
 <p class="caption" role="heading"><span class="caption-text">Resources</span></p>
 <ul>
-<li class="toctree-l1"><a class="reference external" href="https://github.com/apache/airflow/tree/providers-apache-spark/6.3.5/providers/apache/spark/tests/system/apache/spark">Example Dags</a></li>
+<li class="toctree-l1"><a class="reference external" href="https://github.com/apache/airflow/tree/providers-apache-spark/6.4.0/providers/apache/spark/tests/system/apache/spark">Example Dags</a></li>
 <li class="toctree-l1"><a class="reference external" href="https://pypi.org/project/apache-airflow-providers-apache-spark/">PyPI Repository</a></li>
 <li class="toctree-l1"><a class="reference internal" href="installing-providers-from-sources.html">Installing from sources</a></li>
 </ul>
@@ -858,14 +858,46 @@ always submits fresh, exactly as before this feature existed. The deprecated
 immediately) still emits a deprecation warning on every Airflow version and maps onto
 <code class="docutils literal notranslate"><span class="pre">durable</span></code>.</p>
 </div>
-<p>Clearing a task is treated the same as a retry, which matters specifically for a task whose driver
-already succeeded: clearing does not delete the stored driver ID, so the next attempt reads it
-back and returns immediately without resubmitting. See
-<a class="reference external" href="/docs/apache-airflow/stable/core-concepts/resumable-tasks.html" title="(in apache-airflow v3.5.0)"><span>Resumable Tasks</span></a> for why, and for the
-<code class="docutils literal notranslate"><span class="pre">[state_store]</span> <span class="pre">clear_on_success</span></code> setting that restores “clearing always resubmits.”</p>
-<p>This is most reliable for deferred tasks (<code class="docutils literal notranslate"><span class="pre">deferrable=True</span></code>); clearing a task that’s actively
-polling synchronously can cancel the driver via <code class="docutils literal notranslate"><span class="pre">on_kill</span></code> before the next attempt gets a chance
-to reconnect – see <a class="reference external" href="/docs/apache-airflow/stable/core-concepts/resumable-tasks.html" title="(in apache-airflow v3.5.0)"><span>Resumable Tasks</span></a> for why.</p>
+<p>Clearing a task instance from the UI or the REST API (so <code class="docutils literal notranslate"><span class="pre">airflowctl</span></code> too) deletes the stored
+driver ID by default from Airflow 3.4. Every other clear, such as <code class="docutils literal notranslate"><span class="pre">airflow</span> <span class="pre">tasks</span> <span class="pre">clear</span></code> or
+clearing a whole Dag run, does so from Airflow 3.5. To keep it, tick <strong>Keep task state and resume</strong>
+in the Clear dialog, or send <code class="docutils literal notranslate"><span class="pre">&quot;keep_task_state&quot;:</span> <span class="pre">true</span></code> in the request. The
+<strong>Keep task state on clear</strong> UI setting ticks that box by default. From Airflow 3.5,
+<code class="docutils literal notranslate"><span class="pre">airflow</span> <span class="pre">tasks</span> <span class="pre">clear</span> <span class="pre">--keep-task-state</span></code> keeps it too. The next attempt then reads the stored
+driver ID back. What the next attempt does depends on the state of the driver at that point:</p>
+<table class="docutils align-default">
+<colgroup>
+<col style="width: 20.0%" />
+<col style="width: 40.0%" />
+<col style="width: 40.0%" />
+</colgroup>
+<thead>
+<tr class="row-odd"><th class="head"><p>Driver state</p></th>
+<th class="head"><p>Default clear</p></th>
+<th class="head"><p>Clear that keeps task state</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p>Still running (the task had already failed, or its worker died)</p></td>
+<td><p>Submits a new driver. The first one keeps running.</p></td>
+<td><p>Reconnects to the running driver.</p></td>
+</tr>
+<tr class="row-odd"><td><p>Succeeded</p></td>
+<td><p>Submits a new driver.</p></td>
+<td><p>Returns right away without submitting another one.</p></td>
+</tr>
+<tr class="row-even"><td><p>Failed or killed</p></td>
+<td><p>Submits a new driver.</p></td>
+<td><p>Submits a new driver.</p></td>
+</tr>
+</tbody>
+</table>
+<p>With <code class="docutils literal notranslate"><span class="pre">[state_store]</span> <span class="pre">clear_on_success</span></code> on, the stored driver ID is deleted when the task succeeds,
+so clearing a succeeded task submits again even when task state is kept.</p>
+<p>Keep task state when a driver is still running and nothing about the code or inputs changed, so
+you don’t pay for two. This assumes the driver survives the clear; keeping task state does not
+prevent cancellation via <code class="docutils literal notranslate"><span class="pre">on_kill</span></code>. See <a class="reference external" href="/docs/apache-airflow/stable/core-concepts/resumable-tasks.html" title="(in apache-airflow v3.5.0)"><span>Resumable Tasks</span></a>
+for the ways of clearing.</p>
 </section>
 <section id="spark-standalone">
 <span id="cluster-mode-crash-recovery-spark-standalone"></span><h3>Spark standalone<a class="headerlink" href="#spark-standalone" title="Link to this heading">¶</a></h3>
@@ -909,12 +941,40 @@ before polling begins, and a retry reconnects to that pod instead of submitting 
 conflicts with the flag and a <code class="docutils literal notranslate"><span class="pre">ValueError</span></code> will be raised at task start.</p></li>
 <li><p>The Airflow worker must be able to reach the Kubernetes API server and have permission to
 read and delete pods in the driver’s namespace; otherwise pod tracking and cleanup will fail.</p></li>
-<li><p>Pod completion is detected from <code class="docutils literal notranslate"><span class="pre">pod.status.phase</span></code>. If your driver pods have sidecar
-containers (e.g. Istio injection enabled for the driver namespace), the pod phase may not
-advance to <code class="docutils literal notranslate"><span class="pre">Succeeded</span></code> until all sidecars exit. In that case the poll loop will wait
-indefinitely — set <code class="docutils literal notranslate"><span class="pre">execution_timeout</span></code> as a hard bound.</p></li>
+<li><p>Set <code class="docutils literal notranslate"><span class="pre">durable=True</span></code> (the default) to enable crash recovery: the driver pod name is
+persisted to task state before polling begins, so a worker crash and retry reconnects to the
+existing pod instead of submitting a fresh one. Set <code class="docutils literal notranslate"><span class="pre">durable=False</span></code> to always
+submit a fresh driver on retry.</p></li>
 </ul>
-<p>Set <code class="docutils literal notranslate"><span class="pre">durable=False</span></code> to always submit a fresh driver on retry.</p>
+<p><strong>Sidecar containers and driver container identification</strong></p>
+<p>Completion is detected from the driver container’s own exit code rather than from
+<code class="docutils literal notranslate"><span class="pre">pod.status.phase</span></code> alone as long as the driver container can be identified. By default
+the driver container is identified by name, preferring a container with <code class="docutils literal notranslate"><span class="pre">driver</span></code> in
+its name, then one with <code class="docutils literal notranslate"><span class="pre">spark</span></code> in its name, falling back to the pod’s only container if there
+is just one. If this heuristic doesn’t match your setup, set <code class="docutils literal notranslate"><span class="pre">kubernetes_driver_container_name</span></code> to
+the exact container name:</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="n">run_spark</span> <span class="o">=</span> <span class="n">SparkSubmitOperator</span><span class="p">(</span>
+    <span class="n">task_id</span><span class="o">=</span><span class="s2">"run_spark"</span><span class="p">,</span>
+    <span class="n">application</span><span class="o">=</span><span class="s2">"local:///opt/spark/examples/jars/spark-examples.jar"</span><span class="p">,</span>
+    <span class="n">conn_id</span><span class="o">=</span><span class="s2">"spark_k8s"</span><span class="p">,</span>
+    <span class="n">deploy_mode</span><span class="o">=</span><span class="s2">"cluster"</span><span class="p">,</span>
+    <span class="n">track_driver_via_k8s_api</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
+    <span class="n">kubernetes_driver_container_name</span><span class="o">=</span><span class="s2">"spark-kubernetes-driver"</span><span class="p">,</span>
+<span class="p">)</span>
+</pre></div>
+</div>
+<p>If <code class="docutils literal notranslate"><span class="pre">kubernetes_driver_container_name</span></code> doesn’t match any container on the pod, the task fails
+immediately with a <code class="docutils literal notranslate"><span class="pre">ValueError</span></code> rather than silently falling back to the heuristic. Before
+failing, the operator deletes the driver pod, which terminates the running Spark application. Since
+<code class="docutils literal notranslate"><span class="pre">kubernetes_driver_container_name</span></code> is a templated field, a typo in it will therefore kill a
+live job. A value that is empty or only whitespace after rendering is treated as unset.</p>
+<p>If the pod phase reports <code class="docutils literal notranslate"><span class="pre">Failed</span></code> but the driver container itself exited 0 (for example, a
+sidecar crashed after the driver finished), the operator logs a warning and still treats the task
+as succeeded.</p>
+<p>If the driver container could not be identified, <code class="docutils literal notranslate"><span class="pre">pod.status.phase</span></code> will be used to track
+completion. This matters if your driver pods have sidecar containers: the pod
+phase may not advance to <code class="docutils literal notranslate"><span class="pre">Succeeded</span></code> until every container exits. To avoid indefinite
+waits, set <code class="docutils literal notranslate"><span class="pre">execution_timeout</span></code> as a hard bound.</p>
 </section>
 <section id="yarn-cluster-mode">
 <span id="yarn-resourcemanager-api-tracking"></span><h3>YARN cluster mode<a class="headerlink" href="#yarn-cluster-mode" title="Link to this heading">¶</a></h3>
@@ -1298,7 +1358,7 @@ object:</p>
     <script src="_static/_gen/external/js/jquery-3.4.1.min.js" integrity="sha256-CSXorXvZcTkaix6Yvo6HppcZGetbYMGWSFlBw8HfCJo=" crossorigin="anonymous"></script>
     <script src="_static/_gen/external/js/popper-2.11.8.min.js"></script>
     <script src="_static/_gen/external/js/bootstrap-5.3.3.min.js"></script>
-        <script src="_static/documentation_options.js?v=d8e3c17c"></script>
+        <script src="_static/documentation_options.js?v=0eb1ae0c"></script>
         <script src="_static/doctools.js?v=fd6eb6e6"></script>
         <script src="_static/sphinx_highlight.js?v=6ffebe34"></script>
         <script src="_static/clipboard.min.js?v=a7894cd8"></script>

@@ -369,7 +369,7 @@
 <div id="docs-version-selector" class="docs-version-selector sidebar__version-selector">
     <a class="dropdown-toggle" href="#" id="versionDropdown" role="button" data-bs-toggle="dropdown" aria-haspopup="true"
        aria-expanded="false">
-        <span class="version-label">Version: </span><span class="version">9.41.0</span>
+        <span class="version-label">Version: </span><span class="version">9.42.0</span>
     </a>
     <div class="dropdown-menu" aria-labelledby="versionDropdown">
         <div class="version-filter-wrapper">
@@ -411,6 +411,7 @@
 <li class="toctree-l1"><a class="reference internal" href="../index.html">Home</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../changelog.html">Changelog</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../security.html">Security</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../deprecation-policy.html">Deprecation policy</a></li>
 </ul>
 <p class="caption" role="heading"><span class="caption-text">Guides</span></p>
 <ul class="current">
@@ -497,7 +498,7 @@
 <div id="docs-version-selector" class="docs-version-selector sidebar__version-selector">
     <a class="dropdown-toggle" href="#" id="versionDropdown" role="button" data-bs-toggle="dropdown" aria-haspopup="true"
        aria-expanded="false">
-        <span class="version-label">Version: </span><span class="version">9.41.0</span>
+        <span class="version-label">Version: </span><span class="version">9.42.0</span>
     </a>
     <div class="dropdown-menu" aria-labelledby="versionDropdown">
         <div class="version-filter-wrapper">
@@ -539,6 +540,7 @@
 <li class="toctree-l1"><a class="reference internal" href="../index.html">Home</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../changelog.html">Changelog</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../security.html">Security</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../deprecation-policy.html">Deprecation policy</a></li>
 </ul>
 <p class="caption" role="heading"><span class="caption-text">Guides</span></p>
 <ul class="current">
@@ -773,6 +775,28 @@ use <a class="reference internal" href="../_api/airflow/providers/amazon/aws/ope
 </div>
 </div>
 </section>
+<section id="durable-execution">
+<h3>Durable execution<a class="headerlink" href="#durable-execution" title="Link to this heading">¶</a></h3>
+<p>By default <code class="docutils literal notranslate"><span class="pre">BatchOperator</span></code> saves the Batch job id to the
+<a class="reference external" href="/docs/apache-airflow/stable/core-concepts/task-state-store.html" title="(in apache-airflow v3.5.0)"><span class="xref std std-doc">task state store</span></a> right after submitting the
+job. If the worker crashes and the task is retried, the operator checks that job first:</p>
+<ul class="simple">
+<li><p>still active (<code class="docutils literal notranslate"><span class="pre">SUBMITTED</span></code> through <code class="docutils literal notranslate"><span class="pre">RUNNING</span></code>): reconnects and keeps waiting on it</p></li>
+<li><p>already <code class="docutils literal notranslate"><span class="pre">SUCCEEDED</span></code>: returns the job id without submitting again</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">FAILED</span></code>, or no longer returned by AWS Batch: submits a new job</p></li>
+</ul>
+<p>This applies to the synchronous path only; a deferrable run is unchanged.</p>
+<p>Reconnecting only helps when the worker dies without a chance to clean up, such as an OOM kill or a
+lost node. On SIGTERM (for example a pod eviction) or on <code class="docutils literal notranslate"><span class="pre">execution_timeout</span></code>, <code class="docutils literal notranslate"><span class="pre">on_kill</span></code> terminates
+the Batch job, so the retry submits a new one.</p>
+<p>Clearing a task can keep the stored job id. On Airflow 3.3 every clear keeps it. On 3.4 only clearing
+task instances through the UI or REST API discards it. When the id is kept and that job already
+succeeded, the cleared task returns without submitting a new job. From Airflow 3.5, every clear
+discards it by default. See <a class="reference external" href="/docs/apache-airflow/stable/core-concepts/resumable-tasks.html" title="(in apache-airflow v3.5.0)"><span>Resumable Tasks</span></a> for the clear paths,
+and set <code class="docutils literal notranslate"><span class="pre">durable=False</span></code> if every clear must submit a new job.</p>
+<p>Set <code class="docutils literal notranslate"><span class="pre">durable=False</span></code> to submit a new job on every try. Durable execution needs Airflow 3.3 or
+later; on earlier versions the operator always submits a new job.</p>
+</section>
 <section id="create-an-aws-batch-compute-environment">
 <span id="howto-operator-batchcreatecomputeenvironmentoperator"></span><h3>Create an AWS Batch compute environment<a class="headerlink" href="#create-an-aws-batch-compute-environment" title="Link to this heading">¶</a></h3>
 <p>To create a new AWS Batch compute environment you can
@@ -936,6 +960,7 @@ use <a class="reference internal" href="../_api/airflow/providers/amazon/aws/sen
 <li><a class="reference internal" href="#generic-parameters">Generic Parameters</a></li>
 <li><a class="reference internal" href="#operators">Operators</a><ul>
 <li><a class="reference internal" href="#submit-a-new-aws-batch-job">Submit a new AWS Batch job</a></li>
+<li><a class="reference internal" href="#durable-execution">Durable execution</a></li>
 <li><a class="reference internal" href="#create-an-aws-batch-compute-environment">Create an AWS Batch compute environment</a></li>
 </ul>
 </li>
@@ -1165,7 +1190,7 @@ use <a class="reference internal" href="../_api/airflow/providers/amazon/aws/sen
     <script src="../_static/_gen/external/js/jquery-3.4.1.min.js" integrity="sha256-CSXorXvZcTkaix6Yvo6HppcZGetbYMGWSFlBw8HfCJo=" crossorigin="anonymous"></script>
     <script src="../_static/_gen/external/js/popper-2.11.8.min.js"></script>
     <script src="../_static/_gen/external/js/bootstrap-5.3.3.min.js"></script>
-        <script src="../_static/documentation_options.js?v=141d86a4"></script>
+        <script src="../_static/documentation_options.js?v=8662584f"></script>
         <script src="../_static/doctools.js?v=fd6eb6e6"></script>
         <script src="../_static/sphinx_highlight.js?v=6ffebe34"></script>
         <script src="../_static/clipboard.min.js?v=a7894cd8"></script>

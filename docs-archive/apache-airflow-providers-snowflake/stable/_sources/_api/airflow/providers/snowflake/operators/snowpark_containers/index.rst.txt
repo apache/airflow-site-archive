@@ -15,9 +15,9 @@ Classes
 Module Contents
 ---------------
 
-.. py:class:: SnowparkContainerJobOperator(*, compute_pool, container_name, spec = None, spec_stage = None, spec_text = None, name = None, query_warehouse = None, replicas = 1, external_access_integrations = None, wait_for_completion = True, drop_on_completion = True, poll_interval = 10, snowflake_conn_id = 'snowflake_default', deferrable = conf.getboolean('operators', 'default_deferrable', fallback=False), timeout = 24 * 60 * 60, database = None, schema = None, role = None, warehouse = None, **kwargs)
+.. py:class:: SnowparkContainerJobOperator(*, compute_pool, container_name, spec = None, spec_stage = None, spec_text = None, name = None, query_warehouse = None, replicas = 1, external_access_integrations = None, wait_for_completion = True, drop_on_completion = True, poll_interval = 10, snowflake_conn_id = 'snowflake_default', deferrable = conf.getboolean('operators', 'default_deferrable', fallback=False), durable = None, cancel_on_kill = True, timeout = 24 * 60 * 60, database = None, schema = None, role = None, warehouse = None, **kwargs)
 
-   Bases: :py:obj:`airflow.providers.common.compat.standard.operators.BaseOperator`
+   Bases: :py:obj:`airflow.providers.common.compat.sdk.ResumableJobMixin`, :py:obj:`airflow.providers.common.compat.standard.operators.BaseOperator`
 
 
    Execute a job on Snowpark Container Services.
@@ -61,6 +61,15 @@ Module Contents
        ``wait_for_completion`` is True. With ``wait_for_completion=False`` the
        operator submits the job and returns immediately without deferring.
        (default value: False)
+   :param durable: When ``True``, the submitted job name is persisted to
+       task state before polling begins. A worker crash on retry reconnects to the existing
+       job instead of resubmitting the SQL. Set to ``False`` to always submit fresh on
+       retry. Requires Airflow 3.3+; ignored on earlier versions.
+       With ``wait_for_completion=False`` or ``deferrable=True`` durable has no effect. (default value: True)
+   :param cancel_on_kill: If True, drop the job service when the task is killed. This applies
+       both while the operator is running and, for a deferred task, while it waits in the
+       triggerer. With ``durable``, set this to False so the job survives a graceful worker
+       shutdown or pod eviction. (default value: True)
    :param timeout: Maximum seconds to wait for the job to reach a terminal
        state. When it elapses the task fails. (default value: 86400)
    :param database: name of database (will overwrite database defined
@@ -72,6 +81,11 @@ Module Contents
    :param warehouse: name of warehouse (will overwrite any warehouse
        defined in the connection's extra JSON). Used for the operator's
        own SQL commands, not for the container's queries
+
+
+   .. py:attribute:: external_id_key
+      :value: 'snowpark_container_job_name'
+
 
 
    .. py:attribute:: template_fields
@@ -144,6 +158,11 @@ Module Contents
    .. py:attribute:: deferrable
 
 
+   .. py:attribute:: cancel_on_kill
+      :value: True
+
+
+
    .. py:attribute:: timeout
       :value: 86400
 
@@ -172,6 +191,42 @@ Module Contents
    .. py:attribute:: job_name
       :type:  str | None
       :value: None
+
+
+
+   .. py:method:: submit_job(context)
+
+      Submit the job and return the name.
+
+
+
+   .. py:method:: get_job_status(external_id, context)
+
+      Return DONE if a prior try stored it, NOT_FOUND if the service is gone, else the current status.
+
+
+
+   .. py:method:: is_job_active(status)
+
+      Return True while the job is still running.
+
+
+
+   .. py:method:: is_job_succeeded(status)
+
+      Return True when the job has completed successfully.
+
+
+
+   .. py:method:: poll_until_complete(external_id, context)
+
+      Poll the job until it reaches a terminal state and handle the final status.
+
+
+
+   .. py:method:: get_job_result(external_id, context)
+
+      Finalize the completed job.
 
 
 
