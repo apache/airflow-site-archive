@@ -267,30 +267,32 @@ jobs:
           git commit -m "Sync S3 to GitHub"
           remote="https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
           # main requires a reviewed pull request, so the sync goes to one branch and one pull request.
+          # The branch is rebuilt from main on every run and never stacked on its old tip: a commit
+          # someone else pushed to it is dropped, so this run (the last pusher) cannot carry it into
+          # main with an approval from that same person. S3 holds the full state, so a later sync
+          # brings back anything an earlier, unmerged partial sync had.
+          git fetch --depth=1 origin main
+          git rebase --onto FETCH_HEAD HEAD~1
+          git push --force "${remote}" "HEAD:refs/heads/${SYNC_BRANCH}"
+          # Only this repository's own sync pull request, opened by this workflow: a fork's pull
+          # request can use the same branch name.
           open_pr="$(gh pr list --head "${SYNC_BRANCH}" --base main --state open \
-                       --json url --jq '.[0].url // empty')"
+                       --json url,isCrossRepository,author \
+                       --jq 'map(select((.isCrossRepository | not) and .author.login == "app/github-actions"))
+                             | .[0].url // empty')"
           if [[ -n "${open_pr}" ]]; then
-            # Stack on the sync that is still waiting, so its changes stay in the pull request. Where
-            # both touched a file, this run read S3 later, so its version wins.
-            git fetch --depth=1 origin "${SYNC_BRANCH}"
-            git rebase -X theirs --onto FETCH_HEAD HEAD~1
-            git push "${remote}" "HEAD:refs/heads/${SYNC_BRANCH}"
             echo "Updated ${open_pr}"
             echo "pr-url=${open_pr}" >> "${GITHUB_OUTPUT}"
             echo "pr-action=updated" >> "${GITHUB_OUTPUT}"
             exit 0
           fi
-          # No open pull request: start the branch again from the current main.
-          git fetch --depth=1 origin main
-          git rebase --onto FETCH_HEAD HEAD~1
-          git push --force "${remote}" "HEAD:refs/heads/${SYNC_BRANCH}"
           {
             echo "Docs and registry files synced from the live S3 bucket by"
             echo "[\`s3-to-github.yml\`](.github/workflows/s3-to-github.yml)."
             echo
             echo "To merge: approve it. Auto-merge (squash) is on, so it merges once approved;"
             echo "no checks run on it."
-            echo "Later syncs add commits here until it merges."
+            echo "Until it merges, each later sync rebuilds this branch from main with its own result."
           } > "${RUNNER_TEMP}/pr-body.md"
           pr_url="$(gh pr create --base main --head "${SYNC_BRANCH}" \
                       --title "Sync S3 to GitHub" --body-file "${RUNNER_TEMP}/pr-body.md")"
