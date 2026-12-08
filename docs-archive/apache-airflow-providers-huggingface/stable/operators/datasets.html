@@ -369,7 +369,7 @@
 <div id="docs-version-selector" class="docs-version-selector sidebar__version-selector">
     <a class="dropdown-toggle" href="#" id="versionDropdown" role="button" data-bs-toggle="dropdown" aria-haspopup="true"
        aria-expanded="false">
-        <span class="version-label">Version: </span><span class="version">0.1.0</span>
+        <span class="version-label">Version: </span><span class="version">0.1.1</span>
     </a>
     <div class="dropdown-menu" aria-labelledby="versionDropdown">
         <div class="version-filter-wrapper">
@@ -424,6 +424,7 @@
 <p class="caption" role="heading"><span class="caption-text">System tests</span></p>
 <ul>
 <li class="toctree-l1"><a class="reference internal" href="../_api/tests/system/huggingface/index.html">System Tests</a></li>
+<li class="toctree-l1"><a class="reference external" href="https://apache-airflow-huggingface.github.io/hf-airflow-system-tests/">System Tests Dashboard</a></li>
 </ul>
 <p class="caption" role="heading"><span class="caption-text">Commits</span></p>
 <ul>
@@ -478,7 +479,7 @@
 <div id="docs-version-selector" class="docs-version-selector sidebar__version-selector">
     <a class="dropdown-toggle" href="#" id="versionDropdown" role="button" data-bs-toggle="dropdown" aria-haspopup="true"
        aria-expanded="false">
-        <span class="version-label">Version: </span><span class="version">0.1.0</span>
+        <span class="version-label">Version: </span><span class="version">0.1.1</span>
     </a>
     <div class="dropdown-menu" aria-labelledby="versionDropdown">
         <div class="version-filter-wrapper">
@@ -533,6 +534,7 @@
 <p class="caption" role="heading"><span class="caption-text">System tests</span></p>
 <ul>
 <li class="toctree-l1"><a class="reference internal" href="../_api/tests/system/huggingface/index.html">System Tests</a></li>
+<li class="toctree-l1"><a class="reference external" href="https://apache-airflow-huggingface.github.io/hf-airflow-system-tests/">System Tests Dashboard</a></li>
 </ul>
 <p class="caption" role="heading"><span class="caption-text">Commits</span></p>
 <ul>
@@ -755,9 +757,9 @@ transform and predicate identities, destination repository, target
 config/revision, and pull-request setting. On Airflow 3.3 and later, it checks
 task state first. It searches Hub refs only when task state records that a
 prior attempt may have started the push. A matching final commit recovers an
-interrupted publication. Clearing a task preserves that marker state on
-Airflow 3.3. On Airflow 3.4, clearing a Dag run also preserves it; clearing
-an individual task instance removes it only when <code class="docutils literal notranslate"><span class="pre">keep_task_state</span></code> is off.</p></li>
+interrupted publication. Clearing a task removes that marker state by
+default: from the UI or the REST API from Airflow 3.4, and on every other
+clear from Airflow 3.5. Set <code class="docutils literal notranslate"><span class="pre">keep_task_state</span></code> when clearing to keep it.</p></li>
 <li><p><strong>Create a lazy stream if recovery found no commit.</strong> The operator calls
 <code class="docutils literal notranslate"><span class="pre">load_dataset(...,</span> <span class="pre">streaming=True)</span></code> and passes the optional configuration,
 split, and pinned revision. Hugging Face Datasets reads rows incrementally.
@@ -783,6 +785,15 @@ downstream tasks should load the published Hub repository. Passing
 <code class="docutils literal notranslate"><span class="pre">streaming=True</span></code> through <code class="docutils literal notranslate"><span class="pre">LoadDatasetOperator.load_kwargs</span></code> is not a
 substitute: that operator writes a durable artifact and its writer accepts
 <code class="docutils literal notranslate"><span class="pre">Dataset</span></code> and <code class="docutils literal notranslate"><span class="pre">DatasetDict</span></code>, not <code class="docutils literal notranslate"><span class="pre">IterableDataset</span></code>.</p>
+<p>For a Hub source the operator passes <code class="docutils literal notranslate"><span class="pre">embed_external_files=False</span></code> to
+<code class="docutils literal notranslate"><span class="pre">push_to_hub</span></code>, so rows are published as they are stored: media bytes held in
+a row of an <code class="docutils literal notranslate"><span class="pre">Image</span></code>, <code class="docutils literal notranslate"><span class="pre">Audio</span></code>, or similar column are copied, and a row that
+references a file by path is published with that path, not the file’s bytes.
+Readers of the published repository then need access to the referenced file.
+Datasets 5.2.0 streams a Hub image folder as bytes, so it is copied whole;
+5.0 and 5.1 stream it as file references. Set
+<code class="docutils literal notranslate"><span class="pre">push_kwargs={&quot;embed_external_files&quot;:</span> <span class="pre">True}</span></code> to use the Datasets default for
+this option. Local sources are not affected.</p>
 </section>
 <section id="pushtohuboperator">
 <h2>PushToHubOperator<a class="headerlink" href="#pushtohuboperator" title="Link to this heading">¶</a></h2>
@@ -804,7 +815,10 @@ state or Hub-marker reuse. It returns <code class="docutils literal notranslate"
 <code class="docutils literal notranslate"><span class="pre">commit_sha</span></code>, the commit URL as <code class="docutils literal notranslate"><span class="pre">commit_url</span></code>, the artifact fingerprint,
 and source provenance. Both live <code class="docutils literal notranslate"><span class="pre">CommitInfo</span></code> and recovered
 <code class="docutils literal notranslate"><span class="pre">GitCommitInfo</span></code> records are supported. Hub exceptions propagate without
-wrapping.</p>
+wrapping. Like <code class="docutils literal notranslate"><span class="pre">StreamDatasetOperator</span></code>, it passes
+<code class="docutils literal notranslate"><span class="pre">embed_external_files=False</span></code> to <code class="docutils literal notranslate"><span class="pre">push_to_hub</span></code> unless <code class="docutils literal notranslate"><span class="pre">push_kwargs</span></code> sets
+it; artifacts written by this provider hold no media columns, so this changes
+nothing for them.</p>
 <p>The commit message includes an artifact fingerprint and target marker. The
 marker distinguishes repository configuration, revision, pull request target,
 and all <code class="docutils literal notranslate"><span class="pre">push_kwargs</span></code> (including <code class="docutils literal notranslate"><span class="pre">split</span></code> and <code class="docutils literal notranslate"><span class="pre">data_dir</span></code>), so publishing
@@ -812,21 +826,23 @@ the same artifact to another target is a separate publication. Airflow 3.3 and
 later task state store support caches the result and records that a push may
 have started. A retry searches the intended branch or pull request ref only
 after that record exists, and only reuses the latest commit without a generated
-suffix carrying the marker. Clearing a task preserves this state on Airflow
-3.3. On Airflow 3.4, clearing a Dag run also preserves it; clearing an
-individual task instance removes it only when <code class="docutils literal notranslate"><span class="pre">keep_task_state</span></code> is off. In
-the cases that preserve state, a cleared task can return the stored commit and
-emit its asset event again without pushing. This avoids reusing an older
-publication after the branch has advanced. The task
-emits an asset event with the same commit SHA and URL only after successful
-publication. Publication uses Datasets <code class="docutils literal notranslate"><span class="pre">push_to_hub</span></code>, which rewrites the
-README’s YAML card metadata, including <code class="docutils literal notranslate"><span class="pre">dataset_info</span></code> and <code class="docutils literal notranslate"><span class="pre">configs</span></code>, in the
-push commit. Only a publication to <code class="docutils literal notranslate"><span class="pre">main</span></code> without <code class="docutils literal notranslate"><span class="pre">create_pr</span></code> emits the
-repo-level asset event; pull request and non-main revision pushes do not change
-the revision referenced by <code class="docutils literal notranslate"><span class="pre">hf://datasets/&lt;repo_id&gt;</span></code>. For those pushes the
-operator removes <code class="docutils literal notranslate"><span class="pre">hf://datasets/&lt;repo_id&gt;</span></code> from <code class="docutils literal notranslate"><span class="pre">outlets</span></code> even when you list
-it there yourself, and in a mapped task this follows each expanded
-<code class="docutils literal notranslate"><span class="pre">push_kwargs</span></code> entry.</p>
+suffix carrying the marker. Clearing a task removes this state by default: from
+the UI or the REST API from Airflow 3.4, and on every other clear from Airflow
+3.5. If you set <code class="docutils literal notranslate"><span class="pre">keep_task_state</span></code> when clearing, a cleared task can return
+the stored commit and emit its asset event again without pushing. This avoids
+reusing an older publication after the branch has advanced. With
+<code class="docutils literal notranslate"><span class="pre">[state_store]</span> <span class="pre">clear_on_success</span></code> on, the stored commit is deleted when the
+task succeeds, so clearing a succeeded task pushes again even when task state
+is kept. The task emits an asset event with the same commit SHA and URL only
+after successful publication. Publication uses Datasets <code class="docutils literal notranslate"><span class="pre">push_to_hub</span></code>, which
+rewrites the README’s YAML card metadata, including <code class="docutils literal notranslate"><span class="pre">dataset_info</span></code> and
+<code class="docutils literal notranslate"><span class="pre">configs</span></code>, in the push commit. Only a publication to <code class="docutils literal notranslate"><span class="pre">main</span></code> without
+<code class="docutils literal notranslate"><span class="pre">create_pr</span></code> emits the repo-level asset event; pull request and non-main
+revision pushes do not change the revision referenced by
+<code class="docutils literal notranslate"><span class="pre">hf://datasets/&lt;repo_id&gt;</span></code>. For those pushes the operator removes
+<code class="docutils literal notranslate"><span class="pre">hf://datasets/&lt;repo_id&gt;</span></code> from <code class="docutils literal notranslate"><span class="pre">outlets</span></code> even when you list it there
+yourself, and in a mapped task this follows each expanded <code class="docutils literal notranslate"><span class="pre">push_kwargs</span></code>
+entry.</p>
 </section>
 <section id="example">
 <h2>Example<a class="headerlink" href="#example" title="Link to this heading">¶</a></h2>
@@ -1153,7 +1169,7 @@ repository and checks the resulting commit and asset event:</p>
     <script src="../_static/_gen/external/js/jquery-3.4.1.min.js" integrity="sha256-CSXorXvZcTkaix6Yvo6HppcZGetbYMGWSFlBw8HfCJo=" crossorigin="anonymous"></script>
     <script src="../_static/_gen/external/js/popper-2.11.8.min.js"></script>
     <script src="../_static/_gen/external/js/bootstrap-5.3.3.min.js"></script>
-        <script src="../_static/documentation_options.js?v=01f34227"></script>
+        <script src="../_static/documentation_options.js?v=a58bc63e"></script>
         <script src="../_static/doctools.js?v=fd6eb6e6"></script>
         <script src="../_static/sphinx_highlight.js?v=6ffebe34"></script>
         <script src="../_static/clipboard.min.js?v=a7894cd8"></script>

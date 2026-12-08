@@ -51,7 +51,7 @@ Module Contents
 
 
 
-.. py:class:: AgentOperator(*, prompt, llm_conn_id, model_id = None, fallback_conn_ids = None, system_prompt = '', output_type = str, toolsets = None, capabilities = None, enable_tool_logging = True, agent_params = None, usage_limits = None, durable = False, cache_prompt = True, message_history = None, emit_message_history = None, enable_hitl_review = False, max_hitl_iterations = 5, hitl_timeout = None, hitl_poll_interval = 10.0, serialize_output = False, tool_approval_timeout = None, on_tool_approval_timeout = 'fail', tool_approval_assigned_users = None, **kwargs)
+.. py:class:: AgentOperator(*, prompt, llm_conn_id, model_id = None, fallback_conn_ids = None, system_prompt = '', output_type = str, toolsets = None, capabilities = None, enable_tool_logging = True, agent_params = None, usage_limits = None, durable = None, cache_prompt = True, message_history = None, emit_message_history = None, enable_hitl_review = False, max_hitl_iterations = 5, hitl_timeout = None, hitl_poll_interval = 10.0, serialize_output = False, tool_approval_timeout = None, on_tool_approval_timeout = 'fail', tool_approval_assigned_users = None, **kwargs)
 
    Bases: :py:obj:`airflow.providers.common.ai.mixins.cancellable_run.CancellableAgentRunMixin`, :py:obj:`airflow.providers.common.compat.sdk.BaseOperator`, :py:obj:`airflow.providers.common.ai.mixins.hitl_review.HITLReviewMixin`, :py:obj:`airflow.providers.common.ai.mixins.usage_budget.UsageBudgetMixin`
 
@@ -76,7 +76,7 @@ Module Contents
 
    :param prompt: The prompt to send to the agent.
    :param llm_conn_id: Connection ID for the LLM provider.
-   :param model_id: Model identifier (e.g. ``"openai:gpt-5"``).
+   :param model_id: Model identifier (e.g. ``"openai:gpt-6.1-sol"``).
        Overrides the model stored in the connection's extra field.
    :param fallback_conn_ids: Connection IDs to fail over to, in order, when
        the primary provider is unavailable. Overrides the ``fallback_conn_ids``
@@ -165,7 +165,23 @@ Module Contents
        :ref:`the cross-attempt usage budget <agent-usage-budget>` for how
        it is persisted, reset, and how ``durable`` replay and HITL
        regeneration interact with it.
-   :param durable: When ``True``, attaches
+   :param durable: Whether a retry replays what earlier attempts completed instead of
+       running it again. ``None`` (default) turns it on on Airflow 3.3+ for a task that
+       can retry (``retries`` above 0, or from Airflow 3.4 a ``retry_policy``), and off for
+       any other task. It also turns it off, with the reason in the task log, where it cannot
+       apply: a ``SandboxToolset``, an ``MCPToolset`` without an ``id``, a toolset without an
+       ``id`` inside a combined or wrapper capability or built by a ``Toolset`` capability, a
+       capability pydantic-ai refuses to run durably (``Capability(toolsets=...)`` with a
+       toolset without an ``id`` among them), a ``ModelFallback`` or a capability that selects
+       the model for each request (``SelectModel``), or a context with no task state store; and
+       it leaves the journal to an ``AirflowDurability`` capability passed in ``capabilities``.
+       If the Dag changed between attempts so that the default now turns it off, and an
+       earlier attempt started an agent run, the task fails instead of running the agent live,
+       since its journal may hold steps, such as tool calls, that a live run would repeat; pass
+       ``durable=False``, or delete the task instance's task state.
+       ``True`` turns it on wherever the task runs. It refuses the first three when the Dag
+       loads; a capability pydantic-ai refuses fails the task when it runs;
+       ``False`` turns it off (:ref:`durable-opt-out`). When on, the operator attaches
        :class:`~airflow.providers.common.ai.durable.AirflowDurability`, which
        records each step the agent completes -- model responses, tool calls from
        any toolset or capability, tool discovery, and other capabilities'
@@ -175,7 +191,7 @@ Module Contents
        Each step is replayed only if it matches what the previous attempt did at
        the same point: if the prompt, model, settings, tools, tool arguments or
        message history changed, that step and every step after it run live (with
-       a warning). Default ``False``. A replayed step adds nothing to the usage
+       a warning). A replayed step adds nothing to the usage
        counted against ``usage_limits`` or reported in the ``usage`` XCom -- not
        its request, tokens, cost, or tool calls -- so every attempt counts only
        the model and tool calls it actually makes. Clearing a finished task
@@ -194,7 +210,7 @@ Module Contents
        capability (:ref:`durable-toolset-ids`). A tool with the metadata
        ``{"airflow": False}`` runs again on every attempt instead of replaying
        (:ref:`durable-tool-opt-out`).
-       Cannot be combined with a ``SandboxToolset`` (raises), attached or
+       ``durable=True`` cannot be combined with a ``SandboxToolset`` (raises), attached or
        not: a replayed tool result describes a workspace state the replay did
        not reproduce, and the first call that misses the cache runs against
        whatever the sandbox holds now. With a pydantic-ai-harness ``CodeMode``
@@ -380,7 +396,7 @@ Module Contents
 
 
    .. py:attribute:: durable
-      :value: False
+      :value: None
 
 
 

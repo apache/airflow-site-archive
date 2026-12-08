@@ -369,7 +369,7 @@
 <div id="docs-version-selector" class="docs-version-selector sidebar__version-selector">
     <a class="dropdown-toggle" href="#" id="versionDropdown" role="button" data-bs-toggle="dropdown" aria-haspopup="true"
        aria-expanded="false">
-        <span class="version-label">Version: </span><span class="version">9.41.0</span>
+        <span class="version-label">Version: </span><span class="version">9.42.0</span>
     </a>
     <div class="dropdown-menu" aria-labelledby="versionDropdown">
         <div class="version-filter-wrapper">
@@ -411,6 +411,7 @@
 <li class="toctree-l1"><a class="reference internal" href="../index.html">Home</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../changelog.html">Changelog</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../security.html">Security</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../deprecation-policy.html">Deprecation policy</a></li>
 </ul>
 <p class="caption" role="heading"><span class="caption-text">Guides</span></p>
 <ul class="current">
@@ -497,7 +498,7 @@
 <div id="docs-version-selector" class="docs-version-selector sidebar__version-selector">
     <a class="dropdown-toggle" href="#" id="versionDropdown" role="button" data-bs-toggle="dropdown" aria-haspopup="true"
        aria-expanded="false">
-        <span class="version-label">Version: </span><span class="version">9.41.0</span>
+        <span class="version-label">Version: </span><span class="version">9.42.0</span>
     </a>
     <div class="dropdown-menu" aria-labelledby="versionDropdown">
         <div class="version-filter-wrapper">
@@ -539,6 +540,7 @@
 <li class="toctree-l1"><a class="reference internal" href="../index.html">Home</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../changelog.html">Changelog</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../security.html">Security</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../deprecation-policy.html">Deprecation policy</a></li>
 </ul>
 <p class="caption" role="heading"><span class="caption-text">Guides</span></p>
 <ul class="current">
@@ -916,11 +918,49 @@ when someone runs <code class="docutils literal notranslate"><span class="pre">a
 id won’t be there for the next retry, and the operator falls back to the XCom/scan mechanism
 above rather than reconnecting via task state store. Avoid running cleanup on a schedule shorter
 than your longest <code class="docutils literal notranslate"><span class="pre">retry_delay</span></code>.</p>
-<p>Clearing a task is treated the same as a retry, which matters specifically for a task whose job
-already succeeded: clearing does not delete the stored run id, so the next attempt reads it back
-and returns immediately without submitting anything to Glue. See
-<a class="reference external" href="/docs/apache-airflow/stable/core-concepts/resumable-tasks.html" title="(in apache-airflow v3.5.0)"><span>Resumable Tasks</span></a> for why, and for the
-<code class="docutils literal notranslate"><span class="pre">[state_store]</span> <span class="pre">clear_on_success</span></code> setting that restores “clearing always resubmits.”</p>
+<p>Clearing a task instance from the UI or the REST API (so <code class="docutils literal notranslate"><span class="pre">airflowctl</span></code> too) deletes the stored run
+id by default from Airflow 3.4. Every other clear, such as <code class="docutils literal notranslate"><span class="pre">airflow</span> <span class="pre">tasks</span> <span class="pre">clear</span></code> or clearing a
+whole Dag run, does so from Airflow 3.5. To keep it, tick <strong>Keep task state and resume</strong> in the
+Clear dialog, or send <code class="docutils literal notranslate"><span class="pre">&quot;keep_task_state&quot;:</span> <span class="pre">true</span></code> in the request. The <strong>Keep task state on clear</strong>
+UI setting ticks that box by default. From Airflow 3.5, <code class="docutils literal notranslate"><span class="pre">airflow</span> <span class="pre">tasks</span> <span class="pre">clear</span> <span class="pre">--keep-task-state</span></code>
+keeps it too. The next attempt then reads the stored run id back. In synchronous mode, what the next
+attempt does depends on the state of the Glue job run at that point:</p>
+<table class="docutils align-default">
+<colgroup>
+<col style="width: 20.0%" />
+<col style="width: 40.0%" />
+<col style="width: 40.0%" />
+</colgroup>
+<thead>
+<tr class="row-odd"><th class="head"><p>Job run state</p></th>
+<th class="head"><p>Default clear</p></th>
+<th class="head"><p>Clear that keeps task state</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p>Still running</p></td>
+<td><p>Fails with <code class="docutils literal notranslate"><span class="pre">ConcurrentRunsExceededException</span></code> until the first run ends, with
+<code class="docutils literal notranslate"><span class="pre">concurrent_run_limit=1</span></code> (the default). With a higher limit, submits a new job run and
+the first one keeps running.</p></td>
+<td><p>Reconnects to the running job run.</p></td>
+</tr>
+<tr class="row-odd"><td><p>Succeeded</p></td>
+<td><p>Submits a new job run.</p></td>
+<td><p>Returns right away without starting another one.</p></td>
+</tr>
+<tr class="row-even"><td><p>Failed or stopped</p></td>
+<td><p>Submits a new job run.</p></td>
+<td><p>Submits a new job run.</p></td>
+</tr>
+</tbody>
+</table>
+<p>With <code class="docutils literal notranslate"><span class="pre">deferrable=True</span></code>, <code class="docutils literal notranslate"><span class="pre">durable=True</span></code> and <code class="docutils literal notranslate"><span class="pre">stop_job_run_on_kill=False</span></code> (the default), the
+next attempt reconnects to a still-running job run on clear, whether or not task state was kept.
+With <code class="docutils literal notranslate"><span class="pre">stop_job_run_on_kill=True</span></code> instead, it stops the previous run before submitting a new one.</p>
+<p>With <code class="docutils literal notranslate"><span class="pre">[state_store]</span> <span class="pre">clear_on_success</span></code> on, the stored run id is deleted when the task succeeds, so
+clearing a succeeded task submits again even when task state is kept.</p>
+<p>Keep task state when a job run is still running and nothing about the code or inputs changed, so you
+don’t pay for two. See <a class="reference external" href="/docs/apache-airflow/stable/core-concepts/resumable-tasks.html" title="(in apache-airflow v3.5.0)"><span>Resumable Tasks</span></a> for the ways of clearing.</p>
 <p>To opt out and always start a fresh run on retry, set <code class="docutils literal notranslate"><span class="pre">durable=False</span></code>:</p>
 <div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="n">glue_job</span> <span class="o">=</span> <span class="n">GlueJobOperator</span><span class="p">(</span>
     <span class="n">task_id</span><span class="o">=</span><span class="s2">"glue_job"</span><span class="p">,</span>
@@ -1419,7 +1459,7 @@ reaches a terminal state you can use <a class="reference internal" href="../_api
     <script src="../_static/_gen/external/js/jquery-3.4.1.min.js" integrity="sha256-CSXorXvZcTkaix6Yvo6HppcZGetbYMGWSFlBw8HfCJo=" crossorigin="anonymous"></script>
     <script src="../_static/_gen/external/js/popper-2.11.8.min.js"></script>
     <script src="../_static/_gen/external/js/bootstrap-5.3.3.min.js"></script>
-        <script src="../_static/documentation_options.js?v=141d86a4"></script>
+        <script src="../_static/documentation_options.js?v=8662584f"></script>
         <script src="../_static/doctools.js?v=fd6eb6e6"></script>
         <script src="../_static/sphinx_highlight.js?v=6ffebe34"></script>
         <script src="../_static/clipboard.min.js?v=a7894cd8"></script>

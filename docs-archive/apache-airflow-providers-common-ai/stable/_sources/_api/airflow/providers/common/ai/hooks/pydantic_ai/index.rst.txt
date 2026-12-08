@@ -62,7 +62,8 @@ Module Contents
    Builds the :class:`ModelReadinessBackend` for :meth:`PydanticAIHook.ensure_model_ready`.
 
    Called with the ``model_name`` without its provider prefix and the connection host as
-   ``base_url`` (``None`` when the connection has no host). ``OllamaBackend`` is one.
+   ``base_url`` (``None`` when the connection has no host). ``OllamaBackend`` and
+   ``LMStudioBackend`` are ready-made ones.
    See :ref:`self_hosted_models_readiness_backend`.
 
 
@@ -94,13 +95,13 @@ Module Contents
    Connection fields:
        - **password**: API key
        - **host**: Base URL (optional, e.g. ``https://api.openai.com/v1``)
-       - **extra** JSON: ``{"model": "openai:gpt-5",
+       - **extra** JSON: ``{"model": "openai:gpt-6.1-sol",
          "fallback_conn_ids": ["anthropic_prod", "bedrock_dr"]}``; add
          ``"model_provider": "openai-chat"`` to resolve bare model names on this connection
 
    :param llm_conn_id: Airflow connection ID for the LLM provider.
    :param model_id: Model identifier. A name whose segment before the first ``:``
-       is itself a pydantic-ai provider (e.g. ``"openai:gpt-5"``) pins the
+       is itself a pydantic-ai provider (e.g. ``"openai:gpt-6.1-sol"``) pins the
        platform and is used verbatim -- a plain ``:`` alone is not enough, since
        some vendors' native model ids contain one of their own (e.g. Bedrock's
        version-suffixed ``"us.anthropic.claude-opus-4-6-v1:0"``, which is still a
@@ -178,6 +179,20 @@ Module Contents
 
 
 
+   .. py:method:: get_hook_for_connection(conn, hook_params = None)
+      :classmethod:
+
+
+      Return the hook for an already-fetched ``conn``, built with ``hook_params``.
+
+      Does what :meth:`get_hook` does after its lookup, so a caller that holds the
+      connection does not fetch it a second time.
+
+      :raises ValueError: if the connection's type is registered to a hook that is not a
+          ``PydanticAIHook``.
+
+
+
    .. py:method:: aget_hook(conn_id, hook_params = None)
       :classmethod:
 
@@ -238,6 +253,32 @@ Module Contents
 
 
 
+   .. py:method:: get_primary_model(model_id = None)
+
+      Return the concrete ``Model`` for this connection, without the fallback chain.
+
+      :meth:`get_conn` wraps the primary model in a ``FallbackModel`` when fallback
+      connections are configured. A caller that needs the provider's own model class
+      (for the batch methods on ``Model``, which a ``FallbackModel`` does not have) uses
+      this instead. Every call builds a new model, so one model is never shared across
+      event loops.
+
+      :param model_id: Model to build instead of this hook's own. Resolved the same way
+          as the hook's ``model_id``: a bare name takes this connection's platform.
+
+
+
+   .. py:method:: aget_primary_model(model_id = None)
+      :async:
+
+
+      Return the concrete ``Model`` for this connection, for use inside an async task.
+
+      The async counterpart of :meth:`get_primary_model`; the resolution runs on the hook's
+      own worker thread for the reason given in :meth:`aget_conn`.
+
+
+
    .. py:method:: aget_conn()
       :async:
 
@@ -261,7 +302,8 @@ Module Contents
       Opt-in, blocks the worker slot, and loads only this hook's own connection. Details and
       limits: :ref:`self_hosted_models_ensure_model_ready`.
 
-      :param timeout: Seconds to wait for the load request, passed to the backend as is.
+      :param timeout: Seconds to wait for the load request, passed to the backend as is. A backend
+          may spend it over several requests.
       :param backend_factory: Callable that takes the keyword arguments ``model_name`` (the
           resolved name without its provider prefix) and ``base_url`` (the connection host, or
           ``None``) and returns an object with ``load()`` (see ModelReadinessBackend). When
@@ -269,7 +311,9 @@ Module Contents
           raises ``ValueError``. See :ref:`self_hosted_models_readiness_backend`.
       :raises ValueError: If *timeout* is not a positive finite number or no model is configured;
           also from the default ``OllamaBackend`` when neither the connection host nor the
-          ``OLLAMA_BASE_URL`` environment variable is set.
+          ``OLLAMA_BASE_URL`` environment variable is set, and from ``LMStudioBackend`` when the
+          connection has no host, the model list has an unexpected shape, or no listed model has a
+          ``key`` equal to the model name.
       :raises NotImplementedError: If *backend_factory* is not given and the model's provider
           prefix has no built-in backend (only ``ollama`` has one).
       :raises TimeoutError: If a request times out.

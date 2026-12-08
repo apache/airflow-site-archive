@@ -10,6 +10,8 @@
         <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1"><meta name="viewport" content="width=device-width, initial-scale=1" />
 
+<link rel="alternate" type="text/markdown" href="recovery.html.md">
+<link rel="describedby" href="llms.txt">
         <title data-pagefind-weight="10.0">Recovering from failures &mdash; apache-airflow-providers-common-ai Documentation</title>
     <link rel="stylesheet" href="_static/_gen/css/main.min.css" type="text/css" />
             <link rel="stylesheet" type="text/css" href="_static/pygments.css?v=b86133f3" />
@@ -369,7 +371,7 @@
 <div id="docs-version-selector" class="docs-version-selector sidebar__version-selector">
     <a class="dropdown-toggle" href="#" id="versionDropdown" role="button" data-bs-toggle="dropdown" aria-haspopup="true"
        aria-expanded="false">
-        <span class="version-label">Version: </span><span class="version">1.2.0</span>
+        <span class="version-label">Version: </span><span class="version">1.3.0</span>
     </a>
     <div class="dropdown-menu" aria-labelledby="versionDropdown">
         <div class="version-filter-wrapper">
@@ -430,6 +432,7 @@
 <li class="toctree-l1"><a class="reference internal" href="supported_services.html">Supported services</a></li>
 <li class="toctree-l1"><a class="reference internal" href="operators/index.html">Operators and decorators</a></li>
 <li class="toctree-l1"><a class="reference internal" href="toolsets/index.html">Toolsets</a></li>
+<li class="toctree-l1"><a class="reference internal" href="sandbox/index.html">Sandboxes</a></li>
 <li class="toctree-l1"><a class="reference internal" href="frameworks/index.html">Agent frameworks</a></li>
 <li class="toctree-l1"><a class="reference internal" href="rag_pipelines.html">Document and RAG pipelines</a></li>
 <li class="toctree-l1 current"><a class="reference internal" href="operations.html">Reliability and operations</a><ul class="current">
@@ -510,7 +513,7 @@
 <div id="docs-version-selector" class="docs-version-selector sidebar__version-selector">
     <a class="dropdown-toggle" href="#" id="versionDropdown" role="button" data-bs-toggle="dropdown" aria-haspopup="true"
        aria-expanded="false">
-        <span class="version-label">Version: </span><span class="version">1.2.0</span>
+        <span class="version-label">Version: </span><span class="version">1.3.0</span>
     </a>
     <div class="dropdown-menu" aria-labelledby="versionDropdown">
         <div class="version-filter-wrapper">
@@ -571,6 +574,7 @@
 <li class="toctree-l1"><a class="reference internal" href="supported_services.html">Supported services</a></li>
 <li class="toctree-l1"><a class="reference internal" href="operators/index.html">Operators and decorators</a></li>
 <li class="toctree-l1"><a class="reference internal" href="toolsets/index.html">Toolsets</a></li>
+<li class="toctree-l1"><a class="reference internal" href="sandbox/index.html">Sandboxes</a></li>
 <li class="toctree-l1"><a class="reference internal" href="frameworks/index.html">Agent frameworks</a></li>
 <li class="toctree-l1"><a class="reference internal" href="rag_pipelines.html">Document and RAG pipelines</a></li>
 <li class="toctree-l1 current"><a class="reference internal" href="operations.html">Reliability and operations</a><ul class="current">
@@ -706,9 +710,10 @@ window.PAGEFIND_PATH = './_pagefind/pagefind.js';
 <section id="recovering-from-failures">
 <span id="howto-recovery"></span><h1 data-pagefind-weight="9.0">Recovering from failures<a class="headerlink" href="#recovering-from-failures" title="Link to this heading">¶</a></h1>
 <p>An agent task can fail partway through a run: the model provider goes down or rate
-limits the task, or the worker running it dies. Two settings keep the work the agent
+limits the task, or the worker running it dies. Two features keep the work the agent
 already did: <code class="docutils literal notranslate"><span class="pre">fallback_conn_ids</span></code> moves a failed model request to another connection,
-and <code class="docutils literal notranslate"><span class="pre">durable=True</span></code> lets an Airflow retry replay the steps an earlier attempt
+and durable execution, on by default for a task that can retry on Airflow 3.3 and later
+(see <a class="reference internal" href="durable_execution.html"><span class="doc">Durable execution</span></a>), lets an Airflow retry replay the steps an earlier attempt
 completed. To decide whether a failure is worth retrying at all, see
 <a class="reference internal" href="retry_policies.html"><span class="doc">Retry policies</span></a>.</p>
 <section id="what-each-failure-costs">
@@ -734,15 +739,16 @@ tool result, and continues the run.</p></td>
 <tr class="row-odd"><td><p>Every connection in the chain fails, and the task raises
 <code class="docutils literal notranslate"><span class="pre">FallbackChainExhaustedError</span></code> (a <code class="docutils literal notranslate"><span class="pre">pydantic_ai.exceptions.FallbackExceptionGroup</span></code>;
 see <a class="reference internal" href="provider_fallback.html"><span class="doc">Provider fallback</span></a> for which tasks raise it)</p></td>
-<td><p>Airflow <code class="docutils literal notranslate"><span class="pre">retries</span></code> with <code class="docutils literal notranslate"><span class="pre">durable=True</span></code></p></td>
+<td><p>Airflow <code class="docutils literal notranslate"><span class="pre">retries</span></code>, with durable execution</p></td>
 <td><p>Replayed. The retry replays the steps an earlier attempt recorded, whichever
 connection answered them, and continues on the first connection that answers now.</p></td>
 </tr>
 <tr class="row-even"><td><p>The worker dies, or the task hits its <code class="docutils literal notranslate"><span class="pre">execution_timeout</span></code></p></td>
-<td><p>Airflow <code class="docutils literal notranslate"><span class="pre">retries</span></code> with <code class="docutils literal notranslate"><span class="pre">durable=True</span></code></p></td>
+<td><p>Airflow <code class="docutils literal notranslate"><span class="pre">retries</span></code>, with durable execution</p></td>
 <td><p>Replayed, as above. A step that was still running runs again.</p></td>
 </tr>
-<tr class="row-odd"><td><p>Either of the last two, without <code class="docutils literal notranslate"><span class="pre">durable=True</span></code></p></td>
+<tr class="row-odd"><td><p>Either of the last two, without durable execution (<code class="docutils literal notranslate"><span class="pre">durable=False</span></code>, or Airflow
+before 3.3 without <code class="docutils literal notranslate"><span class="pre">durable=True</span></code>)</p></td>
 <td><p>Airflow <code class="docutils literal notranslate"><span class="pre">retries</span></code></p></td>
 <td><p>Run again from the start: every model call is paid for again and every tool runs
 again.</p></td>
@@ -759,14 +765,15 @@ times the <code class="docutils literal notranslate"><span class="pre">timeout</
 attempt waits for the SDK’s default of 600 seconds. Both SDKs also wait out a 429’s
 <code class="docutils literal notranslate"><span class="pre">Retry-After</span></code> header before retrying: the OpenAI SDK for up to two minutes, the
 Anthropic SDK for as long as the header asks.</p>
-<p>On Airflow before 3.3 the journal is a file under <code class="docutils literal notranslate"><span class="pre">[common.ai]</span> <span class="pre">durable_cache_path</span></code>; a
+<p>On Airflow before 3.3 durable execution is off unless the task sets <code class="docutils literal notranslate"><span class="pre">durable=True</span></code>, and
+the journal is a file under <code class="docutils literal notranslate"><span class="pre">[common.ai]</span> <span class="pre">durable_cache_path</span></code>; a
 retry that runs on another worker replays only if that path is shared storage. See
 <a class="reference internal" href="durable_execution.html"><span class="doc">Durable execution</span></a>.</p>
 </section>
 <section id="keep-a-run-going-through-an-outage">
 <h2>Keep a run going through an outage<a class="headerlink" href="#keep-a-run-going-through-an-outage" title="Link to this heading">¶</a></h2>
-<p>This task declares both settings: a standby connection for a failed request, and a
-journal for a failed attempt:</p>
+<p>This task has both: a standby connection for a failed request, and, because its
+<code class="docutils literal notranslate"><span class="pre">retries</span></code> let it retry, a journal for a failed attempt:</p>
 <div class="example-block-wrapper compound">
 <p class="example-header example-header--with-button"><span class="example-title">airflow/providers/common/ai/example_dags/example_agent_recovery.py</span><a class="example-header-button viewcode-button reference internal" href="_modules/airflow/providers/common/ai/example_dags/example_agent_recovery.html"><span class="viewcode-link">[source]</span></a></p>
 <div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="k">if</span> <span class="n">SQLToolset</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
@@ -782,7 +789,6 @@ journal for a failed attempt:</p>
             <span class="n">prompt</span><span class="o">=</span><span class="s2">"Which region placed the most orders, and what share of all orders is that?"</span><span class="p">,</span>
             <span class="n">llm_conn_id</span><span class="o">=</span><span class="s2">"llm_primary"</span><span class="p">,</span>
             <span class="n">fallback_conn_ids</span><span class="o">=</span><span class="p">[</span><span class="s2">"llm_standby"</span><span class="p">],</span>
-            <span class="n">durable</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
             <span class="n">system_prompt</span><span class="o">=</span><span class="s2">"You are a SQL analyst. Use the tools to answer with data."</span><span class="p">,</span>
             <span class="n">toolsets</span><span class="o">=</span><span class="p">[</span><span class="n">SQLToolset</span><span class="p">(</span><span class="n">db_conn_id</span><span class="o">=</span><span class="s2">"warehouse"</span><span class="p">,</span> <span class="n">allowed_tables</span><span class="o">=</span><span class="p">[</span><span class="s2">"orders"</span><span class="p">],</span> <span class="n">max_rows</span><span class="o">=</span><span class="mi">20</span><span class="p">)],</span>
         <span class="p">)</span>
@@ -816,7 +822,7 @@ Retrying request to /responses in 0.485229 seconds
 Retrying request to /responses in 0.849597 seconds
 ::group::Tool call: get_schema
 ...
-Durable: replayed 0 steps (0 model, 0 tool, 0 other), recorded 7 new steps (4 model, 3 tool, 0 other)
+Durable (on by default): replayed 0 steps (0 model, 0 tool, 0 other), recorded 7 new steps (4 model, 3 tool, 0 other)
 ::group::LLM run complete: model=claude-sonnet-5, requests=4, tool_calls=3, input_tokens=5135, output_tokens=334, total_tokens=5469
 Tool call sequence: list_tables -&gt; get_schema -&gt; query
 </pre></div>
@@ -827,7 +833,7 @@ primary’s <code class="docutils literal notranslate"><span class="pre">timeout
 </section>
 <section id="retries-after-the-whole-chain-fails">
 <h2>Retries after the whole chain fails<a class="headerlink" href="#retries-after-the-whole-chain-fails" title="Link to this heading">¶</a></h2>
-<p>With <code class="docutils literal notranslate"><span class="pre">durable=True</span></code>, each step is recorded in the task instance’s journal whichever
+<p>Under durable execution, each step is recorded in the task instance’s journal whichever
 connection answered it. When every connection fails, the operator (or <code class="docutils literal notranslate"><span class="pre">&#64;task.llm</span></code> /
 <code class="docutils literal notranslate"><span class="pre">&#64;task.agent</span></code>) raises <code class="docutils literal notranslate"><span class="pre">FallbackChainExhaustedError</span></code>, and a plain <code class="docutils literal notranslate"><span class="pre">&#64;task</span></code> with
 <code class="docutils literal notranslate"><span class="pre">AirflowDurability</span></code> raises the bare <code class="docutils literal notranslate"><span class="pre">FallbackExceptionGroup</span></code> (see
@@ -835,11 +841,33 @@ connection answered it. When every connection fails, the operator (or <code clas
 then sends its first live request through the chain from the top. The run continues on the
 first connection that answers, whether or not that is the one that answered before.</p>
 <p>A recorded model step replays only if the retry’s request has the same fingerprint, and
-for a chain the model in the fingerprint is the whole chain, whichever connection
-answered. Adding, removing or reordering a connection in <code class="docutils literal notranslate"><span class="pre">fallback_conn_ids</span></code>, or
-changing the <code class="docutils literal notranslate"><span class="pre">model</span></code> of a connection in it, between attempts therefore makes the retry
-run every step live, tools included. Changing a connection’s credentials or host does
-not. “How a retry replays” in <a class="reference internal" href="durable_execution.html"><span class="doc">Durable execution</span></a> gives the full matching rules.</p>
+for a chain the fingerprint names the chain as a whole, not its connections. Each
+recorded response also notes which model of the chain answered it, and the step replays
+only if that model is still in the chain. Adding, removing or reordering other
+connections in <code class="docutils literal notranslate"><span class="pre">fallback_conn_ids</span></code> between attempts therefore keeps the steps that a
+remaining connection answered, as long as at least one fallback connection remains. With
+a single connection the hook passes the bare model to the agent instead of a chain, so
+the fingerprint changes and every step runs live; so does going from one connection to
+two. A step answered by a connection that was removed from the chain, or whose <code class="docutils literal notranslate"><span class="pre">model</span></code>
+changed, runs live along with every step after it, tools included, and the task log
+names the reason.</p>
+<p>For a chain the hook builds, the response also notes the connection that answered,
+and the step replays only if a connection with that ID still serves the same model,
+so two connections that serve the same model are told apart. A connection is matched
+by its ID, not by what it points at: renaming a connection runs the steps it answered
+live, while changing its host or credentials does not invalidate them. A response the
+model left suspended, such as an Anthropic <code class="docutils literal notranslate"><span class="pre">pause_turn</span></code>, is resumed by pydantic-ai on
+the first connection in the chain that serves its model, which need not be the one that
+answered it. If that connection fails with an error the chain falls back on, the chain
+abandons the suspended response, tries to cancel its job on that connection, which need
+not be the one that started it, and generates the turn again from the top of the chain.</p>
+<p>A <code class="docutils literal notranslate"><span class="pre">FallbackModel</span></code> built outside the hook, whose members do not record which one
+answered, keeps the earlier rule: its steps replay while the chain is unchanged and run
+live once it is edited.</p>
+<p>Upgrading to this behaviour changes the fingerprint of every model step recorded
+through a chain, so the first retry after the upgrade of a task whose journal was
+written by an earlier version runs live. “How a retry replays” in <a class="reference internal" href="durable_execution.html"><span class="doc">Durable execution</span></a>
+gives the full matching rules.</p>
 </section>
 <section id="what-is-not-covered">
 <h2>What is not covered<a class="headerlink" href="#what-is-not-covered" title="Link to this heading">¶</a></h2>
@@ -864,14 +892,16 @@ carries a fallback chain” in <a class="reference internal" href="retry_policie
 needs, so a chain cannot include Claude on Vertex AI. A Vertex AI connection reaches
 Gemini.</p></li>
 <li><p>Failover and replay cover pydantic-ai agents only: <code class="docutils literal notranslate"><span class="pre">fallback_conn_ids</span></code> on the
-pydantic-ai hooks and the operators built on them, and replay through <code class="docutils literal notranslate"><span class="pre">durable=True</span></code>
-or the <code class="docutils literal notranslate"><span class="pre">AirflowDurability</span></code> capability in a plain <code class="docutils literal notranslate"><span class="pre">&#64;task</span></code>. A Strands
+pydantic-ai hooks and the operators built on them, and replay through durable execution
+in <code class="docutils literal notranslate"><span class="pre">AgentOperator</span></code> and <code class="docutils literal notranslate"><span class="pre">&#64;task.agent</span></code> or the <code class="docutils literal notranslate"><span class="pre">AirflowDurability</span></code> capability in a
+plain <code class="docutils literal notranslate"><span class="pre">&#64;task</span></code>. A Strands
 Agents agent run through <code class="docutils literal notranslate"><span class="pre">invoke_durably</span></code> resumes from its own checkpoint on
 Airflow 3.3 and later (<a class="reference internal" href="frameworks/strands.html#howto-frameworks-strands-durable"><span class="std std-ref">Durable execution with Strands</span></a>), and a retried
 <code class="docutils literal notranslate"><span class="pre">LLMBatchOperator</span></code> re-attaches to its running batch (<a class="reference internal" href="operators/llm_batch.html#llm-batch-reattach"><span class="std std-ref">Retries re-attach instead of re-submitting</span></a>).</p></li>
 <li><p>A <code class="docutils literal notranslate"><span class="pre">ManagedAgentToolset</span></code> runs again on every attempt unless it is built with
 <code class="docutils literal notranslate"><span class="pre">replayable=True</span></code>. Durable execution cannot be combined with a
-<code class="docutils literal notranslate"><span class="pre">SandboxToolset</span></code>; see the limitations in <a class="reference internal" href="durable_execution.html"><span class="doc">Durable execution</span></a>.</p></li>
+<code class="docutils literal notranslate"><span class="pre">SandboxToolset</span></code>: by default the operator turns it off for that task and logs why,
+and <code class="docutils literal notranslate"><span class="pre">durable=True</span></code> raises; see the limitations in <a class="reference internal" href="durable_execution.html"><span class="doc">Durable execution</span></a>.</p></li>
 </ul>
 </section>
 </section>
@@ -1176,7 +1206,7 @@ Airflow 3.3 and later (<a class="reference internal" href="frameworks/strands.ht
     <script src="_static/_gen/external/js/jquery-3.4.1.min.js" integrity="sha256-CSXorXvZcTkaix6Yvo6HppcZGetbYMGWSFlBw8HfCJo=" crossorigin="anonymous"></script>
     <script src="_static/_gen/external/js/popper-2.11.8.min.js"></script>
     <script src="_static/_gen/external/js/bootstrap-5.3.3.min.js"></script>
-        <script src="_static/documentation_options.js?v=6efca38a"></script>
+        <script src="_static/documentation_options.js?v=1f29e9d3"></script>
         <script src="_static/doctools.js?v=fd6eb6e6"></script>
         <script src="_static/sphinx_highlight.js?v=6ffebe34"></script>
         <script src="_static/clipboard.min.js?v=a7894cd8"></script>

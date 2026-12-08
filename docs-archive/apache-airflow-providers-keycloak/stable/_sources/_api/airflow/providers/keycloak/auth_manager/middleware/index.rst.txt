@@ -9,15 +9,10 @@ Attributes
 
 .. autoapisummary::
 
-   airflow.providers.keycloak.auth_manager.middleware.LOGOUT_PATH
-
-
-Exceptions
-----------
-
-.. autoapisummary::
-
    airflow.providers.keycloak.auth_manager.middleware.AuthManagerRefreshTokenExpiredException
+   airflow.providers.keycloak.auth_manager.middleware.log
+   airflow.providers.keycloak.auth_manager.middleware.LOGOUT_PATH
+   airflow.providers.keycloak.auth_manager.middleware.UNAUTHENTICATED_PATHS
 
 
 Classes
@@ -25,6 +20,7 @@ Classes
 
 .. autoapisummary::
 
+   airflow.providers.keycloak.auth_manager.middleware.JWTRefreshMiddleware
    airflow.providers.keycloak.auth_manager.middleware.KeycloakJWTMiddleware
 
 
@@ -34,28 +30,104 @@ Functions
 .. autoapisummary::
 
    airflow.providers.keycloak.auth_manager.middleware.get_cookie_path
+   airflow.providers.keycloak.auth_manager.middleware.request_cookie_is_secure
 
 
 Module Contents
 ---------------
 
-.. py:exception:: AuthManagerRefreshTokenExpiredException
-
-   Bases: :py:obj:`Exception`
-
-
-   In case it is using a version of Airflow without ``AuthManagerRefreshTokenExpiredException``.
+.. py:data:: AuthManagerRefreshTokenExpiredException
+   :value: None
 
 
 .. py:function:: get_cookie_path()
+
+.. py:data:: log
 
 .. py:data:: LOGOUT_PATH
    :value: '/api/v2/auth/logout'
 
 
-.. py:class:: KeycloakJWTMiddleware(app, dispatch = None)
+.. py:data:: UNAUTHENTICATED_PATHS
 
-   Bases: :py:obj:`starlette.middleware.base.BaseHTTPMiddleware`
+.. py:function:: request_cookie_is_secure(request)
+
+.. py:class:: JWTRefreshMiddleware(app, skip_path_prefixes = ())
+
+   Backport of JWTRefreshMiddleware.
+
+
+   .. py:attribute:: app
+
+
+   .. py:attribute:: skip_path_prefixes
+      :value: ()
+
+
+
+   .. py:method:: __call__(scope, receive, send)
+      :async:
+
+
+
+   .. py:method:: build_cookie_headers(request, new_token, extra_cookies)
+      :staticmethod:
+
+
+      Return the ``Set-Cookie`` value of the token and those clearing stale token cookies.
+
+      Any cookies with a nil value ("") will be cleared with Max-Age=0
+
+      :param request: FastAPI Request
+      :param new_token: New Airflow JWT token
+      :param extra_cookies: Additional cookie values to set
+
+
+
+   .. py:method:: get_extra_cookies(request, new_user)
+      :staticmethod:
+
+      :abstractmethod:
+
+
+      Get extra cookies from the request context to set in a new token response.
+
+      Setting a cookie to "" will cause it to be cleared by build_cookie_headers(). A cookie with the
+      same name and path set by the route itself takes precedence over the one returned here.
+
+
+
+   .. py:method:: generate_new_user_token(request, new_user)
+      :staticmethod:
+
+      :abstractmethod:
+
+      :async:
+
+
+      Generate a new Airflow JWT token from the user model.
+
+
+
+   .. py:method:: refresh_user(request)
+      :staticmethod:
+
+      :abstractmethod:
+
+      :async:
+
+
+      Refresh the logged in user using the current JWT Token.
+
+      If the user is not authenticated, return ``None, None``
+
+      :param request: FastAPI Request
+
+
+
+.. py:class:: KeycloakJWTMiddleware(app, skip_path_prefixes = ())
+
+   Bases: :py:obj:`airflow.api_fastapi.auth.middlewares.refresh_token.JWTRefreshMiddleware`
 
 
    Attach the Keycloak JWT tokens to the user.
@@ -65,8 +137,38 @@ Module Contents
    attempt to refresh it using the refresh token.
 
 
-   .. py:method:: dispatch(request, call_next)
+   .. py:method:: get_extra_cookies(request, new_user)
+      :staticmethod:
+
+
+      Get extra cookies from the request context to set in a new token response.
+
+      Setting a cookie to "" will cause it to be cleared by build_cookie_headers(). A cookie with the
+      same name and path set by the route itself takes precedence over the one returned here.
+
+
+
+   .. py:method:: refresh_user(request)
+      :staticmethod:
+
       :async:
+
+
+      Refresh the logged in user using the current JWT Token.
+
+      If the user is not authenticated, return ``None, None``
+
+      :param request: FastAPI Request
+
+
+
+   .. py:method:: generate_new_user_token(request, new_user)
+      :staticmethod:
+
+      :async:
+
+
+      Generate a new Airflow JWT token from the user model.
 
 
 

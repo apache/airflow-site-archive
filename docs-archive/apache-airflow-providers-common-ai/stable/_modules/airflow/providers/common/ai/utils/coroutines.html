@@ -366,7 +366,7 @@
 <div id="docs-version-selector" class="docs-version-selector sidebar__version-selector">
     <a class="dropdown-toggle" href="#" id="versionDropdown" role="button" data-bs-toggle="dropdown" aria-haspopup="true"
        aria-expanded="false">
-        <span class="version-label">Version: </span><span class="version">1.2.0</span>
+        <span class="version-label">Version: </span><span class="version">1.3.0</span>
     </a>
     <div class="dropdown-menu" aria-labelledby="versionDropdown">
         <div class="version-filter-wrapper">
@@ -427,6 +427,7 @@
 <li class="toctree-l1"><a class="reference internal" href="../../../../../../supported_services.html">Supported services</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../../../../../operators/index.html">Operators and decorators</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../../../../../toolsets/index.html">Toolsets</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../../../../../sandbox/index.html">Sandboxes</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../../../../../frameworks/index.html">Agent frameworks</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../../../../../rag_pipelines.html">Document and RAG pipelines</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../../../../../operations.html">Reliability and operations</a></li>
@@ -500,7 +501,7 @@
 <div id="docs-version-selector" class="docs-version-selector sidebar__version-selector">
     <a class="dropdown-toggle" href="#" id="versionDropdown" role="button" data-bs-toggle="dropdown" aria-haspopup="true"
        aria-expanded="false">
-        <span class="version-label">Version: </span><span class="version">1.2.0</span>
+        <span class="version-label">Version: </span><span class="version">1.3.0</span>
     </a>
     <div class="dropdown-menu" aria-labelledby="versionDropdown">
         <div class="version-filter-wrapper">
@@ -561,6 +562,7 @@
 <li class="toctree-l1"><a class="reference internal" href="../../../../../../supported_services.html">Supported services</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../../../../../operators/index.html">Operators and decorators</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../../../../../toolsets/index.html">Toolsets</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../../../../../sandbox/index.html">Sandboxes</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../../../../../frameworks/index.html">Agent frameworks</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../../../../../rag_pipelines.html">Document and RAG pipelines</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../../../../../operations.html">Reliability and operations</a></li>
@@ -710,6 +712,9 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
 <span class="kn">import</span><span class="w"> </span><span class="nn">asyncio</span>
 <span class="kn">import</span><span class="w"> </span><span class="nn">concurrent.futures</span>
 <span class="kn">import</span><span class="w"> </span><span class="nn">contextvars</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">os</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">threading</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">warnings</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">TYPE_CHECKING</span><span class="p">,</span> <span class="n">Any</span>
 
 <span class="k">if</span> <span class="n">TYPE_CHECKING</span><span class="p">:</span>
@@ -737,6 +742,73 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
     <span class="c1"># Outside the except block, so what the coroutine raises is not chained to the RuntimeError.</span>
     <span class="k">return</span> <span class="n">asyncio</span><span class="o">.</span><span class="n">run</span><span class="p">(</span><span class="n">coroutine</span><span class="p">)</span></div>
 
+
+
+<div class="viewcode-block" id="run_coroutine_on_thread_loop">
+<a class="viewcode-back" href="../../../../../../_api/airflow/providers/common/ai/utils/coroutines/index.html#airflow.providers.common.ai.utils.coroutines.run_coroutine_on_thread_loop">[docs]</a>
+<span class="k">def</span><span class="w"> </span><span class="nf">run_coroutine_on_thread_loop</span><span class="p">(</span><span class="n">coroutine</span><span class="p">:</span> <span class="n">Coroutine</span><span class="p">[</span><span class="n">Any</span><span class="p">,</span> <span class="n">Any</span><span class="p">,</span> <span class="n">Any</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="n">Any</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">"""</span>
+<span class="sd">    Run ``coroutine`` to completion on this thread's event loop, and leave the loop open.</span>
+
+<span class="sd">    This is the loop ``asyncio.get_event_loop()`` returns, the one ``Runner.run_sync`` in the</span>
+<span class="sd">    OpenAI Agents SDK uses and keeps open between calls. An async client is tied to the loop</span>
+<span class="sd">    it first runs in, so the SDK's shared HTTP client, or one ``AsyncOpenAI`` given to several</span>
+<span class="sd">    runs, keeps working across calls only on that loop. An ``asyncio.run()`` between two</span>
+<span class="sd">    calls clears the thread's current loop; the next call puts the kept one back. Tasks the</span>
+<span class="sd">    call started and left unfinished are cancelled before it returns. When a loop is already</span>
+<span class="sd">    running in this thread, the coroutine runs as :func:`run_coroutine_sync` runs it, on a</span>
+<span class="sd">    new loop each time.</span>
+<span class="sd">    """</span>
+    <span class="k">try</span><span class="p">:</span>
+        <span class="n">asyncio</span><span class="o">.</span><span class="n">get_running_loop</span><span class="p">()</span>
+    <span class="k">except</span> <span class="ne">RuntimeError</span><span class="p">:</span>
+        <span class="k">pass</span>
+    <span class="k">else</span><span class="p">:</span>
+        <span class="k">return</span> <span class="n">run_coroutine_sync</span><span class="p">(</span><span class="n">coroutine</span><span class="p">)</span>
+    <span class="n">loop</span> <span class="o">=</span> <span class="n">_get_thread_event_loop</span><span class="p">()</span>
+    <span class="n">earlier_tasks</span> <span class="o">=</span> <span class="n">asyncio</span><span class="o">.</span><span class="n">all_tasks</span><span class="p">(</span><span class="n">loop</span><span class="p">)</span>
+    <span class="n">task</span> <span class="o">=</span> <span class="n">loop</span><span class="o">.</span><span class="n">create_task</span><span class="p">(</span><span class="n">coroutine</span><span class="p">)</span>
+    <span class="k">try</span><span class="p">:</span>
+        <span class="k">return</span> <span class="n">loop</span><span class="o">.</span><span class="n">run_until_complete</span><span class="p">(</span><span class="n">task</span><span class="p">)</span>
+    <span class="k">finally</span><span class="p">:</span>
+        <span class="c1"># An exception raised from a signal handler (execution_timeout, SIGTERM) stops the loop</span>
+        <span class="c1"># with the task still pending, and a failed gather() leaves its other children running.</span>
+        <span class="c1"># Cancel them now, so their cleanup runs and they don't resume during a later call.</span>
+        <span class="n">leftovers</span> <span class="o">=</span> <span class="n">asyncio</span><span class="o">.</span><span class="n">all_tasks</span><span class="p">(</span><span class="n">loop</span><span class="p">)</span> <span class="o">-</span> <span class="n">earlier_tasks</span>
+        <span class="k">for</span> <span class="n">leftover</span> <span class="ow">in</span> <span class="n">leftovers</span><span class="p">:</span>
+            <span class="n">leftover</span><span class="o">.</span><span class="n">cancel</span><span class="p">()</span>
+        <span class="k">if</span> <span class="n">leftovers</span><span class="p">:</span>
+            <span class="n">loop</span><span class="o">.</span><span class="n">run_until_complete</span><span class="p">(</span><span class="n">asyncio</span><span class="o">.</span><span class="n">gather</span><span class="p">(</span><span class="o">*</span><span class="n">leftovers</span><span class="p">,</span> <span class="n">return_exceptions</span><span class="o">=</span><span class="kc">True</span><span class="p">))</span></div>
+
+
+
+<span class="k">class</span><span class="w"> </span><span class="nc">_KeptLoop</span><span class="p">(</span><span class="n">threading</span><span class="o">.</span><span class="n">local</span><span class="p">):</span>
+    <span class="n">pid</span><span class="p">:</span> <span class="nb">int</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
+    <span class="n">loop</span><span class="p">:</span> <span class="n">asyncio</span><span class="o">.</span><span class="n">AbstractEventLoop</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
+
+
+<span class="n">_kept</span> <span class="o">=</span> <span class="n">_KeptLoop</span><span class="p">()</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_get_thread_event_loop</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="n">asyncio</span><span class="o">.</span><span class="n">AbstractEventLoop</span><span class="p">:</span>
+    <span class="k">with</span> <span class="n">warnings</span><span class="o">.</span><span class="n">catch_warnings</span><span class="p">():</span>
+        <span class="c1"># Python 3.12 and 3.13 warn when the thread has no current loop yet; 3.14 raises instead.</span>
+        <span class="n">warnings</span><span class="o">.</span><span class="n">simplefilter</span><span class="p">(</span><span class="s2">"ignore"</span><span class="p">,</span> <span class="ne">DeprecationWarning</span><span class="p">)</span>
+        <span class="k">try</span><span class="p">:</span>
+            <span class="n">loop</span> <span class="o">=</span> <span class="n">asyncio</span><span class="o">.</span><span class="n">get_event_loop</span><span class="p">()</span>
+        <span class="k">except</span> <span class="ne">RuntimeError</span><span class="p">:</span>
+            <span class="n">loop</span> <span class="o">=</span> <span class="kc">None</span>
+    <span class="c1"># Python 3.11 leaves the parent's loop current in a forked child (3.12+ clears it), and</span>
+    <span class="c1"># its selector is shared with the parent, so a child never uses the loop its parent kept.</span>
+    <span class="k">if</span> <span class="n">loop</span> <span class="ow">is</span> <span class="kc">None</span> <span class="ow">or</span> <span class="n">loop</span><span class="o">.</span><span class="n">is_closed</span><span class="p">()</span> <span class="ow">or</span> <span class="p">(</span><span class="n">loop</span> <span class="ow">is</span> <span class="n">_kept</span><span class="o">.</span><span class="n">loop</span> <span class="ow">and</span> <span class="n">_kept</span><span class="o">.</span><span class="n">pid</span> <span class="o">!=</span> <span class="n">os</span><span class="o">.</span><span class="n">getpid</span><span class="p">()):</span>
+        <span class="c1"># asyncio.run(), run_coroutine_sync() included, clears the current loop when it</span>
+        <span class="c1"># finishes. Put back the loop the last call kept, unless it belongs to the process</span>
+        <span class="c1"># this one was forked from.</span>
+        <span class="n">kept</span> <span class="o">=</span> <span class="n">_kept</span><span class="o">.</span><span class="n">loop</span> <span class="k">if</span> <span class="n">_kept</span><span class="o">.</span><span class="n">pid</span> <span class="o">==</span> <span class="n">os</span><span class="o">.</span><span class="n">getpid</span><span class="p">()</span> <span class="k">else</span> <span class="kc">None</span>
+        <span class="n">loop</span> <span class="o">=</span> <span class="n">kept</span> <span class="k">if</span> <span class="n">kept</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="ow">and</span> <span class="ow">not</span> <span class="n">kept</span><span class="o">.</span><span class="n">is_closed</span><span class="p">()</span> <span class="k">else</span> <span class="n">asyncio</span><span class="o">.</span><span class="n">new_event_loop</span><span class="p">()</span>
+        <span class="n">asyncio</span><span class="o">.</span><span class="n">set_event_loop</span><span class="p">(</span><span class="n">loop</span><span class="p">)</span>
+    <span class="n">_kept</span><span class="o">.</span><span class="n">pid</span><span class="p">,</span> <span class="n">_kept</span><span class="o">.</span><span class="n">loop</span> <span class="o">=</span> <span class="n">os</span><span class="o">.</span><span class="n">getpid</span><span class="p">(),</span> <span class="n">loop</span>
+    <span class="k">return</span> <span class="n">loop</span>
 </pre></div>
 
     <div class="pager" role="navigation" aria-label="related navigation"><button class="btn-hollow btn-blue bodytext__medium--cerulean-blue" disabled>Previous</button><button class="btn-hollow btn-blue bodytext__medium--cerulean-blue" disabled>Next</button>
@@ -996,7 +1068,7 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
     <script src="../../../../../../_static/_gen/external/js/jquery-3.4.1.min.js" integrity="sha256-CSXorXvZcTkaix6Yvo6HppcZGetbYMGWSFlBw8HfCJo=" crossorigin="anonymous"></script>
     <script src="../../../../../../_static/_gen/external/js/popper-2.11.8.min.js"></script>
     <script src="../../../../../../_static/_gen/external/js/bootstrap-5.3.3.min.js"></script>
-        <script src="../../../../../../_static/documentation_options.js?v=6efca38a"></script>
+        <script src="../../../../../../_static/documentation_options.js?v=1f29e9d3"></script>
         <script src="../../../../../../_static/doctools.js?v=fd6eb6e6"></script>
         <script src="../../../../../../_static/sphinx_highlight.js?v=6ffebe34"></script>
         <script src="../../../../../../_static/clipboard.min.js?v=a7894cd8"></script>

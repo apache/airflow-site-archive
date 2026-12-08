@@ -366,7 +366,7 @@
 <div id="docs-version-selector" class="docs-version-selector sidebar__version-selector">
     <a class="dropdown-toggle" href="#" id="versionDropdown" role="button" data-bs-toggle="dropdown" aria-haspopup="true"
        aria-expanded="false">
-        <span class="version-label">Version: </span><span class="version">9.41.0</span>
+        <span class="version-label">Version: </span><span class="version">9.42.0</span>
     </a>
     <div class="dropdown-menu" aria-labelledby="versionDropdown">
         <div class="version-filter-wrapper">
@@ -408,6 +408,7 @@
 <li class="toctree-l1"><a class="reference internal" href="../../../../../../index.html">Home</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../../../../../changelog.html">Changelog</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../../../../../security.html">Security</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../../../../../deprecation-policy.html">Deprecation policy</a></li>
 </ul>
 <p class="caption" role="heading"><span class="caption-text">Guides</span></p>
 <ul>
@@ -494,7 +495,7 @@
 <div id="docs-version-selector" class="docs-version-selector sidebar__version-selector">
     <a class="dropdown-toggle" href="#" id="versionDropdown" role="button" data-bs-toggle="dropdown" aria-haspopup="true"
        aria-expanded="false">
-        <span class="version-label">Version: </span><span class="version">9.41.0</span>
+        <span class="version-label">Version: </span><span class="version">9.42.0</span>
     </a>
     <div class="dropdown-menu" aria-labelledby="versionDropdown">
         <div class="version-filter-wrapper">
@@ -536,6 +537,7 @@
 <li class="toctree-l1"><a class="reference internal" href="../../../../../../index.html">Home</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../../../../../changelog.html">Changelog</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../../../../../security.html">Security</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../../../../../deprecation-policy.html">Deprecation policy</a></li>
 </ul>
 <p class="caption" role="heading"><span class="caption-text">Guides</span></p>
 <ul>
@@ -722,6 +724,7 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
 <span class="p">)</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">airflow.providers.amazon.aws.utils</span><span class="w"> </span><span class="kn">import</span> <span class="p">(</span>
     <span class="n">build_resource_in_use_retry_args</span><span class="p">,</span>
+    <span class="n">is_update_in_progress_error</span><span class="p">,</span>
     <span class="n">validate_execute_complete_event</span><span class="p">,</span>
 <span class="p">)</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">airflow.providers.amazon.aws.utils.deferral</span><span class="w"> </span><span class="kn">import</span> <span class="n">should_defer</span>
@@ -911,13 +914,20 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
                 <span class="p">)</span>
             <span class="p">)</span>
 
-        <span class="n">eks_hook</span><span class="o">.</span><span class="n">create_fargate_profile</span><span class="p">(</span>
-            <span class="n">clusterName</span><span class="o">=</span><span class="n">cluster_name</span><span class="p">,</span>
-            <span class="n">fargateProfileName</span><span class="o">=</span><span class="n">fargate_profile_name</span><span class="p">,</span>
-            <span class="n">podExecutionRoleArn</span><span class="o">=</span><span class="n">fargate_pod_execution_role_arn</span><span class="p">,</span>
-            <span class="n">selectors</span><span class="o">=</span><span class="n">fargate_selectors</span><span class="p">,</span>
-            <span class="o">**</span><span class="n">create_fargate_profile_kwargs</span><span class="p">,</span>
-        <span class="p">)</span>
+        <span class="c1"># A cluster that just turned ACTIVE can still reject CreateFargateProfile because it "currently</span>
+        <span class="c1"># has an update in progress". DescribeCluster does not expose that update, so it cannot be</span>
+        <span class="c1"># waited on; retry the call instead.</span>
+        <span class="k">for</span> <span class="n">attempt</span> <span class="ow">in</span> <span class="n">tenacity</span><span class="o">.</span><span class="n">Retrying</span><span class="p">(</span>
+            <span class="o">**</span><span class="n">build_resource_in_use_retry_args</span><span class="p">(</span><span class="n">log</span><span class="p">,</span> <span class="n">predicate</span><span class="o">=</span><span class="n">is_update_in_progress_error</span><span class="p">)</span>
+        <span class="p">):</span>
+            <span class="k">with</span> <span class="n">attempt</span><span class="p">:</span>
+                <span class="n">eks_hook</span><span class="o">.</span><span class="n">create_fargate_profile</span><span class="p">(</span>
+                    <span class="n">clusterName</span><span class="o">=</span><span class="n">cluster_name</span><span class="p">,</span>
+                    <span class="n">fargateProfileName</span><span class="o">=</span><span class="n">fargate_profile_name</span><span class="p">,</span>
+                    <span class="n">podExecutionRoleArn</span><span class="o">=</span><span class="n">fargate_pod_execution_role_arn</span><span class="p">,</span>
+                    <span class="n">selectors</span><span class="o">=</span><span class="n">fargate_selectors</span><span class="p">,</span>
+                    <span class="o">**</span><span class="n">create_fargate_profile_kwargs</span><span class="p">,</span>
+                <span class="p">)</span>
         <span class="k">if</span> <span class="n">wait_for_completion</span><span class="p">:</span>
             <span class="n">log</span><span class="o">.</span><span class="n">info</span><span class="p">(</span><span class="s2">"Waiting for Fargate profile to provision.  This will take some time."</span><span class="p">)</span>
             <span class="n">wait</span><span class="p">(</span>
@@ -2250,8 +2260,8 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
             <span class="n">eks_cluster_name</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">cluster_name</span><span class="p">,</span>
             <span class="n">aws_conn_id</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">aws_conn_id</span><span class="p">,</span>
             <span class="n">region</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">region</span><span class="p">,</span>
-            <span class="n">pod_name</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">pod</span><span class="o">.</span><span class="n">metadata</span><span class="o">.</span><span class="n">name</span><span class="p">,</span>
-            <span class="n">pod_namespace</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">pod</span><span class="o">.</span><span class="n">metadata</span><span class="o">.</span><span class="n">namespace</span><span class="p">,</span>
+            <span class="n">pod_name</span><span class="o">=</span><span class="n">cast</span><span class="p">(</span><span class="s2">"str"</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">pod</span><span class="o">.</span><span class="n">metadata</span><span class="o">.</span><span class="n">name</span><span class="p">),</span>
+            <span class="n">pod_namespace</span><span class="o">=</span><span class="n">cast</span><span class="p">(</span><span class="s2">"str"</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">pod</span><span class="o">.</span><span class="n">metadata</span><span class="o">.</span><span class="n">namespace</span><span class="p">),</span>
             <span class="n">trigger_start_time</span><span class="o">=</span><span class="n">trigger_start_time</span><span class="p">,</span>
             <span class="n">kubernetes_conn_id</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">kubernetes_conn_id</span><span class="p">,</span>
             <span class="n">connection_extras</span><span class="o">=</span><span class="n">connection_extras</span><span class="p">,</span>
@@ -2780,7 +2790,7 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
     <script src="../../../../../../_static/_gen/external/js/jquery-3.4.1.min.js" integrity="sha256-CSXorXvZcTkaix6Yvo6HppcZGetbYMGWSFlBw8HfCJo=" crossorigin="anonymous"></script>
     <script src="../../../../../../_static/_gen/external/js/popper-2.11.8.min.js"></script>
     <script src="../../../../../../_static/_gen/external/js/bootstrap-5.3.3.min.js"></script>
-        <script src="../../../../../../_static/documentation_options.js?v=141d86a4"></script>
+        <script src="../../../../../../_static/documentation_options.js?v=8662584f"></script>
         <script src="../../../../../../_static/doctools.js?v=fd6eb6e6"></script>
         <script src="../../../../../../_static/sphinx_highlight.js?v=6ffebe34"></script>
         <script src="../../../../../../_static/clipboard.min.js?v=a7894cd8"></script>

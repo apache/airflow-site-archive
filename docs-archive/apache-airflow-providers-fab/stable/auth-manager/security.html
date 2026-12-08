@@ -369,7 +369,7 @@
 <div id="docs-version-selector" class="docs-version-selector sidebar__version-selector">
     <a class="dropdown-toggle" href="#" id="versionDropdown" role="button" data-bs-toggle="dropdown" aria-haspopup="true"
        aria-expanded="false">
-        <span class="version-label">Version: </span><span class="version">3.11.1</span>
+        <span class="version-label">Version: </span><span class="version">3.12.0</span>
     </a>
     <div class="dropdown-menu" aria-labelledby="versionDropdown">
         <div class="version-filter-wrapper">
@@ -490,7 +490,7 @@
 <div id="docs-version-selector" class="docs-version-selector sidebar__version-selector">
     <a class="dropdown-toggle" href="#" id="versionDropdown" role="button" data-bs-toggle="dropdown" aria-haspopup="true"
        aria-expanded="false">
-        <span class="version-label">Version: </span><span class="version">3.11.1</span>
+        <span class="version-label">Version: </span><span class="version">3.12.0</span>
     </a>
     <div class="dropdown-menu" aria-labelledby="versionDropdown">
         <div class="version-filter-wrapper">
@@ -704,13 +704,24 @@ certs and keys.</p>
 </section>
 <section id="rate-limiting">
 <h2>Rate limiting<a class="headerlink" href="#rate-limiting" title="Link to this heading">¶</a></h2>
-<p>Airflow can be configured to limit the number of authentication requests in a given time window. We are using
-<a class="reference external" href="https://flask-limiter.readthedocs.io/en/stable/">Flask-Limiter</a> to achieve that and by default Airflow
-uses per-webserver default limit of 5 requests per 40 second fixed window. By default no common storage for
-rate limits is used between the gunicorn processes you run so rate-limit is applied separately for each process,
-so assuming random distribution of the requests by gunicorn with single webserver instance and default 4
-gunicorn workers, the effective rate limit is 5 x 4 = 20 requests per 40 second window (more or less).
-However you can configure the rate limit to be shared between the processes by using rate limit storage via
+<p>The FAB auth manager limits the number of login attempts from one client address in a given time window,
+using <a class="reference external" href="https://flask-limiter.readthedocs.io/en/stable/">Flask-Limiter</a>. <code class="docutils literal notranslate"><span class="pre">[fab]</span> <span class="pre">auth_rate_limited</span></code> turns
+it on or off (on by default), and <code class="docutils literal notranslate"><span class="pre">[fab]</span> <span class="pre">auth_rate_limit</span></code> sets the limit (by default 5 requests per 40 second
+fixed window). If <code class="docutils literal notranslate"><span class="pre">[fab]</span> <span class="pre">auth_rate_limit</span></code> is not a valid limit, the API server does not start. The limit
+applies to the <code class="docutils literal notranslate"><span class="pre">POST</span></code> requests of:</p>
+<ul class="simple">
+<li><p>the login form, <code class="docutils literal notranslate"><span class="pre">/auth/login/</span></code>, where every request counts;</p></li>
+<li><p>the token endpoints, <code class="docutils literal notranslate"><span class="pre">/auth/token</span></code> and <code class="docutils literal notranslate"><span class="pre">/auth/token/cli</span></code>, which share one counter and count only failed
+logins;</p></li>
+<li><p>the Flask-AppBuilder security API login, <code class="docutils literal notranslate"><span class="pre">/auth/api/v1/security/login</span></code>, which counts only failed logins.</p></li>
+</ul>
+<p>Each of these three has its own counter, so a client can make up to the limit in each of them. Scripts that
+log in to the API often are not limited as long as their logins succeed. The API logins are checked against
+the limit before the password is, and counted once they fail, so logins sent at the same time can together go
+over the limit, up to the number of requests the API server handles at once.</p>
+<p>By default the counters are kept in the memory of each API server process, so with <code class="docutils literal notranslate"><span class="pre">[api]</span> <span class="pre">workers</span></code> set to 4
+and requests spread randomly across them, the effective limit is about 5 x 4 = 20 requests per 40 second
+window, and it grows again with each API server. You can share the counters between the processes by
 setting the <code class="docutils literal notranslate"><span class="pre">RATELIMIT_*</span></code> configuration settings in <code class="docutils literal notranslate"><span class="pre">webserver_config.py</span></code>.
 For example, to use Redis as a rate limit storage you can use the following configuration (you need
 to set <code class="docutils literal notranslate"><span class="pre">redis_host</span></code> to your Redis instance)</p>
@@ -718,7 +729,24 @@ to set <code class="docutils literal notranslate"><span class="pre">redis_host</
 </pre></div>
 </div>
 <p>You can also configure other rate limit settings in <code class="docutils literal notranslate"><span class="pre">webserver_config.py</span></code> - for more details, see the
-<a class="reference external" href="https://flask-limiter.readthedocs.io/en/stable/configuration.html">Flask Limiter rate limit configuration</a>.</p>
+<a class="reference external" href="https://flask-limiter.readthedocs.io/en/stable/configuration.html">Flask Limiter rate limit configuration</a>.
+The token endpoints use <code class="docutils literal notranslate"><span class="pre">RATELIMIT_STORAGE_URI</span></code>, <code class="docutils literal notranslate"><span class="pre">RATELIMIT_STORAGE_OPTIONS</span></code>, <code class="docutils literal notranslate"><span class="pre">RATELIMIT_KEY_PREFIX</span></code> and
+<code class="docutils literal notranslate"><span class="pre">RATELIMIT_SWALLOW_ERRORS</span></code>, but not <code class="docutils literal notranslate"><span class="pre">RATELIMIT_KEY_FUNC</span></code>: they always count by the client address the API
+server sees. They fail when the storage is unreachable unless <code class="docutils literal notranslate"><span class="pre">RATELIMIT_SWALLOW_ERRORS</span></code> is set, and such an
+error does not switch them to the in-memory fallback storage.</p>
+<p>Behind a reverse proxy, the API server sees the address of the proxy for every request, so all clients share
+one counter. Run the API server with <code class="docutils literal notranslate"><span class="pre">--proxy-headers</span></code> and set the <code class="docutils literal notranslate"><span class="pre">FORWARDED_ALLOW_IPS</span></code> environment
+variable to the addresses of your proxies, as described in <a class="reference external" href="/docs/apache-airflow/stable/howto/run-behind-proxy.html" title="(in apache-airflow v3.5.0)"><span>Running Airflow behind a reverse proxy</span></a>. The
+API server then counts by the client address that your proxies send in <code class="docutils literal notranslate"><span class="pre">X-Forwarded-For</span></code>.</p>
+<p>Any client can send <code class="docutils literal notranslate"><span class="pre">X-Forwarded-For</span></code>, so trust it only from your proxies. A client whose header is trusted
+can send a different address with each login and is never limited. With <code class="docutils literal notranslate"><span class="pre">FORWARDED_ALLOW_IPS</span></code> set to <code class="docutils literal notranslate"><span class="pre">*</span></code>,
+or not set while <code class="docutils literal notranslate"><span class="pre">[api]</span> <span class="pre">server_type</span></code> is <code class="docutils literal notranslate"><span class="pre">gunicorn</span></code>, the API server takes the first address in the header,
+which a client can choose unless your proxies replace the header rather than add to it, or the client can
+reach the API server directly. Before Airflow 3.3.2, <code class="docutils literal notranslate"><span class="pre">gunicorn</span></code> trusts every client when <code class="docutils literal notranslate"><span class="pre">--proxy-headers</span></code>
+is set, whatever <code class="docutils literal notranslate"><span class="pre">FORWARDED_ALLOW_IPS</span></code> is.</p>
+<p>This limit makes password guessing slower, but it is not a replacement for the rate limiting that the
+Deployment Manager applies in front of Airflow, as described in
+<a class="reference external" href="/docs/apache-airflow/stable/security/security_model.html" title="(in apache-airflow v3.5.0)"><span>Airflow Security Model</span></a>.</p>
 </section>
 </section>
 
@@ -1020,7 +1048,7 @@ to set <code class="docutils literal notranslate"><span class="pre">redis_host</
     <script src="../_static/_gen/external/js/jquery-3.4.1.min.js" integrity="sha256-CSXorXvZcTkaix6Yvo6HppcZGetbYMGWSFlBw8HfCJo=" crossorigin="anonymous"></script>
     <script src="../_static/_gen/external/js/popper-2.11.8.min.js"></script>
     <script src="../_static/_gen/external/js/bootstrap-5.3.3.min.js"></script>
-        <script src="../_static/documentation_options.js?v=2d7d50ec"></script>
+        <script src="../_static/documentation_options.js?v=1b7a0a1e"></script>
         <script src="../_static/doctools.js?v=fd6eb6e6"></script>
         <script src="../_static/sphinx_highlight.js?v=6ffebe34"></script>
         <script src="../_static/clipboard.min.js?v=a7894cd8"></script>

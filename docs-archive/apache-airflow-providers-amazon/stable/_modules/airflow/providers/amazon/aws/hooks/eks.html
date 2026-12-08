@@ -366,7 +366,7 @@
 <div id="docs-version-selector" class="docs-version-selector sidebar__version-selector">
     <a class="dropdown-toggle" href="#" id="versionDropdown" role="button" data-bs-toggle="dropdown" aria-haspopup="true"
        aria-expanded="false">
-        <span class="version-label">Version: </span><span class="version">9.41.0</span>
+        <span class="version-label">Version: </span><span class="version">9.42.0</span>
     </a>
     <div class="dropdown-menu" aria-labelledby="versionDropdown">
         <div class="version-filter-wrapper">
@@ -408,6 +408,7 @@
 <li class="toctree-l1"><a class="reference internal" href="../../../../../../index.html">Home</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../../../../../changelog.html">Changelog</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../../../../../security.html">Security</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../../../../../deprecation-policy.html">Deprecation policy</a></li>
 </ul>
 <p class="caption" role="heading"><span class="caption-text">Guides</span></p>
 <ul>
@@ -494,7 +495,7 @@
 <div id="docs-version-selector" class="docs-version-selector sidebar__version-selector">
     <a class="dropdown-toggle" href="#" id="versionDropdown" role="button" data-bs-toggle="dropdown" aria-haspopup="true"
        aria-expanded="false">
-        <span class="version-label">Version: </span><span class="version">9.41.0</span>
+        <span class="version-label">Version: </span><span class="version">9.42.0</span>
     </a>
     <div class="dropdown-menu" aria-labelledby="versionDropdown">
         <div class="version-filter-wrapper">
@@ -536,6 +537,7 @@
 <li class="toctree-l1"><a class="reference internal" href="../../../../../../index.html">Home</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../../../../../changelog.html">Changelog</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../../../../../security.html">Security</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../../../../../deprecation-policy.html">Deprecation policy</a></li>
 </ul>
 <p class="caption" role="heading"><span class="caption-text">Guides</span></p>
 <ul>
@@ -709,7 +711,6 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
 <span class="kn">from</span><span class="w"> </span><span class="nn">botocore.exceptions</span><span class="w"> </span><span class="kn">import</span> <span class="n">ClientError</span>
 
 <span class="kn">from</span><span class="w"> </span><span class="nn">airflow.providers.amazon.aws.hooks.base_aws</span><span class="w"> </span><span class="kn">import</span> <span class="n">AwsBaseHook</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">airflow.providers.amazon.aws.hooks.sts</span><span class="w"> </span><span class="kn">import</span> <span class="n">StsHook</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">airflow.utils</span><span class="w"> </span><span class="kn">import</span> <span class="n">yaml</span>
 
 <div class="viewcode-block" id="DEFAULT_PAGINATION_TOKEN">
@@ -1479,11 +1480,19 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
         <span class="n">cluster_cert</span> <span class="o">=</span> <span class="n">cluster</span><span class="p">[</span><span class="s2">"cluster"</span><span class="p">][</span><span class="s2">"certificateAuthority"</span><span class="p">][</span><span class="s2">"data"</span><span class="p">]</span>
         <span class="n">cluster_ep</span> <span class="o">=</span> <span class="n">cluster</span><span class="p">[</span><span class="s2">"cluster"</span><span class="p">][</span><span class="s2">"endpoint"</span><span class="p">]</span>
 
-        <span class="n">os</span><span class="o">.</span><span class="n">environ</span><span class="p">[</span><span class="s2">"AWS_STS_REGIONAL_ENDPOINTS"</span><span class="p">]</span> <span class="o">=</span> <span class="s2">"regional"</span>
-        <span class="k">try</span><span class="p">:</span>
-            <span class="n">sts_url</span> <span class="o">=</span> <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">StsHook</span><span class="p">(</span><span class="n">region_name</span><span class="o">=</span><span class="n">session</span><span class="o">.</span><span class="n">region_name</span><span class="p">)</span><span class="o">.</span><span class="n">conn_client_meta</span><span class="o">.</span><span class="n">endpoint_url</span><span class="si">}</span><span class="s2">/?Action=GetCallerIdentity&amp;Version=2011-06-15"</span>
-        <span class="k">finally</span><span class="p">:</span>
-            <span class="k">del</span> <span class="n">os</span><span class="o">.</span><span class="n">environ</span><span class="p">[</span><span class="s2">"AWS_STS_REGIONAL_ENDPOINTS"</span><span class="p">]</span>
+        <span class="c1"># eks_get_token signs the URL with the cluster region, which the global STS endpoint rejects outside</span>
+        <span class="c1"># us-east-1, so force the regional endpoint on this session even if the user configured "legacy".</span>
+        <span class="c1"># Not through the environment variable: the environment is shared by every trigger in the triggerer.</span>
+        <span class="n">session</span><span class="o">.</span><span class="n">_session</span><span class="o">.</span><span class="n">set_config_variable</span><span class="p">(</span><span class="s2">"sts_regional_endpoints"</span><span class="p">,</span> <span class="s2">"regional"</span><span class="p">)</span>
+        <span class="n">sts_client</span> <span class="o">=</span> <span class="n">session</span><span class="o">.</span><span class="n">client</span><span class="p">(</span>
+            <span class="s2">"sts"</span><span class="p">,</span>
+            <span class="c1"># sts_connection_assume skips the connection-wide endpoint_url, which on an EKS connection is</span>
+            <span class="c1"># an EKS endpoint, and EKS rejects tokens signed for a non-STS host.</span>
+            <span class="n">endpoint_url</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">conn_config</span><span class="o">.</span><span class="n">get_service_endpoint_url</span><span class="p">(</span><span class="s2">"sts"</span><span class="p">,</span> <span class="n">sts_connection_assume</span><span class="o">=</span><span class="kc">True</span><span class="p">),</span>
+            <span class="n">config</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">config</span><span class="p">,</span>
+            <span class="n">verify</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">verify</span><span class="p">,</span>
+        <span class="p">)</span>
+        <span class="n">sts_url</span> <span class="o">=</span> <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">sts_client</span><span class="o">.</span><span class="n">meta</span><span class="o">.</span><span class="n">endpoint_url</span><span class="si">}</span><span class="s2">/?Action=GetCallerIdentity&amp;Version=2011-06-15"</span>
 
         <span class="n">cluster_config</span> <span class="o">=</span> <span class="p">{</span>
             <span class="s2">"apiVersion"</span><span class="p">:</span> <span class="s2">"v1"</span><span class="p">,</span>
@@ -1798,7 +1807,7 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
     <script src="../../../../../../_static/_gen/external/js/jquery-3.4.1.min.js" integrity="sha256-CSXorXvZcTkaix6Yvo6HppcZGetbYMGWSFlBw8HfCJo=" crossorigin="anonymous"></script>
     <script src="../../../../../../_static/_gen/external/js/popper-2.11.8.min.js"></script>
     <script src="../../../../../../_static/_gen/external/js/bootstrap-5.3.3.min.js"></script>
-        <script src="../../../../../../_static/documentation_options.js?v=141d86a4"></script>
+        <script src="../../../../../../_static/documentation_options.js?v=8662584f"></script>
         <script src="../../../../../../_static/doctools.js?v=fd6eb6e6"></script>
         <script src="../../../../../../_static/sphinx_highlight.js?v=6ffebe34"></script>
         <script src="../../../../../../_static/clipboard.min.js?v=a7894cd8"></script>

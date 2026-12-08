@@ -1,0 +1,850 @@
+airflow.providers.apache.polaris.hooks.polaris
+==============================================
+
+.. py:module:: airflow.providers.apache.polaris.hooks.polaris
+
+.. autoapi-nested-parse::
+
+   Hooks for the Apache Polaris Management API and Polaris-only catalog APIs.
+
+
+
+Attributes
+----------
+
+.. autoapisummary::
+
+   airflow.providers.apache.polaris.hooks.polaris.AuthType
+   airflow.providers.apache.polaris.hooks.polaris.ClientAuthMethod
+   airflow.providers.apache.polaris.hooks.polaris.IfExists
+   airflow.providers.apache.polaris.hooks.polaris.IfMissing
+   airflow.providers.apache.polaris.hooks.polaris.IfPolicyExists
+   airflow.providers.apache.polaris.hooks.polaris.DEFAULT_REALM_HEADER
+   airflow.providers.apache.polaris.hooks.polaris.DEFAULT_SCOPE
+   airflow.providers.apache.polaris.hooks.polaris.PRINCIPAL_ROLE_PREFIX
+   airflow.providers.apache.polaris.hooks.polaris.DEFAULT_CATALOG_PATH
+   airflow.providers.apache.polaris.hooks.polaris.DEFAULT_MANAGEMENT_PATH
+   airflow.providers.apache.polaris.hooks.polaris.INTERNAL_TOKEN_PATH
+   airflow.providers.apache.polaris.hooks.polaris.DEFAULT_TIMEOUT
+   airflow.providers.apache.polaris.hooks.polaris.TOKEN_REFRESH_MARGIN
+   airflow.providers.apache.polaris.hooks.polaris.FALLBACK_TOKEN_TTL
+   airflow.providers.apache.polaris.hooks.polaris.NAMESPACE_SEPARATOR
+   airflow.providers.apache.polaris.hooks.polaris.REALM_ERROR_TYPE
+   airflow.providers.apache.polaris.hooks.polaris.GRANT_NOT_FOUND_TYPE
+   airflow.providers.apache.polaris.hooks.polaris.UPDATE_ATTEMPTS
+   airflow.providers.apache.polaris.hooks.polaris.UPDATE_RETRY_PAUSE
+   airflow.providers.apache.polaris.hooks.polaris.CREATE_ATTEMPTS
+
+
+Classes
+-------
+
+.. autoapisummary::
+
+   airflow.providers.apache.polaris.hooks.polaris.PolarisConnectionConfig
+   airflow.providers.apache.polaris.hooks.polaris.PolarisHook
+   airflow.providers.apache.polaris.hooks.polaris.PolarisManagementHook
+   airflow.providers.apache.polaris.hooks.polaris.PolarisCatalogHook
+
+
+Functions
+---------
+
+.. autoapisummary::
+
+   airflow.providers.apache.polaris.hooks.polaris.namespace_parts
+   airflow.providers.apache.polaris.hooks.polaris.encode_namespace
+
+
+Module Contents
+---------------
+
+.. py:data:: AuthType
+
+.. py:data:: ClientAuthMethod
+
+.. py:data:: IfExists
+
+.. py:data:: IfMissing
+
+.. py:data:: IfPolicyExists
+
+.. py:data:: DEFAULT_REALM_HEADER
+   :value: 'Polaris-Realm'
+
+
+.. py:data:: DEFAULT_SCOPE
+   :value: 'PRINCIPAL_ROLE:ALL'
+
+
+.. py:data:: PRINCIPAL_ROLE_PREFIX
+   :value: 'PRINCIPAL_ROLE:'
+
+
+.. py:data:: DEFAULT_CATALOG_PATH
+   :value: '/api/catalog'
+
+
+.. py:data:: DEFAULT_MANAGEMENT_PATH
+   :value: '/api/management/v1'
+
+
+.. py:data:: INTERNAL_TOKEN_PATH
+   :value: '/v1/oauth/tokens'
+
+
+.. py:data:: DEFAULT_TIMEOUT
+   :value: 30.0
+
+
+.. py:data:: TOKEN_REFRESH_MARGIN
+   :value: 60
+
+
+.. py:data:: FALLBACK_TOKEN_TTL
+   :value: 300
+
+
+.. py:data:: NAMESPACE_SEPARATOR
+   :value: '\x1f'
+
+
+.. py:data:: REALM_ERROR_TYPE
+   :value: 'MissingOrInvalidRealm'
+
+
+.. py:data:: GRANT_NOT_FOUND_TYPE
+   :value: 'GRANT_NOT_FOUND'
+
+
+.. py:data:: UPDATE_ATTEMPTS
+   :value: 3
+
+
+.. py:data:: UPDATE_RETRY_PAUSE
+   :value: (0.1, 1.0)
+
+
+.. py:data:: CREATE_ATTEMPTS
+   :value: 2
+
+
+.. py:function:: namespace_parts(namespace)
+
+   Split ``"a.b"`` into ``["a", "b"]``; pass a list to use names that contain dots.
+
+
+.. py:function:: encode_namespace(namespace)
+
+   Encode a namespace for a Polaris URL path parameter (levels joined by the unit separator).
+
+
+.. py:class:: PolarisConnectionConfig
+
+   A validated, normalized view of a ``polaris`` connection.
+
+   The client secret and token are excluded from ``repr`` so the config is safe to log.
+
+   Built by :meth:`from_connection`, which performs every check that needs no network call, so a
+   misconfigured connection fails before anything is sent.
+
+
+   .. py:attribute:: auth_type
+      :type:  AuthType
+
+
+   .. py:attribute:: client_id
+      :type:  str | None
+
+
+   .. py:attribute:: client_secret
+      :type:  str | None
+
+
+   .. py:attribute:: token
+      :type:  str | None
+
+
+   .. py:attribute:: realm
+      :type:  str | None
+
+
+   .. py:attribute:: realm_header
+      :type:  str
+
+
+   .. py:attribute:: scope
+      :type:  str | None
+
+
+   .. py:attribute:: token_url
+      :type:  str | None
+
+
+   .. py:attribute:: audience
+      :type:  str | None
+
+
+   .. py:attribute:: resource
+      :type:  str | None
+
+
+   .. py:attribute:: client_auth_method
+      :type:  ClientAuthMethod
+
+
+   .. py:attribute:: default_catalog
+      :type:  str | None
+
+
+   .. py:attribute:: verify
+      :type:  bool | str
+
+
+   .. py:attribute:: catalog_url
+      :type:  str
+
+
+   .. py:attribute:: management_url
+      :type:  str
+
+
+   .. py:attribute:: timeout
+      :type:  float
+
+
+   .. py:method:: from_connection(conn)
+      :classmethod:
+
+
+
+.. py:class:: PolarisHook(polaris_conn_id = default_conn_name, *args, **kwargs)
+
+   Bases: :py:obj:`airflow.providers.common.compat.sdk.BaseHook`
+
+
+   Interact with `Apache Polaris <https://polaris.apache.org/>`__.
+
+   Owns authentication for the ``polaris`` connection: it gets a bearer token (from the Polaris
+   token endpoint, an external OIDC identity provider, or the connection itself), caches it per
+   hook instance, refreshes it shortly before it expires, and retries a call once with a fresh
+   token when Polaris answers 401. Every request carries the realm header when a realm is set.
+
+   API calls go through the clients generated in the official ``apache-polaris`` SDK.
+   :class:`PolarisManagementHook` and :class:`PolarisCatalogHook` add typed helpers on top.
+
+   .. seealso::
+       :ref:`howto/connection:polaris` for the connection fields and the three auth types.
+
+   :param polaris_conn_id: :ref:`Polaris connection id <howto/connection:polaris>`.
+
+
+   .. py:attribute:: conn_name_attr
+      :value: 'polaris_conn_id'
+
+
+
+   .. py:attribute:: default_conn_name
+      :value: 'polaris_default'
+
+
+
+   .. py:attribute:: conn_type
+      :value: 'polaris'
+
+
+
+   .. py:attribute:: hook_name
+      :value: 'Apache Polaris'
+
+
+
+   .. py:attribute:: polaris_conn_id
+      :value: 'polaris_default'
+
+
+
+   .. py:property:: config
+      :type: PolarisConnectionConfig
+
+
+      The validated connection; raises :class:`PolarisConnectionError` if it is misconfigured.
+
+
+
+   .. py:method:: resolve_catalog(catalog)
+
+      Return ``catalog``, or the connection's ``default_catalog`` when it is not given.
+
+
+
+   .. py:method:: get_token(force_refresh = False)
+
+      Return a bearer token for Polaris, fetching or refreshing it when needed.
+
+      For ``auth_type=token`` this is the token stored on the connection, which is never
+      refreshed. Otherwise the token is cached on this hook instance until shortly before it
+      expires. Tokens are masked in task logs and never written anywhere else.
+
+      :param force_refresh: Fetch a new token even if the cached one has not expired.
+
+
+
+   .. py:property:: management_api
+      :type: apache_polaris.sdk.management.PolarisDefaultApi
+
+
+      The SDK's Management API client. Call it through :meth:`call` to get token handling.
+
+      Typed helpers for common operations live on :class:`PolarisManagementHook`.
+
+
+
+   .. py:property:: policy_api
+      :type: apache_polaris.sdk.catalog.api.policy_api.PolicyAPI
+
+
+      The SDK's Polaris policy API client. Call it through :meth:`call`.
+
+
+
+   .. py:property:: iceberg_catalog_api
+      :type: apache_polaris.sdk.catalog.IcebergCatalogAPI
+
+
+      The SDK's Iceberg REST catalog client (namespaces, tables). Call it through :meth:`call`.
+
+
+
+   .. py:property:: iceberg_configuration_api
+      :type: apache_polaris.sdk.catalog.IcebergConfigurationAPI
+
+
+      The SDK's Iceberg REST config endpoint client. Call it through :meth:`call`.
+
+
+
+   .. py:property:: polaris_catalog_api
+      :type: apache_polaris.sdk.catalog.api.catalog_api.CatalogAPI
+
+
+      The SDK's Polaris catalog client (adds notifications). Call it through :meth:`call`.
+
+
+
+   .. py:method:: get_conn()
+
+      Return the Management API client (same object as :attr:`management_api`).
+
+
+
+   .. py:method:: call(method, *args, **kwargs)
+
+      Call an SDK API method with a valid token, the connection timeout and error translation.
+
+      Example: ``hook.call(hook.management_api.get_catalog, "analytics")``.
+
+      On HTTP 401 the token is refreshed and the call retried once (except for
+      ``auth_type=token``, which has nothing to refresh). SDK and network errors are translated
+      into :class:`~airflow.providers.apache.polaris.exceptions.PolarisError` subclasses.
+
+
+
+   .. py:method:: test_connection()
+
+      Check configuration, authentication and role activation with as few calls as possible.
+
+      A token alone proves little: Polaris checks the requested principal roles only when the
+      token is used. So after getting a token this makes one API call. With ``default_catalog``
+      it reads that catalog's config; otherwise it lists catalogs, where an HTTP 403 still
+      counts as success because it means authentication worked.
+
+
+
+   .. py:method:: get_iceberg_rest_properties(catalog = None, engine = 'spark')
+
+      Iceberg REST catalog properties that point an engine at Polaris with this connection's auth.
+
+      ``engine="spark"`` returns Iceberg Java client properties (``uri``, ``warehouse``,
+      ``header.<realm header>``, ...). Prefix each key with ``spark.sql.catalog.<name>.`` and add
+      ``type=rest`` / the catalog implementation as your Spark setup requires.
+
+      ``engine="trino"`` returns the same settings under Trino's ``iceberg.rest-catalog.*``
+      names, for whoever manages Trino's catalog configuration (Trino does not take them per
+      query).
+
+      Authentication: the engine gets a short-lived **token**, never the client secret. With
+      ``auth_type=internal`` the Spark properties include the token endpoint and scope, so the
+      Iceberg Java client keeps the token fresh through Polaris token exchange and long jobs keep
+      working. Otherwise the token cannot be refreshed, and the properties turn the engine's
+      token refresh off, so jobs must finish before it expires (one hour by default for Polaris
+      tokens): with ``auth_type=oidc`` or ``token`` Polaris cannot exchange it, and Trino accepts
+      no scope next to a token. For a long-lived Trino catalog, configure
+      ``iceberg.rest-catalog.oauth2.credential`` instead.
+
+      :param catalog: Polaris catalog (the warehouse). Defaults to the connection's
+          ``default_catalog``.
+      :param engine: ``"spark"`` or ``"trino"``.
+
+
+
+.. py:class:: PolarisManagementHook(polaris_conn_id = default_conn_name, *args, **kwargs)
+
+   Bases: :py:obj:`PolarisHook`
+
+
+   Typed helpers for the Polaris Management API (``/api/management/v1``).
+
+   Create methods take ``if_exists`` and delete/revoke methods take ``if_missing``
+   (``"fail"`` or ``"skip"``), so callers can make steps idempotent and safe to retry.
+   Entities may be passed as SDK models or as plain dicts in Polaris's JSON shape.
+
+   :param polaris_conn_id: :ref:`Polaris connection id <howto/connection:polaris>`.
+
+
+   .. py:method:: list_catalogs()
+
+      Return all catalogs visible to the principal.
+
+
+
+   .. py:method:: get_catalog(catalog_name)
+
+      Return one catalog.
+
+
+
+   .. py:method:: create_catalog(catalog, if_exists = 'fail')
+
+      Create a catalog.
+
+      :param catalog: The catalog, e.g. ``{"type": "INTERNAL", "name": "analytics", "properties":
+          {"default-base-location": "s3://bucket/analytics"}, "storageConfigInfo": {"storageType":
+          "S3", "roleArn": "...", "allowedLocations": ["s3://bucket/"]}}``.
+          A dict is sent as given, so every field Polaris knows reaches it (for example the
+          ``connectionConfigInfo`` of a federated catalog, which the SDK's models would drop).
+      :param if_exists: ``"skip"`` returns the existing catalog instead of failing. The existing
+          catalog is not compared with or updated to ``catalog``.
+
+
+
+   .. py:method:: update_catalog(catalog_name, properties = None, storage_config_info = None, replace_properties = False)
+
+      Update a catalog's properties and/or storage configuration.
+
+      Reads the current entity version first, as Polaris requires for optimistic concurrency, and
+      starts again from the latest version if the catalog changes in the meantime.
+
+      :param catalog_name: Catalog to update.
+      :param properties: Properties to set. Merged into the existing ones unless
+          ``replace_properties`` is true.
+      :param storage_config_info: New storage configuration, if it should change.
+      :param replace_properties: Replace all properties instead of merging.
+      :return: The updated catalog.
+
+
+
+   .. py:method:: delete_catalog(catalog_name, if_missing = 'fail')
+
+      Delete a catalog.
+
+      Polaris refuses to delete a catalog that still contains namespaces or catalog roles other
+      than ``catalog_admin``.
+
+      :return: ``True`` if deleted, ``False`` if it was missing and ``if_missing="skip"``.
+
+
+
+   .. py:method:: list_principals()
+
+      Return all principals.
+
+
+
+   .. py:method:: get_principal(principal_name)
+
+      Return one principal (never includes credentials).
+
+
+
+   .. py:method:: create_principal(principal_name, properties = None, credential_rotation_required = False, if_exists = 'fail')
+
+      Create a principal and return it **without** its credentials.
+
+      Polaris returns the new principal's client secret exactly once, in this response. The
+      hook discards it: this provider never hands secrets to task code, XCom or logs. Use this
+      for principals that authenticate through an external identity provider, or issue
+      credentials for it out of band (for example with the Polaris CLI's ``principals reset``).
+
+      :param principal_name: Name of the principal.
+      :param properties: Optional principal properties; values are strings.
+      :param credential_rotation_required: Require the principal to rotate its credentials before
+          it can use them.
+      :param if_exists: ``"skip"`` returns the existing principal instead of failing.
+
+
+
+   .. py:method:: delete_principal(principal_name, if_missing = 'fail')
+
+      Delete a principal. Returns ``False`` if it was missing and ``if_missing="skip"``.
+
+
+
+   .. py:method:: list_principal_roles()
+
+      Return all principal roles.
+
+
+
+   .. py:method:: create_principal_role(role_name, properties = None, if_exists = 'fail')
+
+      Create a principal role. ``if_exists="skip"`` returns the existing one.
+
+
+
+   .. py:method:: delete_principal_role(role_name, if_missing = 'fail')
+
+      Delete a principal role. Returns ``False`` if it was missing and ``if_missing="skip"``.
+
+
+
+   .. py:method:: assign_principal_role(principal_name, role_name)
+
+      Assign a principal role to a principal. Assigning an already-assigned role is a no-op.
+
+
+
+   .. py:method:: revoke_principal_role(principal_name, role_name, if_missing = 'fail')
+
+      Revoke a principal role from a principal.
+
+      :return: ``True`` if revoked, ``False`` if it was not assigned and ``if_missing="skip"``.
+
+
+
+   .. py:method:: list_catalog_roles(catalog_name)
+
+      Return the catalog roles of a catalog.
+
+
+
+   .. py:method:: create_catalog_role(catalog_name, role_name, properties = None, if_exists = 'fail')
+
+      Create a catalog role in a catalog. ``if_exists="skip"`` returns the existing one.
+
+
+
+   .. py:method:: delete_catalog_role(catalog_name, role_name, if_missing = 'fail')
+
+      Delete a catalog role. Returns ``False`` if it was missing and ``if_missing="skip"``.
+
+
+
+   .. py:method:: assign_catalog_role(principal_role_name, catalog_name, catalog_role_name)
+
+      Assign a catalog role to a principal role. Assigning an already-assigned role is a no-op.
+
+
+
+   .. py:method:: revoke_catalog_role(principal_role_name, catalog_name, catalog_role_name, if_missing = 'fail')
+
+      Revoke a catalog role from a principal role.
+
+      :return: ``True`` if revoked, ``False`` if it was not assigned and ``if_missing="skip"``.
+
+
+
+   .. py:method:: list_grants(catalog_name, catalog_role_name)
+
+      Return the privileges granted to a catalog role.
+
+
+
+   .. py:method:: add_grant(catalog_name, catalog_role_name, grant)
+
+      Grant a privilege to a catalog role. Granting an existing privilege is a no-op in Polaris.
+
+      :param grant: e.g. ``{"type": "catalog", "privilege": "TABLE_READ_DATA"}`` or
+          ``{"type": "namespace", "namespace": ["sales"], "privilege": "TABLE_WRITE_DATA"}``.
+          Types: ``catalog``, ``namespace``, ``table`` (adds ``tableName``), ``view``
+          (``viewName``), ``policy`` (``policyName``).
+
+
+
+   .. py:method:: revoke_grant(catalog_name, catalog_role_name, grant, cascade = False, if_missing = 'fail')
+
+      Revoke a privilege from a catalog role; ``cascade`` also revokes it on sub-resources.
+
+      :return: ``True`` if revoked, ``False`` if it was not granted and ``if_missing="skip"``.
+
+
+
+.. py:class:: PolarisCatalogHook(polaris_conn_id = default_conn_name, *args, **kwargs)
+
+   Bases: :py:obj:`PolarisHook`
+
+
+   Manage what a Polaris catalog defines: namespaces, tables, policies and notifications.
+
+   Table methods manage table definitions (create, drop, register, rename, properties). Reading
+   and writing table data is left to pyiceberg and the engines: :meth:`get_iceberg_catalog`
+   returns a pyiceberg catalog configured with this connection's auth, realm and TLS settings.
+
+   Namespaces are given as ``"a.b"`` or ``["a", "b"]`` (use the list form for names with dots).
+   Table methods return the Iceberg REST JSON (dicts) rather than SDK models; namespace, policy
+   and listing methods return SDK models.
+
+   :param polaris_conn_id: :ref:`Polaris connection id <howto/connection:polaris>`.
+
+
+   .. py:method:: list_namespaces(catalog = None, parent = None)
+
+      Return the namespaces directly under ``parent`` (or the top level).
+
+
+
+   .. py:method:: list_tables(namespace, catalog = None)
+
+      Return the tables in a namespace (follows pagination).
+
+
+
+   .. py:method:: namespace_exists(namespace, catalog = None)
+
+      Return whether a namespace exists.
+
+
+
+   .. py:method:: get_namespace_properties(namespace, catalog = None)
+
+      Return a namespace's properties (Polaris adds ``location``).
+
+
+
+   .. py:method:: create_namespace(namespace, properties = None, catalog = None, if_exists = 'fail')
+
+      Create a namespace and return its properties.
+
+      :param namespace: ``"a.b"`` or ``["a", "b"]``; the parent must exist.
+      :param if_exists: ``"skip"`` returns the existing namespace's properties instead of
+          failing. They are not compared with or updated to ``properties``.
+
+
+
+   .. py:method:: update_namespace_properties(namespace, updates = None, removals = None, catalog = None)
+
+      Set and/or remove namespace properties; return ``{"updated", "removed", "missing"}`` keys.
+
+      Removing a key that does not exist is not an error (it is reported as missing). A key
+      cannot be both updated and removed.
+
+
+
+   .. py:method:: drop_namespace(namespace, catalog = None, if_missing = 'fail')
+
+      Drop an empty namespace.
+
+      Polaris refuses to drop a namespace that still contains tables, views, namespaces or
+      policies (a non-retryable :class:`PolarisConflictError`).
+
+      :return: ``True`` if dropped, ``False`` if it was missing and ``if_missing="skip"``.
+
+
+
+   .. py:method:: table_exists(namespace, table, catalog = None)
+
+      Return whether a table exists.
+
+
+
+   .. py:method:: load_table(namespace, table, catalog = None)
+
+      Return a table as the Iceberg REST ``LoadTableResult`` JSON, without vending credentials.
+
+      The result has ``metadata-location`` and ``metadata`` (with ``table-uuid``, ``location``,
+      ``properties``, ...). Only snapshots referenced by branches and tags are loaded, to keep
+      the response small.
+
+
+
+   .. py:method:: get_table_location(namespace, table, catalog = None)
+
+      Return a table's base location, without vending storage credentials.
+
+
+
+   .. py:method:: create_table(namespace, table, schema, partition_spec = None, sort_order = None, location = None, properties = None, catalog = None, if_exists = 'fail')
+
+      Create an Iceberg table and return it as in :meth:`load_table`.
+
+      The definition uses the Iceberg REST spec's JSON shapes and is sent as given; Polaris
+      validates it. Storage credentials are not requested: creating a table needs none.
+
+      :param schema: e.g. ``{"type": "struct", "fields": [{"id": 1, "name": "id", "type": "long",
+          "required": False}]}``.
+      :param partition_spec: e.g. ``{"fields": [{"source-id": 1, "field-id": 1000, "name":
+          "id_bucket", "transform": "bucket[16]"}]}``. Omit for a table without partitions.
+          ``spec-id`` defaults to 0.
+      :param sort_order: The table's write order, e.g. ``{"fields": [{"source-id": 1,
+          "transform": "identity", "direction": "asc", "null-order": "nulls-first"}]}``.
+          ``order-id`` defaults to 1 (0 for an order without fields, i.e. unsorted).
+      :param location: Base location; defaults to one derived from the namespace's.
+      :param properties: Table properties, e.g. ``{"format-version": "3"}``; values are strings.
+      :param if_exists: ``"skip"`` returns the existing table instead of failing. Its definition
+          is not compared with or updated to the one given.
+
+
+
+   .. py:method:: drop_table(namespace, table, purge = False, catalog = None, if_missing = 'fail')
+
+      Drop a table.
+
+      :param purge: Also delete the table's data and metadata files. Irreversible; Polaris
+          refuses it unless the catalog property ``polaris.config.drop-with-purge.enabled`` is
+          ``"true"`` or the server enables the ``DROP_WITH_PURGE_ENABLED`` feature.
+      :return: ``True`` if dropped, ``False`` if it was missing and ``if_missing="skip"``.
+
+
+
+   .. py:method:: update_table_properties(namespace, table, updates = None, removals = None, catalog = None)
+
+      Set and/or remove table properties, committing only what would change.
+
+      The commit requires the table's UUID to be unchanged, as pyiceberg's commits do, so a
+      table dropped and re-created in between is not modified. A key cannot be both updated and
+      removed.
+
+      :return: ``{"updated": [...], "removed": [...], "properties": {...}}``: the keys changed by
+          this call and the table's properties afterwards. Re-running is a no-op.
+
+
+
+   .. py:method:: register_table(namespace, table, metadata_location, catalog = None, if_exists = 'fail')
+
+      Register an existing Iceberg table from its metadata file; return it as in :meth:`load_table`.
+
+      :param metadata_location: The table's current ``metadata.json``, e.g. when moving a table
+          from another catalog. It must lie within the catalog's allowed locations.
+      :param if_exists: ``"skip"`` returns the existing table instead of failing, without
+          comparing its metadata location.
+
+
+
+   .. py:method:: rename_table(namespace, table, new_table, new_namespace = None, catalog = None, if_missing = 'fail')
+
+      Rename a table, optionally moving it to another namespace of the same catalog.
+
+      Since Polaris 1.9.0 a move is refused (HTTP 403) unless the table's files lie within the
+      new namespace's location or the catalog enables ``ALLOW_UNSTRUCTURED_TABLE_LOCATION``.
+
+      :param if_missing: With ``"skip"``, a missing source table whose new name already exists
+          counts as already renamed (a re-run). A missing source without that is always an error.
+      :return: ``True`` if renamed, ``False`` if it had already been renamed.
+
+
+
+   .. py:method:: list_policies(namespace, catalog = None, policy_type = None)
+
+      Return the identifiers of the policies defined in a namespace (follows pagination).
+
+
+
+   .. py:method:: load_policy(namespace, policy_name, catalog = None)
+
+      Return one policy.
+
+
+
+   .. py:method:: create_policy(namespace, policy_name, policy_type, content = None, description = None, catalog = None, if_exists = 'fail')
+
+      Create a policy in a namespace.
+
+      :param policy_type: e.g. ``system.snapshot-expiry`` or ``system.data-compaction``.
+      :param content: Policy content as a dict or JSON string; Polaris validates it against the
+          type's schema.
+      :param if_exists: ``"skip"`` returns the existing policy unchanged; ``"update"`` updates
+          its content and description when they differ. Either way, an existing policy of a
+          different type raises :class:`PolarisInvalidArgumentError`.
+
+
+
+   .. py:method:: update_policy(namespace, policy_name, content = None, description = None, catalog = None)
+
+      Update a policy's content and/or description; a no-op when nothing changes.
+
+      Polaris replaces both fields on every update, so a field that is not given keeps its
+      current value. The update starts from the latest policy version, again if the policy
+      changes in the meantime.
+
+
+
+   .. py:method:: drop_policy(namespace, policy_name, catalog = None, detach_all = False, if_missing = 'fail')
+
+      Drop a policy; ``detach_all`` detaches it from all targets first.
+
+      :return: ``True`` if dropped, ``False`` if it was missing and ``if_missing="skip"``.
+
+
+
+   .. py:method:: attach_policy(namespace, policy_name, target, parameters = None, catalog = None)
+
+      Attach a policy to a catalog, namespace or table. Re-attaching the same policy is a no-op.
+
+      A target holds at most one inheritable policy of each type: if a *different* policy of the
+      same type is already attached, Polaris refuses with HTTP 409, raised as a non-retryable
+      :class:`PolarisConflictError`. Detach the other policy first.
+
+      :param target: ``{"type": "catalog"}``, ``{"type": "namespace", "path": ["sales"]}`` or
+          ``{"type": "table-like", "path": ["sales", "orders"]}``.
+
+
+
+   .. py:method:: detach_policy(namespace, policy_name, target, catalog = None, if_missing = 'fail')
+
+      Detach a policy from a target.
+
+      :return: ``True`` if detached, ``False`` if it was not attached and ``if_missing="skip"``.
+
+
+
+   .. py:method:: get_applicable_policies(catalog = None, namespace = None, table = None, policy_type = None)
+
+      Return the policies in effect on a catalog, namespace or table, inheritance resolved.
+
+      :param namespace: Omit for the catalog itself.
+      :param table: Table name within ``namespace``; omit for the namespace itself.
+      :param policy_type: Only return policies of this type.
+
+
+
+   .. py:method:: send_notification(namespace, table, notification, catalog = None)
+
+      Notify Polaris of a change to a table managed outside Polaris (external catalogs).
+
+      :param notification: e.g. ``{"notification-type": "UPDATE", "payload": {"table-name": ...,
+          "timestamp": ..., "table-uuid": ..., "metadata-location": ...}}``.
+
+
+
+   .. py:method:: get_iceberg_catalog_properties(catalog = None)
+
+      Return pyiceberg ``RestCatalog`` properties for this connection (see :meth:`get_iceberg_catalog`).
+
+      The returned dict contains the client secret for ``internal``/``oidc`` connections and the
+      bearer token for ``token`` connections; pass it straight to pyiceberg and do not log it or
+      return it from a task.
+
+
+
+   .. py:method:: get_iceberg_catalog(catalog = None, **properties)
+
+      Return a pyiceberg ``RestCatalog`` for a Polaris catalog, authenticated like this hook.
+
+      Requires the ``iceberg`` extra (``pip install apache-airflow-providers-apache-polaris[iceberg]``).
+
+      :param catalog: Polaris catalog (the warehouse). Defaults to the connection's
+          ``default_catalog``.
+      :param properties: Extra pyiceberg catalog properties (e.g. ``s3.region``), applied last.
+
+
+

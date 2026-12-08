@@ -23,7 +23,7 @@
             <link rel="index" title="Index" href="../genindex.html" />
             <link rel="search" title="Search" href="../search.html" />
             <link rel="next" title="Microsoft Power BI Operators" href="powerbi.html" />
-            <link rel="prev" title="Azure Virtual Machine Operators" href="compute.html" />
+            <link rel="prev" title="DuckDB on Azure" href="duckdb.html" />
 
     <link rel="canonical" href="https://airflow.apache.org/docs/apache-airflow-providers-microsoft-azure/stable/operators/msgraph.html" />
 
@@ -369,7 +369,7 @@
 <div id="docs-version-selector" class="docs-version-selector sidebar__version-selector">
     <a class="dropdown-toggle" href="#" id="versionDropdown" role="button" data-bs-toggle="dropdown" aria-haspopup="true"
        aria-expanded="false">
-        <span class="version-label">Version: </span><span class="version">15.4.0</span>
+        <span class="version-label">Version: </span><span class="version">15.5.0</span>
     </a>
     <div class="dropdown-menu" aria-labelledby="versionDropdown">
         <div class="version-filter-wrapper">
@@ -437,7 +437,7 @@
 </ul>
 <p class="caption" role="heading"><span class="caption-text">Resources</span></p>
 <ul>
-<li class="toctree-l1"><a class="reference external" href="https://github.com/apache/airflow/tree/providers-microsoft-azure/15.4.0/providers/microsoft/azure/tests/system/microsoft/azure">Example Dags</a></li>
+<li class="toctree-l1"><a class="reference external" href="https://github.com/apache/airflow/tree/providers-microsoft-azure/15.5.0/providers/microsoft/azure/tests/system/microsoft/azure">Example Dags</a></li>
 <li class="toctree-l1"><a class="reference external" href="https://pypi.org/project/apache-airflow-providers-microsoft-azure/">PyPI Repository</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../installing-providers-from-sources.html">Installing from sources</a></li>
 </ul>
@@ -494,7 +494,7 @@
 <div id="docs-version-selector" class="docs-version-selector sidebar__version-selector">
     <a class="dropdown-toggle" href="#" id="versionDropdown" role="button" data-bs-toggle="dropdown" aria-haspopup="true"
        aria-expanded="false">
-        <span class="version-label">Version: </span><span class="version">15.4.0</span>
+        <span class="version-label">Version: </span><span class="version">15.5.0</span>
     </a>
     <div class="dropdown-menu" aria-labelledby="versionDropdown">
         <div class="version-filter-wrapper">
@@ -562,7 +562,7 @@
 </ul>
 <p class="caption" role="heading"><span class="caption-text">Resources</span></p>
 <ul>
-<li class="toctree-l1"><a class="reference external" href="https://github.com/apache/airflow/tree/providers-microsoft-azure/15.4.0/providers/microsoft/azure/tests/system/microsoft/azure">Example Dags</a></li>
+<li class="toctree-l1"><a class="reference external" href="https://github.com/apache/airflow/tree/providers-microsoft-azure/15.5.0/providers/microsoft/azure/tests/system/microsoft/azure">Example Dags</a></li>
 <li class="toctree-l1"><a class="reference external" href="https://pypi.org/project/apache-airflow-providers-microsoft-azure/">PyPI Repository</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../installing-providers-from-sources.html">Installing from sources</a></li>
 </ul>
@@ -851,6 +851,81 @@ slot or for a worker.</p></li>
 </ul>
 </section>
 </section>
+<section id="throttled-requests">
+<h3>Throttled requests<a class="headerlink" href="#throttled-requests" title="Link to this heading">¶</a></h3>
+<p>Microsoft Graph and SharePoint answer throttling with <code class="docutils literal notranslate"><span class="pre">429</span> <span class="pre">Too</span> <span class="pre">Many</span> <span class="pre">Requests</span></code> or
+<code class="docutils literal notranslate"><span class="pre">503</span> <span class="pre">Service</span> <span class="pre">Unavailable</span></code> and a <code class="docutils literal notranslate"><span class="pre">Retry-After</span></code> header. Once the HTTP client’s own retries are spent,
+<a class="reference internal" href="../_api/airflow/providers/microsoft/azure/hooks/msgraph/index.html#airflow.providers.microsoft.azure.hooks.msgraph.KiotaRequestAdapterHook" title="airflow.providers.microsoft.azure.hooks.msgraph.KiotaRequestAdapterHook"><code class="xref py py-class docutils literal notranslate"><span class="pre">KiotaRequestAdapterHook</span></code></a> raises
+<a class="reference internal" href="../_api/airflow/providers/microsoft/azure/exceptions/index.html#airflow.providers.microsoft.azure.exceptions.ThrottledRequestError" title="airflow.providers.microsoft.azure.exceptions.ThrottledRequestError"><code class="xref py py-class docutils literal notranslate"><span class="pre">ThrottledRequestError</span></code></a>, whose <code class="docutils literal notranslate"><span class="pre">retry_after</span></code>
+holds the seconds that header asked for, or <code class="docutils literal notranslate"><span class="pre">None</span></code> without one. <code class="docutils literal notranslate"><span class="pre">MSGraphAsyncOperator</span></code> and
+<code class="docutils literal notranslate"><span class="pre">MSGraphSensor</span></code> raise the same error when the trigger reports a throttled request; the operator does so
+unless a custom <code class="docutils literal notranslate"><span class="pre">event_handler</span></code> handles it.</p>
+<p>A <a class="reference external" href="/docs/apache-airflow/stable/core-concepts/tasks.html#concepts-retry-policies" title="(in apache-airflow v3.5.0)"><span class="xref std std-ref">retry policy</span></a> can read it and have the scheduler run the
+task again after that wait, without the task holding a worker slot and without using one of its retries:</p>
+<div class="example-block-wrapper compound">
+<p class="example-header example-header--with-button"><span class="example-title">tests/system/microsoft/azure/example_msgraph_retry_after.py</span><a class="example-header-button viewcode-button reference internal" href="../_modules/tests/system/microsoft/azure/example_msgraph_retry_after.html"><span class="viewcode-link">[source]</span></a></p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">from</span><span class="w"> </span><span class="nn">datetime</span><span class="w"> </span><span class="kn">import</span> <span class="n">datetime</span><span class="p">,</span> <span class="n">timedelta</span>
+
+<span class="kn">from</span><span class="w"> </span><span class="nn">airflow.providers.microsoft.azure.exceptions</span><span class="w"> </span><span class="kn">import</span> <span class="n">ThrottledRequestError</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">airflow.providers.microsoft.azure.hooks.msgraph</span><span class="w"> </span><span class="kn">import</span> <span class="n">KiotaRequestAdapterHook</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">airflow.providers.microsoft.azure.operators.msgraph</span><span class="w"> </span><span class="kn">import</span> <span class="n">MSGraphAsyncOperator</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">airflow.sdk</span><span class="w"> </span><span class="kn">import</span> <span class="n">DAG</span><span class="p">,</span> <span class="n">Context</span><span class="p">,</span> <span class="n">RetryDecision</span><span class="p">,</span> <span class="n">RetryPolicy</span><span class="p">,</span> <span class="n">task</span>
+
+
+<span class="k">class</span><span class="w"> </span><span class="nc">RetryAfterPolicy</span><span class="p">(</span><span class="n">RetryPolicy</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">"""Run a throttled task again once its ``Retry-After`` has passed, without using one of its retries."""</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="fm">__init__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">timeout</span><span class="p">:</span> <span class="n">timedelta</span> <span class="o">=</span> <span class="n">timedelta</span><span class="p">(</span><span class="n">hours</span><span class="o">=</span><span class="mi">1</span><span class="p">))</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">timeout</span> <span class="o">=</span> <span class="n">timeout</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">evaluate</span><span class="p">(</span>
+        <span class="bp">self</span><span class="p">,</span>
+        <span class="n">exception</span><span class="p">:</span> <span class="ne">BaseException</span><span class="p">,</span>
+        <span class="n">try_number</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span>
+        <span class="n">max_tries</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span>
+        <span class="n">context</span><span class="p">:</span> <span class="n">Context</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="p">)</span> <span class="o">-&gt;</span> <span class="n">RetryDecision</span><span class="p">:</span>
+        <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">exception</span><span class="p">,</span> <span class="n">ThrottledRequestError</span><span class="p">)</span> <span class="ow">and</span> <span class="n">exception</span><span class="o">.</span><span class="n">retry_after</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="k">return</span> <span class="n">RetryDecision</span><span class="o">.</span><span class="n">reschedule</span><span class="p">(</span>
+                <span class="n">timedelta</span><span class="p">(</span><span class="n">seconds</span><span class="o">=</span><span class="n">exception</span><span class="o">.</span><span class="n">retry_after</span><span class="p">),</span>
+                <span class="n">reschedule_timeout</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">timeout</span><span class="p">,</span>
+                <span class="n">reason</span><span class="o">=</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">exception</span><span class="o">.</span><span class="n">status_code</span><span class="o">.</span><span class="n">phrase</span><span class="si">}</span><span class="s2">, Retry-After </span><span class="si">{</span><span class="n">exception</span><span class="o">.</span><span class="n">retry_after</span><span class="si">:</span><span class="s2">.0f</span><span class="si">}</span><span class="s2">s"</span><span class="p">,</span>
+            <span class="p">)</span>
+        <span class="k">return</span> <span class="n">RetryDecision</span><span class="o">.</span><span class="n">default</span><span class="p">()</span>
+
+
+</pre></div>
+</div>
+</div>
+<p>Set it on the operator:</p>
+<div class="example-block-wrapper compound">
+<p class="example-header example-header--with-button"><span class="example-title">tests/system/microsoft/azure/example_msgraph_retry_after.py</span><a class="example-header-button viewcode-button reference internal" href="../_modules/tests/system/microsoft/azure/example_msgraph_retry_after.html"><span class="viewcode-link">[source]</span></a></p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="n">site_lists_task</span> <span class="o">=</span> <span class="n">MSGraphAsyncOperator</span><span class="p">(</span>
+    <span class="n">task_id</span><span class="o">=</span><span class="s2">"site_lists"</span><span class="p">,</span>
+    <span class="n">conn_id</span><span class="o">=</span><span class="s2">"msgraph_api"</span><span class="p">,</span>
+    <span class="n">url</span><span class="o">=</span><span class="s2">"sites/root/lists"</span><span class="p">,</span>
+    <span class="n">retries</span><span class="o">=</span><span class="mi">3</span><span class="p">,</span>
+    <span class="n">retry_delay</span><span class="o">=</span><span class="n">timedelta</span><span class="p">(</span><span class="n">minutes</span><span class="o">=</span><span class="mi">1</span><span class="p">),</span>
+    <span class="n">retry_policy</span><span class="o">=</span><span class="n">RetryAfterPolicy</span><span class="p">(),</span>
+<span class="p">)</span>
+</pre></div>
+</div>
+</div>
+<p>Or on a task that calls the hook itself:</p>
+<div class="example-block-wrapper compound">
+<p class="example-header example-header--with-button"><span class="example-title">tests/system/microsoft/azure/example_msgraph_retry_after.py</span><a class="example-header-button viewcode-button reference internal" href="../_modules/tests/system/microsoft/azure/example_msgraph_retry_after.html"><span class="viewcode-link">[source]</span></a></p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="nd">@task</span><span class="p">(</span><span class="n">retries</span><span class="o">=</span><span class="mi">3</span><span class="p">,</span> <span class="n">retry_delay</span><span class="o">=</span><span class="n">timedelta</span><span class="p">(</span><span class="n">minutes</span><span class="o">=</span><span class="mi">1</span><span class="p">),</span> <span class="n">retry_policy</span><span class="o">=</span><span class="n">RetryAfterPolicy</span><span class="p">())</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">list_site_lists</span><span class="p">():</span>
+    <span class="n">hook</span> <span class="o">=</span> <span class="n">KiotaRequestAdapterHook</span><span class="p">(</span><span class="n">conn_id</span><span class="o">=</span><span class="s2">"msgraph_api"</span><span class="p">)</span>
+    <span class="k">return</span> <span class="k">await</span> <span class="n">hook</span><span class="o">.</span><span class="n">run</span><span class="p">(</span><span class="n">url</span><span class="o">=</span><span class="s2">"sites/root/lists"</span><span class="p">)</span>
+
+</pre></div>
+</div>
+</div>
+<p>This needs Airflow 3.3 or later, which added retry policies; async tasks need Airflow 3.2 or later. A
+throttled request without a <code class="docutils literal notranslate"><span class="pre">Retry-After</span></code> header falls through to the task’s <code class="docutils literal notranslate"><span class="pre">retries</span></code> and
+<code class="docutils literal notranslate"><span class="pre">retry_delay</span></code>.</p>
+</section>
 <section id="cross-references">
 <h3>Cross-References<a class="headerlink" href="#cross-references" title="Link to this heading">¶</a></h3>
 <ul class="simple">
@@ -871,7 +946,7 @@ slot or for a worker.</p></li>
 
 
     <div class="pager" role="navigation" aria-label="related navigation">
-            <a rel="prev" title="Azure Virtual Machine Operators" href="compute.html" >
+            <a rel="prev" title="DuckDB on Azure" href="duckdb.html" >
                 <button class="btn-hollow btn-blue bodytext__medium--cerulean-blue" accesskey="p">Previous</button>
             </a>
             <a rel="next" title="Microsoft Power BI Operators" href="powerbi.html" >
@@ -951,6 +1026,7 @@ slot or for a worker.</p></li>
 <li><a class="reference internal" href="#starting-from-the-triggerer">Starting from the triggerer</a></li>
 </ul>
 </li>
+<li><a class="reference internal" href="#throttled-requests">Throttled requests</a></li>
 <li><a class="reference internal" href="#cross-references">Cross-References</a></li>
 <li><a class="reference internal" href="#reference">Reference</a></li>
 </ul>
@@ -1174,7 +1250,7 @@ slot or for a worker.</p></li>
     <script src="../_static/_gen/external/js/jquery-3.4.1.min.js" integrity="sha256-CSXorXvZcTkaix6Yvo6HppcZGetbYMGWSFlBw8HfCJo=" crossorigin="anonymous"></script>
     <script src="../_static/_gen/external/js/popper-2.11.8.min.js"></script>
     <script src="../_static/_gen/external/js/bootstrap-5.3.3.min.js"></script>
-        <script src="../_static/documentation_options.js?v=912f691d"></script>
+        <script src="../_static/documentation_options.js?v=e0fa2344"></script>
         <script src="../_static/doctools.js?v=fd6eb6e6"></script>
         <script src="../_static/sphinx_highlight.js?v=6ffebe34"></script>
         <script src="../_static/clipboard.min.js?v=a7894cd8"></script>

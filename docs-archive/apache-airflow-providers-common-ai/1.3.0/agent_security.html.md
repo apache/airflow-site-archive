@@ -1,0 +1,205 @@
+# Securing agent tools
+
+LLM agents call tools based on natural-language reasoning. This makes them
+powerful but introduces risks that don't exist with deterministic operators.
+
+Securing an agent has two sides. The first is what the agent can reach: the
+tools you register, the connections behind them, and the limits on each. Most
+of this page is about that side, because it is where the provider gives you
+controls. The second side is what reaches the agent and what leaves it, and
+that one belongs to the Dag author: keep sensitive data out of the prompt and
+the tool results when the agent can also reach an untrusted system such as the
+web, and treat the agent's output as untrusted input for whatever consumes it
+downstream. The [checklist](#agent-security-checklist) at the end covers
+both.
+
+The [Releasing security patches](security.html.md) page is the provider's vulnerability-reporting policy, not a
+guide to securing agents.
+
+## What the agent can and cannot reach
+
+An agent's reach is exactly the set of tools you register on it, and nothing
+more. The model never executes arbitrary code: it can only request one of the
+tools you provided, and pydantic-ai rejects any tool name outside that set
+before it runs. If no registered tool can read the environment, the
+filesystem, or other connections, the model cannot reach them, regardless of
+what the prompt instructs it to do.
+
+This is what "untrusted" means in this context. The Dag file itself is
+author-written and trusted, exactly like any other Dag. What is untrusted is
+the model's *output*: the tool-call requests and text it generates. That output
+is confined to your registered tools and bounded by the tool-call budget. An
+agent cannot create a new connection, read another connection's credentials, or
+run a shell command unless a tool you registered exposes that capability.
+
+The corollary is that every tool you add widens the blast radius, and a custom
+toolset is only as safe as you make it. A tool that returns `os.environ` or
+runs shell commands hands the model whatever that tool can reach. Audit any
+custom toolset, and any MCP server you connect through `MCPToolset`, against
+the same standard the bundled toolsets below are built to.
+
+<a id="toolset-defense-layers"></a>
+
+## Defense layers
+
+No single layer is sufficient on its own. They work together.
+
+| Layer | What it does | What it does NOT do |
+|---|---|---|
+| **Airflow Connections** | Credentials are stored in Airflow's secret backend, never in Dag code.<br/>The LLM agent cannot see API keys or database passwords. | Does not prevent the agent from using the connection to access data<br/>the connection has access to. |
+| **Secret masking of tool output** | What a tool returns, and the error text handed to the model so it can correct a<br/>call, pass through Airflow's secret masker first. A connection password that shows<br/>up in a database error or a hook's return value reaches the model, the model<br/>provider and any trace as `***`. Every agent this provider builds applies this<br/>to what each tool returns or raises while it runs, however the tool reaches the<br/>agent: `toolsets`, `agent_params`, or any capability, including your own.<br/>That covers `AgentOperator`, the other LLM operators, an agent you build with<br/>`PydanticAIHook.create_agent`, and one you build with `Agent(...)` and give<br/>`MaskingCapability` (see [Pydantic AI](frameworks/pydantic_ai.html.md)). The SQL, hook, object storage, DataFusion, MCP,<br/>sandbox and managed-agent toolsets apply it wherever they run, including in a Pydantic AI agent<br/>you build yourself. | Masks only secrets Airflow has registered, such as connection passwords and<br/>sensitive connection extras. A credential that exists only in the data itself is<br/>not recognized. Not masked: prompts, model output, errors raised while validating<br/>a tool's arguments or the agent's output, what an output function (`ToolOutput`<br/>or a function `output_type`) returns or raises, a result a capability returns<br/>in place of running the tool, tools the model provider runs itself (native `WebSearch`,<br/>`WebFetch` or `ImageGeneration`, and `MCP(native=True)`), a framework's own<br/>tools, and MCP servers a framework connects to itself. In a<br/>sandbox, the model writes the commands, so it can print a secret in a form the<br/>masker does not recognize; masking there guards against accidents only. |
+| **ObjectStorageToolset: one read-only root** | The agent can list and read files under `path` and nothing else: it cannot write,<br/>and a path that is absolute, carries a scheme or climbs out with `..` is refused.<br/>On a local root, so is a symbolic link that leads out of it. | The check is on the path the model supplies. What the connection may read is the<br/>real limit, so scope its role or key to the prefix you pass as `path`. On a<br/>filesystem that follows symlinks on the server side, such as SFTP, the path check<br/>cannot see where a link leads. |
+| **HookToolset: explicit allow-list** | Only methods listed in `allowed_methods` are exposed as tools.<br/>Auto-discovery is not supported. Methods are validated at Dag parse<br/>time. | Restricts only the arguments named in `pinned_arguments`, and only by parameter<br/>name; the agent chooses every other argument of an allowed method. |
+| **SQLToolset: read-only by default** | `allow_writes=False` (default) validates every SQL query through<br/>`validate_sql()`: SELECT-family and read-only metadata<br/>(`DESCRIBE`/`SHOW`) statements pass; INSERT, UPDATE, DELETE, DROP,<br/>and writes hidden behind `EXPLAIN` are rejected. | Does not prevent the agent from reading sensitive data that the<br/>database user has SELECT access to. Without `allowed_tables` the check is<br/>statement-level only: a side-effecting function inside a SELECT<br/>(`nextval`, `pg_terminate_backend`, `dblink_exec`) is not blocked.<br/>Setting `allowed_tables` adds a function check, but it rejects only functions<br/>sqlglot cannot type; typed syntax such as T-SQL `NEXT VALUE FOR` or Snowflake<br/>`seq.nextval` still passes. Use a least-privilege role and, where the database<br/>supports it, a read-only default for that role or session (for example<br/>`ALTER ROLE <role> SET default_transaction_read_only = on` on PostgreSQL).<br/>The toolset opens its own connection per call, so you cannot set a transaction<br/>from the Dag, and a read-only setting is defense in depth: it does not stop every<br/>side-effecting function. |
+| **DataFusionToolset: read-only by default** | `allow_writes=False` (default) validates every SQL query through<br/>`validate_sql()` and rejects CREATE TABLE, CREATE VIEW, INSERT<br/>INTO, and other non-SELECT statements. | Does not prevent the agent from reading any registered data source. |
+| **SQLToolset: allowed_tables** | Restricts the agent to listed tables across `list_tables`,<br/>`get_schema`, `query`, and `check_query`. Queries are parsed and<br/>every referenced table (including via subqueries, CTEs, JOINs, and<br/>`DESCRIBE`) is checked against the list before execution. | Rejects `COPY` and every function sqlglot cannot type (the channel for<br/>`pg_read_file` / `query_to_xml` / `dblink`) unless named in<br/>`allowed_functions`. Fail-closed, but only as exact as the SQL parser. Not a<br/>security boundary -- always pair it with least-privilege database grants. See<br/>[How allowed_tables is enforced](#allowed-tables-enforcement) below. |
+| **SQLToolset: max_rows / max_result_bytes** | Bounds a query result by rows (default 50) and by serialized size<br/>(default 64 KiB), preventing the agent from pulling entire tables into<br/>context. | Does not limit the number of queries the agent can make, and each result<br/>stays in message history for the rest of the run. Rows past `max_rows`<br/>are not read out of the cursor, but a client-buffering driver has already<br/>transferred them -- this bounds context, not database or network load. |
+| **MCPToolset: external server** | Connects the agent to tools exposed by an MCP server, authenticated<br/>through an Airflow connection. | Does **not** constrain what those tools do. An MCP server can expose<br/>shell, filesystem, or network access. Run only trusted servers and<br/>audit the tools they expose. |
+| **SandboxToolset: off-worker execution** | Runs the agent's commands and file operations in a disposable microVM,<br/>never in the worker process. Airflow injects nothing of its own; only<br/>what `SandboxSpec` names goes in, and egress is denied by default. A<br/>backend that cannot enforce a spec field raises rather than ignoring it.<br/>Commands are bounded by a timeout ceiling and per-stream output caps. | **Does not contain the agent.** The agent loop and every other toolset on<br/>the same agent still run in the worker with its credentials, so this does<br/>not stop an agent reaching connections through some other tool. It also<br/>does not sanitize what the code computes or returns. Custom images can<br/>carry secrets and a backend you add can expose its own identity. The<br/>`sbx` backend leaks orphaned microVMs if the worker is killed outright (SIGKILL), and its<br/>CPU allocation defaults to every host CPU; the Modal backend reclaims its<br/>sandboxes on a server-side timeout, and if you opt into<br/>`egress_enforcement="sni"` its hostname allowlist is enforced at the TLS<br/>layer and leaves DNS resolution open. |
+| **pydantic-ai: tool call budget** | pydantic-ai's `max_result_retries` and `model_settings` control<br/>how many tool-call rounds the agent can make before stopping. | Requires explicit configuration; the default allows many rounds. |
+
+<a id="allowed-tables-enforcement"></a>
+
+### How `allowed_tables` is enforced
+
+When `allowed_tables` is set it governs every tool, not just discovery:
+
+- `list_tables`, `get_schema` and, when a `search_backend` is set, `search_tables`
+  only reveal listed tables. With `allowed_tables` unset, `search_tables` results are not filtered,
+  so a standalone backend indexed with a broader role than the agent's connection can leak
+  table names and comments; see [the identity warning](toolsets/sql.html.md#sql-toolset-search-identity).
+- `query` and `check_query` parse the SQL with [sqlglot](https://github.com/tobymao/sqlglot) and reject it before execution if it
+  references any table that is not on the list. Tables reached indirectly are
+  caught too -- through subqueries, CTEs, JOINs, set operations (`UNION` etc.),
+  `DESCRIBE`, catalog views such as `information_schema`, and DML. CTE
+  references are excluded by lexical scope, so a same-named CTE in another scope
+  cannot hide a real table, and the database/catalog is part of the match, so a
+  cross-database reference like `otherdb.public.orders` is refused.
+- Constructs the list cannot describe are rejected outright while it is active:
+  table-valued functions (`dblink`), `TABLE('name')` row sources, the
+  `TABLE <name>` shorthand, `SHOW`, dynamic SQL (`EXEC`), `COPY`
+  (file/program I/O), and **inline comments** -- because parser-vs-engine differences
+  hide in comments (MySQL executes `/*! ... */` while sqlglot and other engines
+  ignore it).
+- **Any function sqlglot does not recognize is rejected (fail-closed).** A function
+  whose string argument reaches data outside the table graph --
+  `pg_read_file('/etc/passwd')` (a file), `query_to_xml('SELECT * FROM other_table', ...)`
+  (SQL over another table), a scalar `dblink` (a remote database) -- carries no table
+  reference for the parser to catch. Rather than maintain a denylist of such functions
+  (unbounded, engine-specific, and it would fail *open* on anything missed), the toolset
+  rejects every function sqlglot cannot type. Ordinary builtins (`count`, `lower`,
+  `sum`) are recognized and pass. A legitimate function sqlglot does not type
+  (`json_build_object`, `jsonb_agg`) or a project UDF is rejected until you list it
+  in `allowed_functions`:
+  ```python
+  SQLToolset(
+      db_conn_id="analytics_db",
+      allowed_tables=["orders"],
+      allowed_functions=["json_build_object"],  # opt in per function you trust
+  )
+  ```
+
+So `SELECT * FROM secrets` with `allowed_tables=["orders"]` is refused, and
+the rejection is handed back to the agent so it can re-target an allowed table.
+
+> **Warning:**
+> 
+> This is a strong **application-level guardrail, not a security boundary.** The
+> fail-closed function check raises the bar, but any query the engine parses
+> differently from sqlglot is a residual gap, and `allowed_functions` is a trust
+> decision you own. **Always** point the connection at a least-privilege database
+> role -- that is the boundary that holds even when the parser cannot see through a
+> function, and it is what actually keeps an agent (which may be under prompt
+> injection) away from data and files you have not granted it:
+> 
+> ```sql
+> -- Create a read-only role with access to specific tables only
+> CREATE ROLE airflow_agent_reader;
+> GRANT SELECT ON orders, customers TO airflow_agent_reader;
+> -- Use this role's credentials in the Airflow connection
+> ```
+
+Defense in depth: the allow-list contains the agent's *intent* (and gives it a
+correctable error), while the database role is the boundary that holds even if
+the agent reaches data the parser cannot see. The connection should use a
+database user with the minimum privileges required.
+
+### `HookToolset` guidelines
+
+- List only the methods the agent needs. Never expose `run()` or
+  `get_connection()`: these give broad access.
+- Prefer read-only methods (`list_*`, `get_*`, `describe_*`).
+- The agent controls arguments. If a method accepts a `path` parameter,
+  the agent can pass any path the hook has access to, unless the Dag author pins it with
+  `pinned_arguments` (see [Airflow hooks as tools: HookToolset](toolsets/hook.html.md)).
+
+```python
+# Good: expose only list and read
+HookToolset(
+    s3_hook,
+    allowed_methods=["list_keys", "read_key"],
+    tool_prefix="s3",
+)
+
+# Bad: exposes delete and write operations
+HookToolset(
+    s3_hook,
+    allowed_methods=["list_keys", "read_key", "delete_object", "load_string"],
+)
+```
+
+### Recommended configuration
+
+**Read-only analytics** (the most common pattern):
+
+```python
+SQLToolset(
+    db_conn_id="analytics_readonly",  # Connection with SELECT-only grants
+    allowed_tables=["orders", "customers"],  # Hide other tables from agent
+    allow_writes=False,  # Default; validates SQL
+    max_rows=50,  # Default; cap rows
+    max_result_bytes=65536,  # Default; cap bytes. Lower it for wide tables
+)
+```
+
+**Agents that need to modify data** (use with caution):
+
+```python
+SQLToolset(
+    db_conn_id="app_db",
+    allowed_tables=["user_preferences"],
+    allow_writes=True,  # Disables SQL validation; agent can INSERT/UPDATE
+    max_rows=100,
+)
+```
+
+<a id="agent-security-checklist"></a>
+
+### Production checklist
+
+Before deploying an agent task to production:
+
+1. **Connection credentials**: Use Airflow's secret backend. Never hardcode
+   API keys in Dag files.
+2. **Database permissions**: Create a dedicated database user with minimum
+   required grants. Don't reuse the admin connection.
+3. **Tool allow-list**: Review `allowed_methods` / `allowed_tables`. The
+   agent can call any exposed tool with any arguments it does not pin.
+4. **Read-only default**: Keep `allow_writes=False` unless the task
+   specifically requires writes.
+5. **Result limits**: Set `max_rows` and `max_result_bytes` appropriate to
+   the use case. `max_rows` alone does not bound size -- on wide tables it is
+   `max_result_bytes` that keeps a result from dominating the context window for
+   the rest of the run.
+6. **Model budget**: Configure pydantic-ai's `model_settings` (e.g.
+   `max_tokens`) and `retries` to bound cost and prevent runaway loops.
+7. **System prompt**: Include safety instructions in `system_prompt` (e.g.
+   "Only query tables related to the question. Never modify data.").
+8. **Prompt injection**: Be cautious when the prompt includes untrusted data
+   (user input, external API responses, upstream XCom). Consider sanitizing
+   inputs before passing them to the agent. A tool that reads an untrusted
+   source, a web page or a shared inbox for example, brings that text into the
+   context too, so do not pair such a tool with sensitive data in the same run.
+9. **Output handling**: The agent's answer is model output. Validate it with
+   `output_type` where a shape is expected, and treat free text as untrusted
+   before a downstream task acts on it, posts it, or writes it somewhere.

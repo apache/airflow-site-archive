@@ -369,7 +369,7 @@
 <div id="docs-version-selector" class="docs-version-selector sidebar__version-selector">
     <a class="dropdown-toggle" href="#" id="versionDropdown" role="button" data-bs-toggle="dropdown" aria-haspopup="true"
        aria-expanded="false">
-        <span class="version-label">Version: </span><span class="version">6.21.0</span>
+        <span class="version-label">Version: </span><span class="version">6.22.0</span>
     </a>
     <div class="dropdown-menu" aria-labelledby="versionDropdown">
         <div class="version-filter-wrapper">
@@ -429,7 +429,7 @@
 </ul>
 <p class="caption" role="heading"><span class="caption-text">Resources</span></p>
 <ul>
-<li class="toctree-l1"><a class="reference external" href="https://github.com/apache/airflow/tree/providers-snowflake/6.21.0/providers/snowflake/tests/system/snowflake">Example Dags</a></li>
+<li class="toctree-l1"><a class="reference external" href="https://github.com/apache/airflow/tree/providers-snowflake/6.22.0/providers/snowflake/tests/system/snowflake">Example Dags</a></li>
 <li class="toctree-l1"><a class="reference external" href="https://pypi.org/project/apache-airflow-providers-snowflake/">PyPI Repository</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../installing-providers-from-sources.html">Installing from sources</a></li>
 </ul>
@@ -486,7 +486,7 @@
 <div id="docs-version-selector" class="docs-version-selector sidebar__version-selector">
     <a class="dropdown-toggle" href="#" id="versionDropdown" role="button" data-bs-toggle="dropdown" aria-haspopup="true"
        aria-expanded="false">
-        <span class="version-label">Version: </span><span class="version">6.21.0</span>
+        <span class="version-label">Version: </span><span class="version">6.22.0</span>
     </a>
     <div class="dropdown-menu" aria-labelledby="versionDropdown">
         <div class="version-filter-wrapper">
@@ -546,7 +546,7 @@
 </ul>
 <p class="caption" role="heading"><span class="caption-text">Resources</span></p>
 <ul>
-<li class="toctree-l1"><a class="reference external" href="https://github.com/apache/airflow/tree/providers-snowflake/6.21.0/providers/snowflake/tests/system/snowflake">Example Dags</a></li>
+<li class="toctree-l1"><a class="reference external" href="https://github.com/apache/airflow/tree/providers-snowflake/6.22.0/providers/snowflake/tests/system/snowflake">Example Dags</a></li>
 <li class="toctree-l1"><a class="reference external" href="https://pypi.org/project/apache-airflow-providers-snowflake/">PyPI Repository</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../installing-providers-from-sources.html">Installing from sources</a></li>
 </ul>
@@ -870,14 +870,52 @@ longer than <code class="docutils literal notranslate"><span class="pre">[state_
 between, the handles won’t be there for the next retry, and the operator will submit the SQL
 fresh instead of reconnecting. Avoid running cleanup on a schedule shorter than your longest
 <code class="docutils literal notranslate"><span class="pre">retry_delay</span></code>.</p>
-<p>Clearing a task is treated the same as a retry, which matters specifically for a task whose
-statements already succeeded: clearing does not delete the stored handles, so the next attempt
-reads them back and returns immediately without submitting the SQL again. See
-<a class="reference external" href="/docs/apache-airflow/stable/core-concepts/resumable-tasks.html" title="(in apache-airflow v3.5.0)"><span>Resumable Tasks</span></a> for why, and for the
-<code class="docutils literal notranslate"><span class="pre">[state_store]</span> <span class="pre">clear_on_success</span></code> setting that restores “clearing always resubmits.”</p>
-<p>This is most reliable for deferred tasks (<code class="docutils literal notranslate"><span class="pre">deferrable=True</span></code>); clearing a task that’s actively
-polling synchronously can cancel the statements via <code class="docutils literal notranslate"><span class="pre">on_kill</span></code> before the next attempt gets a
-chance to reconnect – see <a class="reference external" href="/docs/apache-airflow/stable/core-concepts/resumable-tasks.html" title="(in apache-airflow v3.5.0)"><span>Resumable Tasks</span></a> for why.</p>
+<p>Clearing a task instance from the UI or the REST API (so <code class="docutils literal notranslate"><span class="pre">airflowctl</span></code> too) deletes the stored
+statement handles by default from Airflow 3.4. Every other clear, such as <code class="docutils literal notranslate"><span class="pre">airflow</span> <span class="pre">tasks</span> <span class="pre">clear</span></code> or
+clearing a whole Dag run, does so from Airflow 3.5. To keep it, tick <strong>Keep task state and resume</strong>
+in the Clear dialog, or send <code class="docutils literal notranslate"><span class="pre">&quot;keep_task_state&quot;:</span> <span class="pre">true</span></code> in the request. The
+<strong>Keep task state on clear</strong> UI setting ticks that box by default. From Airflow 3.5,
+<code class="docutils literal notranslate"><span class="pre">airflow</span> <span class="pre">tasks</span> <span class="pre">clear</span> <span class="pre">--keep-task-state</span></code> keeps it too. The next attempt then reads the stored
+statement handles back. In synchronous mode, what the next attempt does depends on the state of the
+statements at that point:</p>
+<table class="docutils align-default">
+<colgroup>
+<col style="width: 20.0%" />
+<col style="width: 40.0%" />
+<col style="width: 40.0%" />
+</colgroup>
+<thead>
+<tr class="row-odd"><th class="head"><p>Statement state</p></th>
+<th class="head"><p>Default clear</p></th>
+<th class="head"><p>Clear that keeps task state</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p>Still running (the task had already failed, or its worker died)</p></td>
+<td><p>Submits the SQL again. The first statements keep running.</p></td>
+<td><p>Reconnects to the running statements.</p></td>
+</tr>
+<tr class="row-odd"><td><p>Succeeded</p></td>
+<td><p>Submits the SQL again.</p></td>
+<td><p>Returns right away without running the SQL again.</p></td>
+</tr>
+<tr class="row-even"><td><p>Failed or aborted</p></td>
+<td><p>Submits the SQL again.</p></td>
+<td><p>Submits the SQL again.</p></td>
+</tr>
+</tbody>
+</table>
+<p>With <code class="docutils literal notranslate"><span class="pre">deferrable=True</span></code>, the operator does not store the statement handles, so the next attempt
+submits the SQL again whether or not task state was kept.</p>
+<p>With <code class="docutils literal notranslate"><span class="pre">[state_store]</span> <span class="pre">clear_on_success</span></code> on, the stored statement handles are deleted when the task
+succeeds, so clearing a succeeded task submits again even when task state is kept.</p>
+<p>Keep task state when statements are still running and nothing about the code or inputs changed, so
+you don’t pay for two. This assumes the statements survive the clear; keeping task state does not
+prevent cancellation via <code class="docutils literal notranslate"><span class="pre">on_kill</span></code>. See <a class="reference external" href="/docs/apache-airflow/stable/core-concepts/resumable-tasks.html" title="(in apache-airflow v3.5.0)"><span>Resumable Tasks</span></a>
+for the ways of clearing.</p>
+<p>By default (<code class="docutils literal notranslate"><span class="pre">cancel_on_kill=True</span></code>), clearing a running task requests cancellation via
+<code class="docutils literal notranslate"><span class="pre">on_kill</span></code>, including when deferred (Airflow 3.3+). With <code class="docutils literal notranslate"><span class="pre">cancel_on_kill=False</span></code>, the statements
+are left running; a default clear submits the SQL again on the next synchronous attempt.</p>
 <p>To opt out and always submit fresh SQL on retry, set <code class="docutils literal notranslate"><span class="pre">durable=False</span></code>:</p>
 <div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="n">api_operator</span> <span class="o">=</span> <span class="n">SnowflakeSqlApiOperator</span><span class="p">(</span>
     <span class="n">task_id</span><span class="o">=</span><span class="s2">"snowflake_sql_api"</span><span class="p">,</span>
@@ -1250,7 +1288,7 @@ via the Snowflake SQL API.</p>
     <script src="../_static/_gen/external/js/jquery-3.4.1.min.js" integrity="sha256-CSXorXvZcTkaix6Yvo6HppcZGetbYMGWSFlBw8HfCJo=" crossorigin="anonymous"></script>
     <script src="../_static/_gen/external/js/popper-2.11.8.min.js"></script>
     <script src="../_static/_gen/external/js/bootstrap-5.3.3.min.js"></script>
-        <script src="../_static/documentation_options.js?v=31945cea"></script>
+        <script src="../_static/documentation_options.js?v=a3eb8201"></script>
         <script src="../_static/doctools.js?v=fd6eb6e6"></script>
         <script src="../_static/sphinx_highlight.js?v=6ffebe34"></script>
         <script src="../_static/clipboard.min.js?v=a7894cd8"></script>

@@ -366,7 +366,7 @@
 <div id="docs-version-selector" class="docs-version-selector sidebar__version-selector">
     <a class="dropdown-toggle" href="#" id="versionDropdown" role="button" data-bs-toggle="dropdown" aria-haspopup="true"
        aria-expanded="false">
-        <span class="version-label">Version: </span><span class="version">5.2.0</span>
+        <span class="version-label">Version: </span><span class="version">5.2.1</span>
     </a>
     <div class="dropdown-menu" aria-labelledby="versionDropdown">
         <div class="version-filter-wrapper">
@@ -489,7 +489,7 @@
 <div id="docs-version-selector" class="docs-version-selector sidebar__version-selector">
     <a class="dropdown-toggle" href="#" id="versionDropdown" role="button" data-bs-toggle="dropdown" aria-haspopup="true"
        aria-expanded="false">
-        <span class="version-label">Version: </span><span class="version">5.2.0</span>
+        <span class="version-label">Version: </span><span class="version">5.2.1</span>
     </a>
     <div class="dropdown-menu" aria-labelledby="versionDropdown">
         <div class="version-filter-wrapper">
@@ -693,7 +693,8 @@ window.PAGEFIND_PATH = '../../../../../_pagefind/pagefind.js';
 <span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">TYPE_CHECKING</span><span class="p">,</span> <span class="n">Any</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">uuid</span><span class="w"> </span><span class="kn">import</span> <span class="n">UUID</span>
 
-<span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy</span><span class="w"> </span><span class="kn">import</span> <span class="n">case</span><span class="p">,</span> <span class="n">delete</span><span class="p">,</span> <span class="n">literal</span><span class="p">,</span> <span class="n">select</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy</span><span class="w"> </span><span class="kn">import</span> <span class="n">case</span><span class="p">,</span> <span class="n">delete</span><span class="p">,</span> <span class="n">exists</span><span class="p">,</span> <span class="n">literal</span><span class="p">,</span> <span class="n">select</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.exc</span><span class="w"> </span><span class="kn">import</span> <span class="n">DBAPIError</span>
 
 <span class="kn">from</span><span class="w"> </span><span class="nn">airflow.executors</span><span class="w"> </span><span class="kn">import</span> <span class="n">workloads</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">airflow.executors.base_executor</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseExecutor</span>
@@ -738,6 +739,9 @@ window.PAGEFIND_PATH = '../../../../../_pagefind/pagefind.js';
     <span class="n">TaskTuple</span> <span class="o">=</span> <span class="nb">tuple</span><span class="p">[</span><span class="n">TaskInstanceKey</span><span class="p">,</span> <span class="n">CommandType</span><span class="p">,</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span><span class="p">,</span> <span class="n">Any</span> <span class="o">|</span> <span class="kc">None</span><span class="p">]</span>
 
 
+<span class="c1"># Session key for the job coordinates whose logs are removed after commit, once no job has them.</span>
+<span class="n">_LOGS_RECHECK_KEY</span> <span class="o">=</span> <span class="s2">"edge_logs_recheck"</span>
+
 <span class="c1"># _purge_jobs() reports on or deletes a job only while it is in one of these states.</span>
 <span class="n">_PURGE_HANDLED_STATES</span> <span class="o">=</span> <span class="p">(</span>
     <span class="n">TaskInstanceState</span><span class="o">.</span><span class="n">RUNNING</span><span class="p">,</span>
@@ -747,6 +751,22 @@ window.PAGEFIND_PATH = '../../../../../_pagefind/pagefind.js';
     <span class="n">TaskInstanceState</span><span class="o">.</span><span class="n">RESTARTING</span><span class="p">,</span>
     <span class="n">TaskInstanceState</span><span class="o">.</span><span class="n">UP_FOR_RETRY</span><span class="p">,</span>
 <span class="p">)</span>
+
+
+<span class="k">try</span><span class="p">:</span>
+    <span class="kn">from</span><span class="w"> </span><span class="nn">airflow.utils.sqlalchemy</span><span class="w"> </span><span class="kn">import</span> <span class="n">is_deadlock_error</span>
+<span class="k">except</span> <span class="ne">ImportError</span><span class="p">:</span>  <span class="c1"># missing from older supported Airflow versions</span>
+
+<div class="viewcode-block" id="is_deadlock_error">
+<a class="viewcode-back" href="../../../../../_api/airflow/providers/edge3/executors/edge_executor/index.html#airflow.providers.edge3.executors.edge_executor.is_deadlock_error">[docs]</a>
+    <span class="k">def</span><span class="w"> </span><span class="nf">is_deadlock_error</span><span class="p">(</span><span class="n">error</span><span class="p">:</span> <span class="ne">Exception</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span><span class="p">:</span>
+<span class="w">        </span><span class="sd">"""Tell whether ``error`` is a database deadlock (Postgres 40P01, MySQL 1213)."""</span>
+        <span class="n">orig</span> <span class="o">=</span> <span class="n">error</span><span class="o">.</span><span class="n">orig</span> <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">error</span><span class="p">,</span> <span class="n">DBAPIError</span><span class="p">)</span> <span class="k">else</span> <span class="kc">None</span>
+        <span class="k">if</span> <span class="n">orig</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="k">return</span> <span class="kc">False</span>
+        <span class="n">codes</span> <span class="o">=</span> <span class="p">(</span><span class="nb">getattr</span><span class="p">(</span><span class="n">orig</span><span class="p">,</span> <span class="s2">"pgcode"</span><span class="p">,</span> <span class="kc">None</span><span class="p">),</span> <span class="nb">getattr</span><span class="p">(</span><span class="n">orig</span><span class="p">,</span> <span class="s2">"sqlstate"</span><span class="p">,</span> <span class="kc">None</span><span class="p">),</span> <span class="o">*</span><span class="n">orig</span><span class="o">.</span><span class="n">args</span><span class="p">[:</span><span class="mi">1</span><span class="p">])</span>
+        <span class="k">return</span> <span class="nb">any</span><span class="p">(</span><span class="n">code</span> <span class="ow">in</span> <span class="p">(</span><span class="s2">"40P01"</span><span class="p">,</span> <span class="mi">1213</span><span class="p">)</span> <span class="k">for</span> <span class="n">code</span> <span class="ow">in</span> <span class="n">codes</span><span class="p">)</span></div>
+
 
 
 <div class="viewcode-block" id="EdgeExecutor">
@@ -1102,16 +1122,12 @@ window.PAGEFIND_PATH = '../../../../../_pagefind/pagefind.js';
     <span class="k">def</span><span class="w"> </span><span class="nf">_delete_job</span><span class="p">(</span><span class="n">job</span><span class="p">:</span> <span class="n">EdgeJobModel</span><span class="p">,</span> <span class="n">session</span><span class="p">:</span> <span class="n">Session</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
         <span class="n">session</span><span class="o">.</span><span class="n">delete</span><span class="p">(</span><span class="n">job</span><span class="p">)</span>
         <span class="n">session</span><span class="o">.</span><span class="n">flush</span><span class="p">()</span>
-        <span class="n">session</span><span class="o">.</span><span class="n">execute</span><span class="p">(</span>
-            <span class="n">delete</span><span class="p">(</span><span class="n">EdgeLogsModel</span><span class="p">)</span>
-            <span class="o">.</span><span class="n">where</span><span class="p">(</span>
-                <span class="n">EdgeLogsModel</span><span class="o">.</span><span class="n">dag_id</span> <span class="o">==</span> <span class="n">job</span><span class="o">.</span><span class="n">dag_id</span><span class="p">,</span>
-                <span class="n">EdgeLogsModel</span><span class="o">.</span><span class="n">run_id</span> <span class="o">==</span> <span class="n">job</span><span class="o">.</span><span class="n">run_id</span><span class="p">,</span>
-                <span class="n">EdgeLogsModel</span><span class="o">.</span><span class="n">task_id</span> <span class="o">==</span> <span class="n">job</span><span class="o">.</span><span class="n">task_id</span><span class="p">,</span>
-                <span class="n">EdgeLogsModel</span><span class="o">.</span><span class="n">map_index</span> <span class="o">==</span> <span class="n">job</span><span class="o">.</span><span class="n">map_index</span><span class="p">,</span>
-                <span class="n">EdgeLogsModel</span><span class="o">.</span><span class="n">try_number</span> <span class="o">==</span> <span class="n">job</span><span class="o">.</span><span class="n">try_number</span><span class="p">,</span>
-                <span class="o">~</span><span class="n">select</span><span class="p">(</span><span class="n">EdgeJobModel</span><span class="o">.</span><span class="n">dag_id</span><span class="p">)</span>
-                <span class="o">.</span><span class="n">where</span><span class="p">(</span>
+        <span class="c1"># The sibling check is a separate plain SELECT: as a subquery of the DELETE it takes shared locks</span>
+        <span class="c1"># on edge_job rows, which collide with the rows another scheduler's purge has locked.</span>
+        <span class="n">coordinates</span> <span class="o">=</span> <span class="p">(</span><span class="n">job</span><span class="o">.</span><span class="n">dag_id</span><span class="p">,</span> <span class="n">job</span><span class="o">.</span><span class="n">run_id</span><span class="p">,</span> <span class="n">job</span><span class="o">.</span><span class="n">task_id</span><span class="p">,</span> <span class="n">job</span><span class="o">.</span><span class="n">map_index</span><span class="p">,</span> <span class="n">job</span><span class="o">.</span><span class="n">try_number</span><span class="p">)</span>
+        <span class="k">if</span> <span class="n">session</span><span class="o">.</span><span class="n">scalar</span><span class="p">(</span>
+            <span class="n">select</span><span class="p">(</span>
+                <span class="n">exists</span><span class="p">()</span><span class="o">.</span><span class="n">where</span><span class="p">(</span>
                     <span class="n">EdgeJobModel</span><span class="o">.</span><span class="n">dag_id</span> <span class="o">==</span> <span class="n">job</span><span class="o">.</span><span class="n">dag_id</span><span class="p">,</span>
                     <span class="n">EdgeJobModel</span><span class="o">.</span><span class="n">run_id</span> <span class="o">==</span> <span class="n">job</span><span class="o">.</span><span class="n">run_id</span><span class="p">,</span>
                     <span class="n">EdgeJobModel</span><span class="o">.</span><span class="n">task_id</span> <span class="o">==</span> <span class="n">job</span><span class="o">.</span><span class="n">task_id</span><span class="p">,</span>
@@ -1119,10 +1135,52 @@ window.PAGEFIND_PATH = '../../../../../_pagefind/pagefind.js';
                     <span class="n">EdgeJobModel</span><span class="o">.</span><span class="n">try_number</span> <span class="o">==</span> <span class="n">job</span><span class="o">.</span><span class="n">try_number</span><span class="p">,</span>
                     <span class="n">EdgeJobModel</span><span class="o">.</span><span class="n">task_instance_id</span> <span class="o">!=</span> <span class="n">job</span><span class="o">.</span><span class="n">task_instance_id</span><span class="p">,</span>
                 <span class="p">)</span>
-                <span class="o">.</span><span class="n">exists</span><span class="p">(),</span>
+            <span class="p">)</span>
+        <span class="p">):</span>
+            <span class="c1"># The sibling may be deleted by another scheduler whose delete this snapshot cannot see yet.</span>
+            <span class="n">session</span><span class="o">.</span><span class="n">info</span><span class="o">.</span><span class="n">setdefault</span><span class="p">(</span><span class="n">_LOGS_RECHECK_KEY</span><span class="p">,</span> <span class="nb">set</span><span class="p">())</span><span class="o">.</span><span class="n">add</span><span class="p">(</span><span class="n">coordinates</span><span class="p">)</span>
+            <span class="k">return</span>
+        <span class="n">EdgeExecutor</span><span class="o">.</span><span class="n">_delete_logs</span><span class="p">(</span><span class="n">coordinates</span><span class="p">,</span> <span class="n">session</span><span class="p">)</span>
+
+    <span class="nd">@staticmethod</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">_delete_logs</span><span class="p">(</span><span class="n">coordinates</span><span class="p">:</span> <span class="nb">tuple</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">,</span> <span class="nb">int</span><span class="p">,</span> <span class="nb">int</span><span class="p">],</span> <span class="n">session</span><span class="p">:</span> <span class="n">Session</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="n">dag_id</span><span class="p">,</span> <span class="n">run_id</span><span class="p">,</span> <span class="n">task_id</span><span class="p">,</span> <span class="n">map_index</span><span class="p">,</span> <span class="n">try_number</span> <span class="o">=</span> <span class="n">coordinates</span>
+        <span class="n">session</span><span class="o">.</span><span class="n">execute</span><span class="p">(</span>
+            <span class="n">delete</span><span class="p">(</span><span class="n">EdgeLogsModel</span><span class="p">)</span>
+            <span class="o">.</span><span class="n">where</span><span class="p">(</span>
+                <span class="n">EdgeLogsModel</span><span class="o">.</span><span class="n">dag_id</span> <span class="o">==</span> <span class="n">dag_id</span><span class="p">,</span>
+                <span class="n">EdgeLogsModel</span><span class="o">.</span><span class="n">run_id</span> <span class="o">==</span> <span class="n">run_id</span><span class="p">,</span>
+                <span class="n">EdgeLogsModel</span><span class="o">.</span><span class="n">task_id</span> <span class="o">==</span> <span class="n">task_id</span><span class="p">,</span>
+                <span class="n">EdgeLogsModel</span><span class="o">.</span><span class="n">map_index</span> <span class="o">==</span> <span class="n">map_index</span><span class="p">,</span>
+                <span class="n">EdgeLogsModel</span><span class="o">.</span><span class="n">try_number</span> <span class="o">==</span> <span class="n">try_number</span><span class="p">,</span>
             <span class="p">)</span>
             <span class="o">.</span><span class="n">execution_options</span><span class="p">(</span><span class="n">synchronize_session</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
         <span class="p">)</span>
+
+    <span class="nd">@staticmethod</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">_delete_unreferenced_logs</span><span class="p">(</span><span class="n">session</span><span class="p">:</span> <span class="n">Session</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+<span class="w">        </span><span class="sd">"""Delete the logs of jobs that had a sibling when purged, once no job has their coordinates."""</span>
+        <span class="n">pending</span> <span class="o">=</span> <span class="n">session</span><span class="o">.</span><span class="n">info</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">_LOGS_RECHECK_KEY</span><span class="p">)</span>
+        <span class="k">if</span> <span class="ow">not</span> <span class="n">pending</span><span class="p">:</span>
+            <span class="k">return</span>
+        <span class="c1"># Sorted, so that schedulers rechecking the same coordinates lock their edge_logs rows in one order.</span>
+        <span class="k">for</span> <span class="n">coordinates</span> <span class="ow">in</span> <span class="nb">sorted</span><span class="p">(</span><span class="n">pending</span><span class="p">):</span>
+            <span class="n">dag_id</span><span class="p">,</span> <span class="n">run_id</span><span class="p">,</span> <span class="n">task_id</span><span class="p">,</span> <span class="n">map_index</span><span class="p">,</span> <span class="n">try_number</span> <span class="o">=</span> <span class="n">coordinates</span>
+            <span class="k">if</span> <span class="ow">not</span> <span class="n">session</span><span class="o">.</span><span class="n">scalar</span><span class="p">(</span>
+                <span class="n">select</span><span class="p">(</span>
+                    <span class="n">exists</span><span class="p">()</span><span class="o">.</span><span class="n">where</span><span class="p">(</span>
+                        <span class="n">EdgeJobModel</span><span class="o">.</span><span class="n">dag_id</span> <span class="o">==</span> <span class="n">dag_id</span><span class="p">,</span>
+                        <span class="n">EdgeJobModel</span><span class="o">.</span><span class="n">run_id</span> <span class="o">==</span> <span class="n">run_id</span><span class="p">,</span>
+                        <span class="n">EdgeJobModel</span><span class="o">.</span><span class="n">task_id</span> <span class="o">==</span> <span class="n">task_id</span><span class="p">,</span>
+                        <span class="n">EdgeJobModel</span><span class="o">.</span><span class="n">map_index</span> <span class="o">==</span> <span class="n">map_index</span><span class="p">,</span>
+                        <span class="n">EdgeJobModel</span><span class="o">.</span><span class="n">try_number</span> <span class="o">==</span> <span class="n">try_number</span><span class="p">,</span>
+                    <span class="p">)</span>
+                <span class="p">)</span>
+            <span class="p">):</span>
+                <span class="n">EdgeExecutor</span><span class="o">.</span><span class="n">_delete_logs</span><span class="p">(</span><span class="n">coordinates</span><span class="p">,</span> <span class="n">session</span><span class="p">)</span>
+        <span class="n">session</span><span class="o">.</span><span class="n">commit</span><span class="p">()</span>
+        <span class="c1"># Dropped only once committed, so a recheck rolled back on a deadlock runs again on the next sync.</span>
+        <span class="k">del</span> <span class="n">session</span><span class="o">.</span><span class="n">info</span><span class="p">[</span><span class="n">_LOGS_RECHECK_KEY</span><span class="p">]</span>
 
     <span class="nd">@provide_session</span>
 <div class="viewcode-block" id="EdgeExecutor.sync">
@@ -1130,11 +1188,22 @@ window.PAGEFIND_PATH = '../../../../../_pagefind/pagefind.js';
     <span class="k">def</span><span class="w"> </span><span class="nf">sync</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">session</span><span class="p">:</span> <span class="n">Session</span> <span class="o">=</span> <span class="n">NEW_SESSION</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
 <span class="w">        </span><span class="sd">"""Sync will get called periodically by the heartbeat method."""</span>
         <span class="k">with</span> <span class="n">Stats</span><span class="o">.</span><span class="n">timer</span><span class="p">(</span><span class="s2">"edge_executor.sync.duration"</span><span class="p">,</span> <span class="n">tags</span><span class="o">=</span><span class="n">prune_dict</span><span class="p">({</span><span class="s2">"team_name"</span><span class="p">:</span> <span class="bp">self</span><span class="o">.</span><span class="n">team_name</span><span class="p">})):</span>
-            <span class="n">orphaned</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_update_orphaned_jobs</span><span class="p">(</span><span class="n">session</span><span class="p">)</span>
-            <span class="n">purged</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_purge_jobs</span><span class="p">(</span><span class="n">session</span><span class="p">)</span>
-            <span class="n">liveness</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_check_worker_liveness</span><span class="p">(</span><span class="n">session</span><span class="p">)</span>
-            <span class="k">if</span> <span class="n">purged</span> <span class="ow">or</span> <span class="n">liveness</span> <span class="ow">or</span> <span class="n">orphaned</span><span class="p">:</span>
-                <span class="n">session</span><span class="o">.</span><span class="n">commit</span><span class="p">()</span></div>
+            <span class="k">try</span><span class="p">:</span>
+                <span class="n">orphaned</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_update_orphaned_jobs</span><span class="p">(</span><span class="n">session</span><span class="p">)</span>
+                <span class="n">purged</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_purge_jobs</span><span class="p">(</span><span class="n">session</span><span class="p">)</span>
+                <span class="n">liveness</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_check_worker_liveness</span><span class="p">(</span><span class="n">session</span><span class="p">)</span>
+                <span class="k">if</span> <span class="n">purged</span> <span class="ow">or</span> <span class="n">liveness</span> <span class="ow">or</span> <span class="n">orphaned</span><span class="p">:</span>
+                    <span class="n">session</span><span class="o">.</span><span class="n">commit</span><span class="p">()</span>
+                    <span class="bp">self</span><span class="o">.</span><span class="n">_delete_unreferenced_logs</span><span class="p">(</span><span class="n">session</span><span class="p">)</span>
+            <span class="k">except</span> <span class="n">DBAPIError</span> <span class="k">as</span> <span class="n">e</span><span class="p">:</span>
+                <span class="c1"># Another scheduler can lock the same rows; the next heartbeat repeats the work.</span>
+                <span class="k">if</span> <span class="ow">not</span> <span class="n">is_deadlock_error</span><span class="p">(</span><span class="n">e</span><span class="p">):</span>
+                    <span class="k">raise</span>
+                <span class="n">session</span><span class="o">.</span><span class="n">rollback</span><span class="p">()</span>
+                <span class="bp">self</span><span class="o">.</span><span class="n">log</span><span class="o">.</span><span class="n">warning</span><span class="p">(</span>
+                    <span class="s2">"Deadlock while syncing edge jobs, retrying on the next heartbeat: </span><span class="si">%s</span><span class="s2">"</span><span class="p">,</span> <span class="n">e</span><span class="o">.</span><span class="n">orig</span>
+                <span class="p">)</span>
+                <span class="bp">self</span><span class="o">.</span><span class="n">log</span><span class="o">.</span><span class="n">debug</span><span class="p">(</span><span class="s2">"Deadlock details"</span><span class="p">,</span> <span class="n">exc_info</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span></div>
 
 
 <div class="viewcode-block" id="EdgeExecutor.end">
@@ -1487,7 +1556,7 @@ window.PAGEFIND_PATH = '../../../../../_pagefind/pagefind.js';
     <script src="../../../../../_static/_gen/external/js/jquery-3.4.1.min.js" integrity="sha256-CSXorXvZcTkaix6Yvo6HppcZGetbYMGWSFlBw8HfCJo=" crossorigin="anonymous"></script>
     <script src="../../../../../_static/_gen/external/js/popper-2.11.8.min.js"></script>
     <script src="../../../../../_static/_gen/external/js/bootstrap-5.3.3.min.js"></script>
-        <script src="../../../../../_static/documentation_options.js?v=2dde5210"></script>
+        <script src="../../../../../_static/documentation_options.js?v=89a6d609"></script>
         <script src="../../../../../_static/doctools.js?v=fd6eb6e6"></script>
         <script src="../../../../../_static/sphinx_highlight.js?v=6ffebe34"></script>
         <script src="../../../../../_static/clipboard.min.js?v=a7894cd8"></script>

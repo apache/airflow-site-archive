@@ -366,7 +366,7 @@
 <div id="docs-version-selector" class="docs-version-selector sidebar__version-selector">
     <a class="dropdown-toggle" href="#" id="versionDropdown" role="button" data-bs-toggle="dropdown" aria-haspopup="true"
        aria-expanded="false">
-        <span class="version-label">Version: </span><span class="version">1.2.0</span>
+        <span class="version-label">Version: </span><span class="version">1.3.0</span>
     </a>
     <div class="dropdown-menu" aria-labelledby="versionDropdown">
         <div class="version-filter-wrapper">
@@ -427,6 +427,7 @@
 <li class="toctree-l1"><a class="reference internal" href="../../../../../../supported_services.html">Supported services</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../../../../../operators/index.html">Operators and decorators</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../../../../../toolsets/index.html">Toolsets</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../../../../../sandbox/index.html">Sandboxes</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../../../../../frameworks/index.html">Agent frameworks</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../../../../../rag_pipelines.html">Document and RAG pipelines</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../../../../../operations.html">Reliability and operations</a></li>
@@ -500,7 +501,7 @@
 <div id="docs-version-selector" class="docs-version-selector sidebar__version-selector">
     <a class="dropdown-toggle" href="#" id="versionDropdown" role="button" data-bs-toggle="dropdown" aria-haspopup="true"
        aria-expanded="false">
-        <span class="version-label">Version: </span><span class="version">1.2.0</span>
+        <span class="version-label">Version: </span><span class="version">1.3.0</span>
     </a>
     <div class="dropdown-menu" aria-labelledby="versionDropdown">
         <div class="version-filter-wrapper">
@@ -561,6 +562,7 @@
 <li class="toctree-l1"><a class="reference internal" href="../../../../../../supported_services.html">Supported services</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../../../../../operators/index.html">Operators and decorators</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../../../../../toolsets/index.html">Toolsets</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../../../../../sandbox/index.html">Sandboxes</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../../../../../frameworks/index.html">Agent frameworks</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../../../../../rag_pipelines.html">Document and RAG pipelines</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../../../../../operations.html">Reliability and operations</a></li>
@@ -705,9 +707,12 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
 <span class="c1"># under the License.</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">__future__</span><span class="w"> </span><span class="kn">import</span> <span class="n">annotations</span>
 
+<span class="kn">import</span><span class="w"> </span><span class="nn">asyncio</span>
 <span class="kn">import</span><span class="w"> </span><span class="nn">json</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">TYPE_CHECKING</span><span class="p">,</span> <span class="n">Any</span>
 
+<span class="kn">from</span><span class="w"> </span><span class="nn">airflow.providers.common.ai.exceptions</span><span class="w"> </span><span class="kn">import</span> <span class="n">MCPToolCallError</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">airflow.providers.common.ai.utils.coroutines</span><span class="w"> </span><span class="kn">import</span> <span class="n">run_coroutine_sync</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">airflow.providers.common.compat.sdk</span><span class="w"> </span><span class="kn">import</span> <span class="p">(</span>
     <span class="n">AirflowOptionalProviderFeatureException</span><span class="p">,</span>
     <span class="n">BaseHook</span><span class="p">,</span>
@@ -715,7 +720,24 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
 <span class="p">)</span>
 
 <span class="k">if</span> <span class="n">TYPE_CHECKING</span><span class="p">:</span>
-    <span class="kn">from</span><span class="w"> </span><span class="nn">collections.abc</span><span class="w"> </span><span class="kn">import</span> <span class="n">Callable</span>
+    <span class="kn">from</span><span class="w"> </span><span class="nn">collections.abc</span><span class="w"> </span><span class="kn">import</span> <span class="n">Callable</span><span class="p">,</span> <span class="n">Sequence</span>
+
+    <span class="kn">from</span><span class="w"> </span><span class="nn">fastmcp</span><span class="w"> </span><span class="kn">import</span> <span class="n">Client</span>
+    <span class="kn">from</span><span class="w"> </span><span class="nn">fastmcp.client.client</span><span class="w"> </span><span class="kn">import</span> <span class="n">CallToolResult</span>
+    <span class="kn">from</span><span class="w"> </span><span class="nn">fastmcp.client.transports</span><span class="w"> </span><span class="kn">import</span> <span class="n">ClientTransport</span>
+    <span class="kn">from</span><span class="w"> </span><span class="nn">mcp.types</span><span class="w"> </span><span class="kn">import</span> <span class="n">ContentBlock</span>
+
+<span class="n">_MCP_MISSING</span> <span class="o">=</span> <span class="s1">'MCP support requires the `mcp` package. Install it with: pip install "pydantic-ai-slim[mcp]"'</span>
+
+
+<div class="viewcode-block" id="join_text_blocks">
+<a class="viewcode-back" href="../../../../../../_api/airflow/providers/common/ai/hooks/mcp/index.html#airflow.providers.common.ai.hooks.mcp.join_text_blocks">[docs]</a>
+<span class="k">def</span><span class="w"> </span><span class="nf">join_text_blocks</span><span class="p">(</span><span class="n">content</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="n">ContentBlock</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">"""Join the text blocks of an MCP result, one per line, skipping every other kind of block."""</span>
+    <span class="kn">from</span><span class="w"> </span><span class="nn">mcp.types</span><span class="w"> </span><span class="kn">import</span> <span class="n">TextContent</span>
+
+    <span class="k">return</span> <span class="s2">"</span><span class="se">\n</span><span class="s2">"</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">block</span><span class="o">.</span><span class="n">text</span> <span class="k">for</span> <span class="n">block</span> <span class="ow">in</span> <span class="n">content</span> <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">block</span><span class="p">,</span> <span class="n">TextContent</span><span class="p">))</span></div>
+
 
 
 <div class="viewcode-block" id="MCPHook">
@@ -742,8 +764,7 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
 <span class="sd">    a freshly minted or short-lived token (e.g. a Snowflake managed MCP server</span>
 <span class="sd">    authenticated with a key-pair JWT, OAuth/refresh tokens, Workload Identity</span>
 <span class="sd">    Federation, or GitHub App installation tokens) can pass a ``token_provider``</span>
-<span class="sd">    callable instead. It is invoked once, the first time this hook establishes a</span>
-<span class="sd">    connection, and its return value is used as the bearer token, so a fresh token</span>
+<span class="sd">    callable instead. Its return value is used as the bearer token, so a fresh token</span>
 <span class="sd">    is minted without storing a long-lived secret in the connection.</span>
 
 <span class="sd">    For the ``stdio`` transport, the subprocess environment is, by default, the</span>
@@ -752,23 +773,23 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
 <span class="sd">    store here at all -- it lives in a different connection (e.g. a Splunk</span>
 <span class="sd">    credential a Splunk connection already manages), or is minted fresh per call</span>
 <span class="sd">    (e.g. a Vault lease) -- pass an ``env_provider`` callable instead. Its return</span>
-<span class="sd">    value is merged over ``Extra.env`` (``env_provider`` keys win on conflicts),</span>
-<span class="sd">    invoked once, the first time this hook establishes a connection.</span>
+<span class="sd">    value is merged over ``Extra.env`` (``env_provider`` keys win on conflicts).</span>
+
+<span class="sd">    Both callables run each time the hook builds a transport: once for</span>
+<span class="sd">    :meth:`get_conn`, whose toolset is cached for the hook's lifetime, and again on</span>
+<span class="sd">    every :meth:`get_client` or :meth:`call_tool` call.</span>
 
 <span class="sd">    :param mcp_conn_id: Airflow connection ID for the MCP server.</span>
 <span class="sd">    :param tool_prefix: Optional prefix prepended to tool names</span>
 <span class="sd">        (e.g. ``"weather"`` → ``"weather_get_forecast"``). Defaults to ``""`` (no prefix).</span>
 <span class="sd">    :param token_provider: Optional zero-argument callable returning a bearer</span>
 <span class="sd">        token string. When set, it overrides the connection ``password`` for the</span>
-<span class="sd">        ``Authorization`` header on HTTP/SSE transports. Called once, the first</span>
-<span class="sd">        time this hook establishes a connection (the result is then cached for</span>
-<span class="sd">        the hook's lifetime). Ignored for the ``stdio`` transport.</span>
+<span class="sd">        ``Authorization`` header on HTTP/SSE transports. Ignored for the ``stdio``</span>
+<span class="sd">        transport.</span>
 <span class="sd">    :param env_provider: Optional zero-argument callable returning a</span>
 <span class="sd">        ``dict[str, str]`` of environment variables for the ``stdio`` subprocess.</span>
-<span class="sd">        Merged over ``Extra.env`` (``env_provider`` wins on key conflicts). Called</span>
-<span class="sd">        once, the first time this hook establishes a connection (the result is</span>
-<span class="sd">        then cached for the hook's lifetime). Ignored for the ``http``/``sse``</span>
-<span class="sd">        transports.</span>
+<span class="sd">        Merged over ``Extra.env`` (``env_provider`` wins on key conflicts). Ignored</span>
+<span class="sd">        for the ``http``/``sse`` transports.</span>
 <span class="sd">    """</span>
 
 <div class="viewcode-block" id="MCPHook.conn_name_attr">
@@ -926,12 +947,152 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
             <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">_server</span>
 
         <span class="k">try</span><span class="p">:</span>
-            <span class="kn">from</span><span class="w"> </span><span class="nn">fastmcp.client.transports</span><span class="w"> </span><span class="kn">import</span> <span class="n">SSETransport</span><span class="p">,</span> <span class="n">StdioTransport</span><span class="p">,</span> <span class="n">StreamableHttpTransport</span>
             <span class="kn">from</span><span class="w"> </span><span class="nn">pydantic_ai.mcp</span><span class="w"> </span><span class="kn">import</span> <span class="n">MCPToolset</span>
         <span class="k">except</span> <span class="ne">ImportError</span> <span class="k">as</span> <span class="n">e</span><span class="p">:</span>
-            <span class="k">raise</span> <span class="n">AirflowOptionalProviderFeatureException</span><span class="p">(</span>
-                <span class="s1">'MCP support requires the `mcp` package. Install it with: pip install "pydantic-ai-slim[mcp]"'</span>
+            <span class="k">raise</span> <span class="n">AirflowOptionalProviderFeatureException</span><span class="p">(</span><span class="n">_MCP_MISSING</span><span class="p">)</span> <span class="kn">from</span><span class="w"> </span><span class="nn">e</span>
+
+        <span class="n">transport</span><span class="p">,</span> <span class="n">init_timeout</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_build_transport</span><span class="p">(</span><span class="n">keep_alive</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span>
+        <span class="n">toolset</span> <span class="o">=</span> <span class="p">(</span>
+            <span class="n">MCPToolset</span><span class="p">(</span><span class="n">transport</span><span class="p">)</span>
+            <span class="k">if</span> <span class="n">init_timeout</span> <span class="ow">is</span> <span class="kc">None</span>
+            <span class="k">else</span> <span class="n">MCPToolset</span><span class="p">(</span><span class="n">transport</span><span class="p">,</span> <span class="n">init_timeout</span><span class="o">=</span><span class="n">init_timeout</span><span class="p">)</span>
+        <span class="p">)</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">_server</span> <span class="o">=</span> <span class="n">toolset</span><span class="o">.</span><span class="n">prefixed</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">tool_prefix</span><span class="p">)</span> <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">tool_prefix</span> <span class="k">else</span> <span class="n">toolset</span>
+        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">_server</span></div>
+
+
+<div class="viewcode-block" id="MCPHook.get_client">
+<a class="viewcode-back" href="../../../../../../_api/airflow/providers/common/ai/hooks/mcp/index.html#airflow.providers.common.ai.hooks.mcp.MCPHook.get_client">[docs]</a>
+    <span class="k">def</span><span class="w"> </span><span class="nf">get_client</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">timeout</span><span class="p">:</span> <span class="nb">float</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Client</span><span class="p">:</span>
+<span class="w">        </span><span class="sd">"""</span>
+<span class="sd">        Return a new FastMCP ``Client`` for calling the server directly, without an agent.</span>
+
+<span class="sd">        .. note::</span>
+
+<span class="sd">            Experimental: this returns FastMCP's own ``Client``, so it can change or be removed</span>
+<span class="sd">            in a minor release of this provider. See :ref:`howto/stability`.</span>
+
+<span class="sd">        Build the client before entering the event loop that uses it, since reading the</span>
+<span class="sd">        connection is a blocking call. Then use it as an async context manager, which connects</span>
+<span class="sd">        on entry and disconnects on exit::</span>
+
+<span class="sd">            client = MCPHook("weather_mcp").get_client(timeout=30)</span>
+
+
+<span class="sd">            async def list_tool_names() -&gt; list[str]:</span>
+<span class="sd">                async with client:</span>
+<span class="sd">                    return [tool.name for tool in await client.list_tools()]</span>
+
+<span class="sd">        Every call reads the connection again and builds a new client, so ``token_provider``</span>
+<span class="sd">        and ``env_provider`` run again too. A ``stdio`` server process stops when the client</span>
+<span class="sd">        disconnects. ``tool_prefix`` does not apply: it only renames tools for an agent.</span>
+
+<span class="sd">        :param timeout: Seconds to wait for each response from the server. For HTTP and SSE it</span>
+<span class="sd">            also bounds the ``initialize`` handshake; a ``stdio`` server's startup is bounded by</span>
+<span class="sd">            the connection's ``Extra.timeout`` instead. ``None`` or ``0`` sets no limit. The handshake</span>
+<span class="sd">            starts once the transport has connected, and an SSE server that accepts the request</span>
+<span class="sd">            and never sends its ``endpoint`` event does not get that far, so put</span>
+<span class="sd">            ``asyncio.timeout()`` around ``async with client`` for an SSE server.</span>
+<span class="sd">            :meth:`call_tool` does that itself.</span>
+<span class="sd">        """</span>
+        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">_build_client</span><span class="p">(</span><span class="n">timeout</span><span class="p">)[</span><span class="mi">0</span><span class="p">]</span></div>
+
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">_build_client</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">timeout</span><span class="p">:</span> <span class="nb">float</span> <span class="o">|</span> <span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">tuple</span><span class="p">[</span><span class="n">Client</span><span class="p">,</span> <span class="nb">float</span> <span class="o">|</span> <span class="kc">None</span><span class="p">]:</span>
+<span class="w">        </span><span class="sd">"""</span>
+<span class="sd">        Build a FastMCP ``Client``, and the seconds :meth:`call_tool` gives it to connect.</span>
+
+<span class="sd">        The second value is ``None`` when ``timeout`` sets no limit, and for ``stdio``, whose</span>
+<span class="sd">        startup the connection's ``Extra.timeout`` already bounds.</span>
+<span class="sd">        """</span>
+        <span class="n">transport</span><span class="p">,</span> <span class="n">stdio_init_timeout</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_build_transport</span><span class="p">(</span><span class="n">keep_alive</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+
+        <span class="kn">from</span><span class="w"> </span><span class="nn">fastmcp</span><span class="w"> </span><span class="kn">import</span> <span class="n">Client</span>
+
+        <span class="n">is_stdio</span> <span class="o">=</span> <span class="n">stdio_init_timeout</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span>
+        <span class="c1"># ``None`` and ``0`` both mean "no limit". FastMCP 3 reads ``timeout=0`` as a zero read</span>
+        <span class="c1"># timeout, and FastMCP replaces ``init_timeout=None`` with its ``client_init_timeout``</span>
+        <span class="c1"># setting, so each argument gets the value FastMCP reads as "no limit".</span>
+        <span class="n">client</span> <span class="o">=</span> <span class="n">Client</span><span class="p">(</span>
+            <span class="n">transport</span><span class="p">,</span>
+            <span class="n">timeout</span><span class="o">=</span><span class="n">timeout</span> <span class="ow">or</span> <span class="kc">None</span><span class="p">,</span>
+            <span class="n">init_timeout</span><span class="o">=</span><span class="n">stdio_init_timeout</span> <span class="k">if</span> <span class="n">is_stdio</span> <span class="k">else</span> <span class="n">timeout</span> <span class="ow">or</span> <span class="mi">0</span><span class="p">,</span>
+        <span class="p">)</span>
+        <span class="k">return</span> <span class="n">client</span><span class="p">,</span> <span class="kc">None</span> <span class="k">if</span> <span class="n">is_stdio</span> <span class="k">else</span> <span class="n">timeout</span> <span class="ow">or</span> <span class="kc">None</span>
+
+<div class="viewcode-block" id="MCPHook.call_tool">
+<a class="viewcode-back" href="../../../../../../_api/airflow/providers/common/ai/hooks/mcp/index.html#airflow.providers.common.ai.hooks.mcp.MCPHook.call_tool">[docs]</a>
+    <span class="k">def</span><span class="w"> </span><span class="nf">call_tool</span><span class="p">(</span>
+        <span class="bp">self</span><span class="p">,</span>
+        <span class="n">tool_name</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
+        <span class="n">arguments</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+        <span class="o">*</span><span class="p">,</span>
+        <span class="n">timeout</span><span class="p">:</span> <span class="nb">float</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="p">)</span> <span class="o">-&gt;</span> <span class="n">CallToolResult</span><span class="p">:</span>
+<span class="w">        </span><span class="sd">"""</span>
+<span class="sd">        Call one tool on the server and return FastMCP's ``CallToolResult``.</span>
+
+<span class="sd">        .. note::</span>
+
+<span class="sd">            Experimental: this returns FastMCP's own ``CallToolResult``, so it can change or be</span>
+<span class="sd">            removed in a minor release of this provider. See :ref:`howto/stability`.</span>
+
+<span class="sd">        Opens a session, calls the tool, and closes the session, all on a new event loop.</span>
+
+<span class="sd">        :param tool_name: The name of the tool, as the server lists it.</span>
+<span class="sd">        :param arguments: The tool's arguments. The server validates them against the</span>
+<span class="sd">            tool's input schema.</span>
+<span class="sd">        :param timeout: Seconds to wait for an HTTP or SSE server to open the session, and then</span>
+<span class="sd">            for each response from the server. A ``stdio`` server's startup is bounded by the</span>
+<span class="sd">            connection's ``Extra.timeout`` instead. ``None`` or ``0`` sets no limit.</span>
+<span class="sd">        :raises MCPToolCallError: If the server reports the call as an error (``isError``).</span>
+<span class="sd">        :raises TimeoutError: If an HTTP or SSE server does not open the session within</span>
+<span class="sd">            ``timeout`` seconds.</span>
+<span class="sd">        """</span>
+        <span class="n">client</span><span class="p">,</span> <span class="n">connect_timeout</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_build_client</span><span class="p">(</span><span class="n">timeout</span><span class="p">)</span>
+        <span class="n">result</span> <span class="o">=</span> <span class="n">run_coroutine_sync</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_call_tool</span><span class="p">(</span><span class="n">client</span><span class="p">,</span> <span class="n">tool_name</span><span class="p">,</span> <span class="n">arguments</span><span class="p">,</span> <span class="n">connect_timeout</span><span class="p">))</span>
+        <span class="k">if</span> <span class="n">result</span><span class="o">.</span><span class="n">is_error</span><span class="p">:</span>
+            <span class="k">raise</span> <span class="n">MCPToolCallError</span><span class="p">(</span>
+                <span class="sa">f</span><span class="s2">"MCP tool </span><span class="si">{</span><span class="n">tool_name</span><span class="si">!r}</span><span class="s2"> on connection </span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">mcp_conn_id</span><span class="si">!r}</span><span class="s2"> returned an error: "</span>
+                <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">join_text_blocks</span><span class="p">(</span><span class="n">result</span><span class="o">.</span><span class="n">content</span><span class="p">)</span><span class="w"> </span><span class="ow">or</span><span class="w"> </span><span class="s1">'(no message)'</span><span class="si">}</span><span class="s2">"</span>
+            <span class="p">)</span>
+        <span class="k">return</span> <span class="n">result</span></div>
+
+
+    <span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">_call_tool</span><span class="p">(</span>
+        <span class="bp">self</span><span class="p">,</span>
+        <span class="n">client</span><span class="p">:</span> <span class="n">Client</span><span class="p">,</span>
+        <span class="n">tool_name</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
+        <span class="n">arguments</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span><span class="p">,</span>
+        <span class="n">connect_timeout</span><span class="p">:</span> <span class="nb">float</span> <span class="o">|</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="p">)</span> <span class="o">-&gt;</span> <span class="n">CallToolResult</span><span class="p">:</span>
+        <span class="k">try</span><span class="p">:</span>
+            <span class="c1"># FastMCP's own timeout starts with the handshake. An SSE stream that opens and</span>
+            <span class="c1"># never sends its endpoint event does not get that far, so the connect is bounded here</span>
+            <span class="c1"># and the limit is lifted once the session is open.</span>
+            <span class="k">async</span> <span class="k">with</span> <span class="n">asyncio</span><span class="o">.</span><span class="n">timeout</span><span class="p">(</span><span class="n">connect_timeout</span><span class="p">)</span> <span class="k">as</span> <span class="n">connect</span><span class="p">:</span>
+                <span class="k">async</span> <span class="k">with</span> <span class="n">client</span><span class="p">:</span>
+                    <span class="n">connect</span><span class="o">.</span><span class="n">reschedule</span><span class="p">(</span><span class="kc">None</span><span class="p">)</span>
+                    <span class="k">return</span> <span class="k">await</span> <span class="n">client</span><span class="o">.</span><span class="n">call_tool</span><span class="p">(</span><span class="n">tool_name</span><span class="p">,</span> <span class="n">arguments</span><span class="p">,</span> <span class="n">raise_on_error</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+        <span class="k">except</span> <span class="ne">TimeoutError</span> <span class="k">as</span> <span class="n">e</span><span class="p">:</span>
+            <span class="k">if</span> <span class="ow">not</span> <span class="n">connect</span><span class="o">.</span><span class="n">expired</span><span class="p">():</span>
+                <span class="k">raise</span>
+            <span class="k">raise</span> <span class="ne">TimeoutError</span><span class="p">(</span>
+                <span class="sa">f</span><span class="s2">"MCP server on connection </span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">mcp_conn_id</span><span class="si">!r}</span><span class="s2"> did not open a session "</span>
+                <span class="sa">f</span><span class="s2">"within </span><span class="si">{</span><span class="n">connect_timeout</span><span class="si">}</span><span class="s2"> seconds."</span>
             <span class="p">)</span> <span class="kn">from</span><span class="w"> </span><span class="nn">e</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">_build_transport</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">keep_alive</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">|</span> <span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">tuple</span><span class="p">[</span><span class="n">ClientTransport</span><span class="p">,</span> <span class="nb">float</span> <span class="o">|</span> <span class="kc">None</span><span class="p">]:</span>
+<span class="w">        </span><span class="sd">"""</span>
+<span class="sd">        Build the FastMCP transport for the connection, and the stdio init timeout.</span>
+
+<span class="sd">        The timeout is ``None`` for the HTTP and SSE transports, which do not read</span>
+<span class="sd">        ``Extra.timeout``.</span>
+<span class="sd">        """</span>
+        <span class="k">try</span><span class="p">:</span>
+            <span class="kn">from</span><span class="w"> </span><span class="nn">fastmcp.client.transports</span><span class="w"> </span><span class="kn">import</span> <span class="n">SSETransport</span><span class="p">,</span> <span class="n">StdioTransport</span><span class="p">,</span> <span class="n">StreamableHttpTransport</span>
+        <span class="k">except</span> <span class="ne">ImportError</span> <span class="k">as</span> <span class="n">e</span><span class="p">:</span>
+            <span class="k">raise</span> <span class="n">AirflowOptionalProviderFeatureException</span><span class="p">(</span><span class="n">_MCP_MISSING</span><span class="p">)</span> <span class="kn">from</span><span class="w"> </span><span class="nn">e</span>
 
         <span class="n">conn</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">get_connection</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">mcp_conn_id</span><span class="p">)</span>
         <span class="n">extra</span> <span class="o">=</span> <span class="n">conn</span><span class="o">.</span><span class="n">extra_dejson</span>
@@ -940,42 +1101,18 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
         <span class="k">if</span> <span class="n">transport</span> <span class="o">==</span> <span class="s2">"http"</span><span class="p">:</span>
             <span class="k">if</span> <span class="ow">not</span> <span class="n">conn</span><span class="o">.</span><span class="n">host</span><span class="p">:</span>
                 <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Connection </span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">mcp_conn_id</span><span class="si">!r}</span><span class="s2"> requires a host URL for HTTP transport."</span><span class="p">)</span>
-            <span class="n">toolset</span> <span class="o">=</span> <span class="n">MCPToolset</span><span class="p">(</span><span class="n">StreamableHttpTransport</span><span class="p">(</span><span class="n">conn</span><span class="o">.</span><span class="n">host</span><span class="p">,</span> <span class="n">headers</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">_auth_headers</span><span class="p">(</span><span class="n">conn</span><span class="p">)))</span>
-        <span class="k">elif</span> <span class="n">transport</span> <span class="o">==</span> <span class="s2">"sse"</span><span class="p">:</span>
+            <span class="k">return</span> <span class="n">StreamableHttpTransport</span><span class="p">(</span><span class="n">conn</span><span class="o">.</span><span class="n">host</span><span class="p">,</span> <span class="n">headers</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">_auth_headers</span><span class="p">(</span><span class="n">conn</span><span class="p">)),</span> <span class="kc">None</span>
+        <span class="k">if</span> <span class="n">transport</span> <span class="o">==</span> <span class="s2">"sse"</span><span class="p">:</span>
             <span class="k">if</span> <span class="ow">not</span> <span class="n">conn</span><span class="o">.</span><span class="n">host</span><span class="p">:</span>
                 <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Connection </span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">mcp_conn_id</span><span class="si">!r}</span><span class="s2"> requires a host URL for SSE transport."</span><span class="p">)</span>
-            <span class="n">toolset</span> <span class="o">=</span> <span class="n">MCPToolset</span><span class="p">(</span><span class="n">SSETransport</span><span class="p">(</span><span class="n">conn</span><span class="o">.</span><span class="n">host</span><span class="p">,</span> <span class="n">headers</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">_auth_headers</span><span class="p">(</span><span class="n">conn</span><span class="p">)))</span>
-        <span class="k">elif</span> <span class="n">transport</span> <span class="o">==</span> <span class="s2">"stdio"</span><span class="p">:</span>
+            <span class="k">return</span> <span class="n">SSETransport</span><span class="p">(</span><span class="n">conn</span><span class="o">.</span><span class="n">host</span><span class="p">,</span> <span class="n">headers</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">_auth_headers</span><span class="p">(</span><span class="n">conn</span><span class="p">)),</span> <span class="kc">None</span>
+        <span class="k">if</span> <span class="n">transport</span> <span class="o">==</span> <span class="s2">"stdio"</span><span class="p">:</span>
             <span class="n">command</span> <span class="o">=</span> <span class="n">extra</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"command"</span><span class="p">)</span>
             <span class="k">if</span> <span class="ow">not</span> <span class="n">command</span><span class="p">:</span>
                 <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
                     <span class="sa">f</span><span class="s2">"Connection </span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">mcp_conn_id</span><span class="si">!r}</span><span class="s2"> requires 'command' in extra for stdio transport."</span>
                 <span class="p">)</span>
-            <span class="n">args</span> <span class="o">=</span> <span class="n">extra</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"args"</span><span class="p">)</span>
-            <span class="k">if</span> <span class="n">args</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
-                <span class="n">args</span> <span class="o">=</span> <span class="p">[]</span>
-            <span class="k">elif</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">args</span><span class="p">,</span> <span class="nb">str</span><span class="p">):</span>
-                <span class="k">if</span> <span class="n">args</span><span class="o">.</span><span class="n">strip</span><span class="p">()</span><span class="o">.</span><span class="n">startswith</span><span class="p">(</span><span class="s2">"["</span><span class="p">):</span>
-                    <span class="k">try</span><span class="p">:</span>
-                        <span class="n">args</span> <span class="o">=</span> <span class="n">json</span><span class="o">.</span><span class="n">loads</span><span class="p">(</span><span class="n">args</span><span class="p">)</span>
-                    <span class="k">except</span> <span class="ne">ValueError</span> <span class="k">as</span> <span class="n">e</span><span class="p">:</span>
-                        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
-                            <span class="sa">f</span><span class="s2">"'args' in extra for connection </span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">mcp_conn_id</span><span class="si">!r}</span><span class="s2"> looks like a JSON array "</span>
-                            <span class="s2">"but is not valid JSON."</span>
-                        <span class="p">)</span> <span class="kn">from</span><span class="w"> </span><span class="nn">e</span>
-                <span class="k">else</span><span class="p">:</span>
-                    <span class="n">args</span> <span class="o">=</span> <span class="p">[</span><span class="n">args</span><span class="p">]</span>
-            <span class="k">if</span> <span class="ow">not</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">args</span><span class="p">,</span> <span class="nb">list</span><span class="p">):</span>
-                <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
-                    <span class="sa">f</span><span class="s2">"'args' in extra for connection </span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">mcp_conn_id</span><span class="si">!r}</span><span class="s2"> must be a string, a JSON "</span>
-                    <span class="sa">f</span><span class="s2">"array of strings or a list of strings, got </span><span class="si">{</span><span class="nb">type</span><span class="p">(</span><span class="n">args</span><span class="p">)</span><span class="o">.</span><span class="vm">__name__</span><span class="si">}</span><span class="s2">."</span>
-                <span class="p">)</span>
-            <span class="k">for</span> <span class="n">index</span><span class="p">,</span> <span class="n">arg</span> <span class="ow">in</span> <span class="nb">enumerate</span><span class="p">(</span><span class="n">args</span><span class="p">):</span>
-                <span class="k">if</span> <span class="ow">not</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">arg</span><span class="p">,</span> <span class="nb">str</span><span class="p">):</span>
-                    <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
-                        <span class="sa">f</span><span class="s2">"'args' in extra for connection </span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">mcp_conn_id</span><span class="si">!r}</span><span class="s2"> must contain only strings, "</span>
-                        <span class="sa">f</span><span class="s2">"got </span><span class="si">{</span><span class="nb">type</span><span class="p">(</span><span class="n">arg</span><span class="p">)</span><span class="o">.</span><span class="vm">__name__</span><span class="si">}</span><span class="s2"> at index </span><span class="si">{</span><span class="n">index</span><span class="si">}</span><span class="s2">."</span>
-                    <span class="p">)</span>
+            <span class="n">args</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_parse_stdio_args</span><span class="p">(</span><span class="n">extra</span><span class="p">)</span>
             <span class="n">timeout</span> <span class="o">=</span> <span class="n">extra</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"timeout"</span><span class="p">,</span> <span class="mi">10</span><span class="p">)</span>
             <span class="c1"># ``None`` and ``0`` are both valid "no timeout" values, but fastmcp replaces</span>
             <span class="c1"># ``init_timeout=None`` with its global ``client_init_timeout`` setting, so ``None``</span>
@@ -989,19 +1126,42 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
                     <span class="sa">f</span><span class="s2">"'timeout' in extra for connection </span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">mcp_conn_id</span><span class="si">!r}</span><span class="s2"> must be a non-negative "</span>
                     <span class="sa">f</span><span class="s2">"finite number of seconds, got </span><span class="si">{</span><span class="n">timeout</span><span class="si">!r}</span><span class="s2">."</span>
                 <span class="p">)</span>
-            <span class="n">toolset</span> <span class="o">=</span> <span class="n">MCPToolset</span><span class="p">(</span>
-                <span class="n">StdioTransport</span><span class="p">(</span><span class="n">command</span><span class="o">=</span><span class="n">command</span><span class="p">,</span> <span class="n">args</span><span class="o">=</span><span class="n">args</span><span class="p">,</span> <span class="n">env</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">_stdio_env</span><span class="p">(</span><span class="n">extra</span><span class="p">)),</span>
-                <span class="n">init_timeout</span><span class="o">=</span><span class="mi">0</span> <span class="k">if</span> <span class="n">timeout</span> <span class="ow">is</span> <span class="kc">None</span> <span class="k">else</span> <span class="n">timeout</span><span class="p">,</span>
+            <span class="k">return</span> <span class="p">(</span>
+                <span class="n">StdioTransport</span><span class="p">(</span><span class="n">command</span><span class="o">=</span><span class="n">command</span><span class="p">,</span> <span class="n">args</span><span class="o">=</span><span class="n">args</span><span class="p">,</span> <span class="n">env</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">_stdio_env</span><span class="p">(</span><span class="n">extra</span><span class="p">),</span> <span class="n">keep_alive</span><span class="o">=</span><span class="n">keep_alive</span><span class="p">),</span>
+                <span class="mi">0</span> <span class="k">if</span> <span class="n">timeout</span> <span class="ow">is</span> <span class="kc">None</span> <span class="k">else</span> <span class="n">timeout</span><span class="p">,</span>
             <span class="p">)</span>
-        <span class="k">else</span><span class="p">:</span>
+        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
+            <span class="sa">f</span><span class="s2">"Unknown transport </span><span class="si">{</span><span class="n">transport</span><span class="si">!r}</span><span class="s2"> in connection </span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">mcp_conn_id</span><span class="si">!r}</span><span class="s2">. "</span>
+            <span class="s2">"Supported: 'http', 'sse', 'stdio'."</span>
+        <span class="p">)</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">_parse_stdio_args</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">extra</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">[</span><span class="nb">str</span><span class="p">]:</span>
+        <span class="n">args</span> <span class="o">=</span> <span class="n">extra</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"args"</span><span class="p">)</span>
+        <span class="k">if</span> <span class="n">args</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="k">return</span> <span class="p">[]</span>
+        <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">args</span><span class="p">,</span> <span class="nb">str</span><span class="p">):</span>
+            <span class="k">if</span> <span class="n">args</span><span class="o">.</span><span class="n">strip</span><span class="p">()</span><span class="o">.</span><span class="n">startswith</span><span class="p">(</span><span class="s2">"["</span><span class="p">):</span>
+                <span class="k">try</span><span class="p">:</span>
+                    <span class="n">args</span> <span class="o">=</span> <span class="n">json</span><span class="o">.</span><span class="n">loads</span><span class="p">(</span><span class="n">args</span><span class="p">)</span>
+                <span class="k">except</span> <span class="ne">ValueError</span> <span class="k">as</span> <span class="n">e</span><span class="p">:</span>
+                    <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
+                        <span class="sa">f</span><span class="s2">"'args' in extra for connection </span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">mcp_conn_id</span><span class="si">!r}</span><span class="s2"> looks like a JSON array "</span>
+                        <span class="s2">"but is not valid JSON."</span>
+                    <span class="p">)</span> <span class="kn">from</span><span class="w"> </span><span class="nn">e</span>
+            <span class="k">else</span><span class="p">:</span>
+                <span class="n">args</span> <span class="o">=</span> <span class="p">[</span><span class="n">args</span><span class="p">]</span>
+        <span class="k">if</span> <span class="ow">not</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">args</span><span class="p">,</span> <span class="nb">list</span><span class="p">):</span>
             <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
-                <span class="sa">f</span><span class="s2">"Unknown transport </span><span class="si">{</span><span class="n">transport</span><span class="si">!r}</span><span class="s2"> in connection </span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">mcp_conn_id</span><span class="si">!r}</span><span class="s2">. "</span>
-                <span class="s2">"Supported: 'http', 'sse', 'stdio'."</span>
+                <span class="sa">f</span><span class="s2">"'args' in extra for connection </span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">mcp_conn_id</span><span class="si">!r}</span><span class="s2"> must be a string, a JSON "</span>
+                <span class="sa">f</span><span class="s2">"array of strings or a list of strings, got </span><span class="si">{</span><span class="nb">type</span><span class="p">(</span><span class="n">args</span><span class="p">)</span><span class="o">.</span><span class="vm">__name__</span><span class="si">}</span><span class="s2">."</span>
             <span class="p">)</span>
-
-        <span class="bp">self</span><span class="o">.</span><span class="n">_server</span> <span class="o">=</span> <span class="n">toolset</span><span class="o">.</span><span class="n">prefixed</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">tool_prefix</span><span class="p">)</span> <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">tool_prefix</span> <span class="k">else</span> <span class="n">toolset</span>
-        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">_server</span></div>
-
+        <span class="k">for</span> <span class="n">index</span><span class="p">,</span> <span class="n">arg</span> <span class="ow">in</span> <span class="nb">enumerate</span><span class="p">(</span><span class="n">args</span><span class="p">):</span>
+            <span class="k">if</span> <span class="ow">not</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">arg</span><span class="p">,</span> <span class="nb">str</span><span class="p">):</span>
+                <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
+                    <span class="sa">f</span><span class="s2">"'args' in extra for connection </span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">mcp_conn_id</span><span class="si">!r}</span><span class="s2"> must contain only strings, "</span>
+                    <span class="sa">f</span><span class="s2">"got </span><span class="si">{</span><span class="nb">type</span><span class="p">(</span><span class="n">arg</span><span class="p">)</span><span class="o">.</span><span class="vm">__name__</span><span class="si">}</span><span class="s2"> at index </span><span class="si">{</span><span class="n">index</span><span class="si">}</span><span class="s2">."</span>
+                <span class="p">)</span>
+        <span class="k">return</span> <span class="n">args</span>
 
 <div class="viewcode-block" id="MCPHook.test_connection">
 <a class="viewcode-back" href="../../../../../../_api/airflow/providers/common/ai/hooks/mcp/index.html#airflow.providers.common.ai.hooks.mcp.MCPHook.test_connection">[docs]</a>
@@ -1010,8 +1170,8 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
 <span class="sd">        Test connection by verifying configuration is valid.</span>
 
 <span class="sd">        Validates that the connection has the required fields for the</span>
-<span class="sd">        configured transport type. Does NOT connect to the MCP server —</span>
-<span class="sd">        that requires an async context manager.</span>
+<span class="sd">        configured transport type. Does NOT connect to the MCP server: for</span>
+<span class="sd">        ``stdio`` that would run the connection's command on the API server.</span>
 <span class="sd">        """</span>
         <span class="k">try</span><span class="p">:</span>
             <span class="bp">self</span><span class="o">.</span><span class="n">get_conn</span><span class="p">()</span>
@@ -1279,7 +1439,7 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
     <script src="../../../../../../_static/_gen/external/js/jquery-3.4.1.min.js" integrity="sha256-CSXorXvZcTkaix6Yvo6HppcZGetbYMGWSFlBw8HfCJo=" crossorigin="anonymous"></script>
     <script src="../../../../../../_static/_gen/external/js/popper-2.11.8.min.js"></script>
     <script src="../../../../../../_static/_gen/external/js/bootstrap-5.3.3.min.js"></script>
-        <script src="../../../../../../_static/documentation_options.js?v=6efca38a"></script>
+        <script src="../../../../../../_static/documentation_options.js?v=1f29e9d3"></script>
         <script src="../../../../../../_static/doctools.js?v=fd6eb6e6"></script>
         <script src="../../../../../../_static/sphinx_highlight.js?v=6ffebe34"></script>
         <script src="../../../../../../_static/clipboard.min.js?v=a7894cd8"></script>

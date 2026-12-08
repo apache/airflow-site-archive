@@ -366,7 +366,7 @@
 <div id="docs-version-selector" class="docs-version-selector sidebar__version-selector">
     <a class="dropdown-toggle" href="#" id="versionDropdown" role="button" data-bs-toggle="dropdown" aria-haspopup="true"
        aria-expanded="false">
-        <span class="version-label">Version: </span><span class="version">3.1.0</span>
+        <span class="version-label">Version: </span><span class="version">3.2.0</span>
     </a>
     <div class="dropdown-menu" aria-labelledby="versionDropdown">
         <div class="version-filter-wrapper">
@@ -484,7 +484,7 @@
 <div id="docs-version-selector" class="docs-version-selector sidebar__version-selector">
     <a class="dropdown-toggle" href="#" id="versionDropdown" role="button" data-bs-toggle="dropdown" aria-haspopup="true"
        aria-expanded="false">
-        <span class="version-label">Version: </span><span class="version">3.1.0</span>
+        <span class="version-label">Version: </span><span class="version">3.2.0</span>
     </a>
     <div class="dropdown-menu" aria-labelledby="versionDropdown">
         <div class="version-filter-wrapper">
@@ -673,122 +673,18 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
 <span class="c1"># under the License.</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">__future__</span><span class="w"> </span><span class="kn">import</span> <span class="n">annotations</span>
 
-<span class="kn">import</span><span class="w"> </span><span class="nn">json</span>
 <span class="kn">import</span><span class="w"> </span><span class="nn">os</span>
 <span class="kn">import</span><span class="w"> </span><span class="nn">re</span>
-<span class="kn">import</span><span class="w"> </span><span class="nn">tempfile</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">pathlib</span><span class="w"> </span><span class="kn">import</span> <span class="n">Path</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">warnings</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Any</span>
 
-<span class="kn">from</span><span class="w"> </span><span class="nn">datafusion.object_store</span><span class="w"> </span><span class="kn">import</span> <span class="n">AmazonS3</span><span class="p">,</span> <span class="n">GoogleCloud</span><span class="p">,</span> <span class="n">LocalFileSystem</span><span class="p">,</span> <span class="n">MicrosoftAzure</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">datafusion.object_store</span><span class="w"> </span><span class="kn">import</span> <span class="n">LocalFileSystem</span><span class="p">,</span> <span class="n">MicrosoftAzure</span>
 
+<span class="kn">from</span><span class="w"> </span><span class="nn">airflow.exceptions</span><span class="w"> </span><span class="kn">import</span> <span class="n">AirflowProviderDeprecationWarning</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">airflow.providers.common.compat.module_loading</span><span class="w"> </span><span class="kn">import</span> <span class="n">import_string</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">airflow.providers.common.sql.config</span><span class="w"> </span><span class="kn">import</span> <span class="n">ConnectionConfig</span><span class="p">,</span> <span class="n">StorageType</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">airflow.providers.common.sql.datafusion.base</span><span class="w"> </span><span class="kn">import</span> <span class="n">ObjectStorageProvider</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">airflow.providers.common.sql.datafusion.exceptions</span><span class="w"> </span><span class="kn">import</span> <span class="n">ObjectStoreCreationException</span>
-
-
-<div class="viewcode-block" id="S3ObjectStorageProvider">
-<a class="viewcode-back" href="../../../../../../_api/airflow/providers/common/sql/datafusion/object_storage_provider/index.html#airflow.providers.common.sql.datafusion.object_storage_provider.S3ObjectStorageProvider">[docs]</a>
-<span class="k">class</span><span class="w"> </span><span class="nc">S3ObjectStorageProvider</span><span class="p">(</span><span class="n">ObjectStorageProvider</span><span class="p">):</span>
-<span class="w">    </span><span class="sd">"""S3 Object Storage Provider using DataFusion's AmazonS3."""</span>
-
-    <span class="nd">@property</span>
-<div class="viewcode-block" id="S3ObjectStorageProvider.get_storage_type">
-<a class="viewcode-back" href="../../../../../../_api/airflow/providers/common/sql/datafusion/object_storage_provider/index.html#airflow.providers.common.sql.datafusion.object_storage_provider.S3ObjectStorageProvider.get_storage_type">[docs]</a>
-    <span class="k">def</span><span class="w"> </span><span class="nf">get_storage_type</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">StorageType</span><span class="p">:</span>
-<span class="w">        </span><span class="sd">"""Return the storage type."""</span>
-        <span class="k">return</span> <span class="n">StorageType</span><span class="o">.</span><span class="n">S3</span></div>
-
-
-<div class="viewcode-block" id="S3ObjectStorageProvider.create_object_store">
-<a class="viewcode-back" href="../../../../../../_api/airflow/providers/common/sql/datafusion/object_storage_provider/index.html#airflow.providers.common.sql.datafusion.object_storage_provider.S3ObjectStorageProvider.create_object_store">[docs]</a>
-    <span class="k">def</span><span class="w"> </span><span class="nf">create_object_store</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">path</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">connection_config</span><span class="p">:</span> <span class="n">ConnectionConfig</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">):</span>
-<span class="w">        </span><span class="sd">"""Create an S3 object store using DataFusion's AmazonS3."""</span>
-        <span class="k">if</span> <span class="n">connection_config</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
-            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"connection_config must be provided for </span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">get_storage_type</span><span class="o">.</span><span class="n">value</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
-
-        <span class="k">try</span><span class="p">:</span>
-            <span class="n">credentials</span> <span class="o">=</span> <span class="n">connection_config</span><span class="o">.</span><span class="n">credentials</span>
-            <span class="n">bucket</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">get_bucket</span><span class="p">(</span><span class="n">path</span><span class="p">)</span>
-
-            <span class="n">s3_store</span> <span class="o">=</span> <span class="n">AmazonS3</span><span class="p">(</span><span class="o">**</span><span class="n">credentials</span><span class="p">,</span> <span class="o">**</span><span class="n">connection_config</span><span class="o">.</span><span class="n">extra_config</span><span class="p">,</span> <span class="n">bucket_name</span><span class="o">=</span><span class="n">bucket</span><span class="p">)</span>
-            <span class="bp">self</span><span class="o">.</span><span class="n">log</span><span class="o">.</span><span class="n">info</span><span class="p">(</span><span class="s2">"Created S3 object store for bucket </span><span class="si">%s</span><span class="s2">"</span><span class="p">,</span> <span class="n">bucket</span><span class="p">)</span>
-
-            <span class="k">return</span> <span class="n">s3_store</span>
-
-        <span class="k">except</span> <span class="ne">Exception</span> <span class="k">as</span> <span class="n">e</span><span class="p">:</span>
-            <span class="k">raise</span> <span class="n">ObjectStoreCreationException</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Failed to create S3 object store: </span><span class="si">{</span><span class="n">e</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span></div>
-
-
-<div class="viewcode-block" id="S3ObjectStorageProvider.get_scheme">
-<a class="viewcode-back" href="../../../../../../_api/airflow/providers/common/sql/datafusion/object_storage_provider/index.html#airflow.providers.common.sql.datafusion.object_storage_provider.S3ObjectStorageProvider.get_scheme">[docs]</a>
-    <span class="k">def</span><span class="w"> </span><span class="nf">get_scheme</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
-<span class="w">        </span><span class="sd">"""Return the scheme for S3."""</span>
-        <span class="k">return</span> <span class="s2">"s3://"</span></div>
-</div>
-
-
-
-<div class="viewcode-block" id="GCSObjectStorageProvider">
-<a class="viewcode-back" href="../../../../../../_api/airflow/providers/common/sql/datafusion/object_storage_provider/index.html#airflow.providers.common.sql.datafusion.object_storage_provider.GCSObjectStorageProvider">[docs]</a>
-<span class="k">class</span><span class="w"> </span><span class="nc">GCSObjectStorageProvider</span><span class="p">(</span><span class="n">ObjectStorageProvider</span><span class="p">):</span>
-<span class="w">    </span><span class="sd">"""GCS Object Storage Provider using DataFusion's GoogleCloud."""</span>
-
-    <span class="nd">@property</span>
-<div class="viewcode-block" id="GCSObjectStorageProvider.get_storage_type">
-<a class="viewcode-back" href="../../../../../../_api/airflow/providers/common/sql/datafusion/object_storage_provider/index.html#airflow.providers.common.sql.datafusion.object_storage_provider.GCSObjectStorageProvider.get_storage_type">[docs]</a>
-    <span class="k">def</span><span class="w"> </span><span class="nf">get_storage_type</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">StorageType</span><span class="p">:</span>
-<span class="w">        </span><span class="sd">"""Return the storage type."""</span>
-        <span class="k">return</span> <span class="n">StorageType</span><span class="o">.</span><span class="n">GCS</span></div>
-
-
-<div class="viewcode-block" id="GCSObjectStorageProvider.create_object_store">
-<a class="viewcode-back" href="../../../../../../_api/airflow/providers/common/sql/datafusion/object_storage_provider/index.html#airflow.providers.common.sql.datafusion.object_storage_provider.GCSObjectStorageProvider.create_object_store">[docs]</a>
-    <span class="k">def</span><span class="w"> </span><span class="nf">create_object_store</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">path</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">connection_config</span><span class="p">:</span> <span class="n">ConnectionConfig</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">):</span>
-<span class="w">        </span><span class="sd">"""Create a GCS object store using DataFusion's GoogleCloud."""</span>
-        <span class="k">if</span> <span class="n">connection_config</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
-            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"connection_config must be provided for </span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">get_storage_type</span><span class="o">.</span><span class="n">value</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
-
-        <span class="n">credentials</span> <span class="o">=</span> <span class="n">connection_config</span><span class="o">.</span><span class="n">credentials</span>
-        <span class="n">key_path</span> <span class="o">=</span> <span class="n">credentials</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"key_path"</span><span class="p">)</span>
-        <span class="n">keyfile_dict</span> <span class="o">=</span> <span class="n">credentials</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"keyfile_dict"</span><span class="p">)</span>
-        <span class="n">temp_key_path</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
-
-        <span class="k">try</span><span class="p">:</span>
-            <span class="n">bucket</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">get_bucket</span><span class="p">(</span><span class="n">path</span><span class="p">)</span>
-
-            <span class="k">if</span> <span class="ow">not</span> <span class="n">key_path</span> <span class="ow">and</span> <span class="n">keyfile_dict</span><span class="p">:</span>
-                <span class="c1"># GoogleCloud only accepts a file path, not inline JSON; safe to delete once</span>
-                <span class="c1"># constructed since the credentials are read only at construction time.</span>
-                <span class="n">key_content</span> <span class="o">=</span> <span class="n">keyfile_dict</span> <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">keyfile_dict</span><span class="p">,</span> <span class="nb">str</span><span class="p">)</span> <span class="k">else</span> <span class="n">json</span><span class="o">.</span><span class="n">dumps</span><span class="p">(</span><span class="n">keyfile_dict</span><span class="p">)</span>
-                <span class="k">with</span> <span class="n">tempfile</span><span class="o">.</span><span class="n">NamedTemporaryFile</span><span class="p">(</span><span class="n">mode</span><span class="o">=</span><span class="s2">"w"</span><span class="p">,</span> <span class="n">suffix</span><span class="o">=</span><span class="s2">".json"</span><span class="p">,</span> <span class="n">delete</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span> <span class="k">as</span> <span class="n">key_file</span><span class="p">:</span>
-                    <span class="n">key_file</span><span class="o">.</span><span class="n">write</span><span class="p">(</span><span class="n">key_content</span><span class="p">)</span>
-                <span class="n">temp_key_path</span> <span class="o">=</span> <span class="n">key_path</span> <span class="o">=</span> <span class="n">key_file</span><span class="o">.</span><span class="n">name</span>
-
-            <span class="k">if</span> <span class="n">key_path</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="ow">and</span> <span class="ow">not</span> <span class="n">Path</span><span class="p">(</span><span class="n">key_path</span><span class="p">)</span><span class="o">.</span><span class="n">is_file</span><span class="p">():</span>
-                <span class="k">raise</span> <span class="ne">FileNotFoundError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Service account key file not found: </span><span class="si">{</span><span class="n">key_path</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
-
-            <span class="n">gcs_store</span> <span class="o">=</span> <span class="n">GoogleCloud</span><span class="p">(</span><span class="n">bucket_name</span><span class="o">=</span><span class="n">bucket</span><span class="p">,</span> <span class="n">service_account_path</span><span class="o">=</span><span class="n">key_path</span><span class="p">)</span>
-            <span class="bp">self</span><span class="o">.</span><span class="n">log</span><span class="o">.</span><span class="n">info</span><span class="p">(</span><span class="s2">"Created GCS object store for bucket </span><span class="si">%s</span><span class="s2">"</span><span class="p">,</span> <span class="n">bucket</span><span class="p">)</span>
-
-            <span class="k">return</span> <span class="n">gcs_store</span>
-
-        <span class="k">except</span> <span class="ne">BaseException</span> <span class="k">as</span> <span class="n">e</span><span class="p">:</span>
-            <span class="c1"># A bad key file panics as pyo3_runtime.PanicException, not a plain Exception.</span>
-            <span class="k">raise</span> <span class="n">ObjectStoreCreationException</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Failed to create GCS object store: </span><span class="si">{</span><span class="n">e</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
-
-        <span class="k">finally</span><span class="p">:</span>
-            <span class="k">if</span> <span class="n">temp_key_path</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
-                <span class="n">Path</span><span class="p">(</span><span class="n">temp_key_path</span><span class="p">)</span><span class="o">.</span><span class="n">unlink</span><span class="p">(</span><span class="n">missing_ok</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span></div>
-
-
-<div class="viewcode-block" id="GCSObjectStorageProvider.get_scheme">
-<a class="viewcode-back" href="../../../../../../_api/airflow/providers/common/sql/datafusion/object_storage_provider/index.html#airflow.providers.common.sql.datafusion.object_storage_provider.GCSObjectStorageProvider.get_scheme">[docs]</a>
-    <span class="k">def</span><span class="w"> </span><span class="nf">get_scheme</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
-<span class="w">        </span><span class="sd">"""Return the scheme for GCS."""</span>
-        <span class="k">return</span> <span class="s2">"gs://"</span></div>
-</div>
-
-
 
 <span class="n">_ABFS_URI_RE</span> <span class="o">=</span> <span class="n">re</span><span class="o">.</span><span class="n">compile</span><span class="p">(</span>
     <span class="sa">r</span><span class="s2">"^abfss?://(?P&lt;container&gt;[^@/]+)@(?P&lt;account&gt;[^./]+)\.(?P&lt;host&gt;[^/]+)(?P&lt;path&gt;/.*)?$"</span>
@@ -934,25 +830,92 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
 
 
 
+<span class="c1"># Storage types still implemented here rather than contributed by a provider package.</span>
+<span class="c1"># TODO: Add support for HTTP: https://datafusion.apache.org/python/autoapi/datafusion/object_store/index.html</span>
+<div class="viewcode-block" id="EMBEDDED_PROVIDERS">
+<a class="viewcode-back" href="../../../../../../_api/airflow/providers/common/sql/datafusion/object_storage_provider/index.html#airflow.providers.common.sql.datafusion.object_storage_provider.EMBEDDED_PROVIDERS">[docs]</a>
+<span class="n">EMBEDDED_PROVIDERS</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="n">StorageType</span><span class="p">,</span> <span class="nb">type</span><span class="p">[</span><span class="n">ObjectStorageProvider</span><span class="p">]]</span> <span class="o">=</span> <span class="p">{</span>
+    <span class="n">StorageType</span><span class="o">.</span><span class="n">LOCAL</span><span class="p">:</span> <span class="n">LocalObjectStorageProvider</span><span class="p">,</span>
+    <span class="n">StorageType</span><span class="o">.</span><span class="n">AZURE</span><span class="p">:</span> <span class="n">AzureObjectStorageProvider</span><span class="p">,</span>
+<span class="p">}</span></div>
+
+
+<span class="n">_STORAGE_TYPE_PROVIDER_HINTS</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="p">{</span>
+    <span class="s2">"s3"</span><span class="p">:</span> <span class="s2">"apache-airflow-providers-amazon[datafusion]"</span><span class="p">,</span>
+    <span class="s2">"gcs"</span><span class="p">:</span> <span class="s2">"apache-airflow-providers-google[datafusion]"</span><span class="p">,</span>
+<span class="p">}</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_missing_provider_message</span><span class="p">(</span><span class="n">type_key</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
+    <span class="n">hint</span> <span class="o">=</span> <span class="n">_STORAGE_TYPE_PROVIDER_HINTS</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">type_key</span><span class="p">,</span> <span class="s2">"the appropriate provider package"</span><span class="p">)</span>
+    <span class="k">return</span> <span class="sa">f</span><span class="s2">"No ObjectStorageProvider registered for storage type '</span><span class="si">{</span><span class="n">type_key</span><span class="si">}</span><span class="s2">'. Install or upgrade </span><span class="si">{</span><span class="n">hint</span><span class="si">}</span><span class="s2">."</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_get_legacy_object_storage_provider</span><span class="p">(</span><span class="n">type_key</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">ObjectStorageProvider</span><span class="p">:</span>
+    <span class="k">if</span> <span class="n">type_key</span> <span class="o">==</span> <span class="n">StorageType</span><span class="o">.</span><span class="n">S3</span><span class="o">.</span><span class="n">value</span><span class="p">:</span>
+        <span class="k">try</span><span class="p">:</span>
+            <span class="kn">from</span><span class="w"> </span><span class="nn">airflow.providers.amazon.aws.datafusion.object_storage</span><span class="w"> </span><span class="kn">import</span> <span class="n">S3ObjectStorageProvider</span>
+        <span class="k">except</span> <span class="ne">ImportError</span> <span class="k">as</span> <span class="n">err</span><span class="p">:</span>
+            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="n">_missing_provider_message</span><span class="p">(</span><span class="n">type_key</span><span class="p">))</span> <span class="kn">from</span><span class="w"> </span><span class="nn">err</span>
+        <span class="k">return</span> <span class="n">S3ObjectStorageProvider</span><span class="p">()</span>
+
+    <span class="k">if</span> <span class="n">type_key</span> <span class="o">==</span> <span class="n">StorageType</span><span class="o">.</span><span class="n">GCS</span><span class="o">.</span><span class="n">value</span><span class="p">:</span>
+        <span class="k">try</span><span class="p">:</span>
+            <span class="kn">from</span><span class="w"> </span><span class="nn">airflow.providers.google.cloud.datafusion.object_storage</span><span class="w"> </span><span class="kn">import</span> <span class="n">GCSObjectStorageProvider</span>
+        <span class="k">except</span> <span class="ne">ImportError</span> <span class="k">as</span> <span class="n">err</span><span class="p">:</span>
+            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="n">_missing_provider_message</span><span class="p">(</span><span class="n">type_key</span><span class="p">))</span> <span class="kn">from</span><span class="w"> </span><span class="nn">err</span>
+        <span class="k">return</span> <span class="n">GCSObjectStorageProvider</span><span class="p">()</span>
+
+    <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="n">_missing_provider_message</span><span class="p">(</span><span class="n">type_key</span><span class="p">))</span>
+
+
 <div class="viewcode-block" id="get_object_storage_provider">
 <a class="viewcode-back" href="../../../../../../_api/airflow/providers/common/sql/datafusion/object_storage_provider/index.html#airflow.providers.common.sql.datafusion.object_storage_provider.get_object_storage_provider">[docs]</a>
 <span class="k">def</span><span class="w"> </span><span class="nf">get_object_storage_provider</span><span class="p">(</span><span class="n">storage_type</span><span class="p">:</span> <span class="n">StorageType</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">ObjectStorageProvider</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">"""Get an object storage provider based on the storage type."""</span>
-    <span class="c1"># TODO: Add support for HTTP: https://datafusion.apache.org/python/autoapi/datafusion/object_store/index.html</span>
-    <span class="n">providers</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="n">StorageType</span><span class="p">,</span> <span class="nb">type</span><span class="p">]</span> <span class="o">=</span> <span class="p">{</span>
-        <span class="n">StorageType</span><span class="o">.</span><span class="n">S3</span><span class="p">:</span> <span class="n">S3ObjectStorageProvider</span><span class="p">,</span>
-        <span class="n">StorageType</span><span class="o">.</span><span class="n">GCS</span><span class="p">:</span> <span class="n">GCSObjectStorageProvider</span><span class="p">,</span>
-        <span class="n">StorageType</span><span class="o">.</span><span class="n">AZURE</span><span class="p">:</span> <span class="n">AzureObjectStorageProvider</span><span class="p">,</span>
-        <span class="n">StorageType</span><span class="o">.</span><span class="n">LOCAL</span><span class="p">:</span> <span class="n">LocalObjectStorageProvider</span><span class="p">,</span>
-    <span class="p">}</span>
+    <span class="n">storage_type</span> <span class="o">=</span> <span class="n">StorageType</span><span class="p">(</span><span class="n">storage_type</span><span class="p">)</span>
+    <span class="k">if</span> <span class="n">provider_cls</span> <span class="o">:=</span> <span class="n">EMBEDDED_PROVIDERS</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">storage_type</span><span class="p">):</span>
+        <span class="k">return</span> <span class="n">provider_cls</span><span class="p">()</span>
 
-    <span class="k">if</span> <span class="n">storage_type</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">providers</span><span class="p">:</span>
-        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
-            <span class="sa">f</span><span class="s2">"Unsupported storage type: </span><span class="si">{</span><span class="n">storage_type</span><span class="si">}</span><span class="s2">. Supported types: </span><span class="si">{</span><span class="nb">list</span><span class="p">(</span><span class="n">providers</span><span class="o">.</span><span class="n">keys</span><span class="p">())</span><span class="si">}</span><span class="s2">"</span>
+    <span class="n">type_key</span> <span class="o">=</span> <span class="n">storage_type</span><span class="o">.</span><span class="n">value</span>
+
+    <span class="kn">from</span><span class="w"> </span><span class="nn">airflow.providers_manager</span><span class="w"> </span><span class="kn">import</span> <span class="n">ProvidersManager</span>
+
+    <span class="n">manager</span> <span class="o">=</span> <span class="n">ProvidersManager</span><span class="p">()</span>
+    <span class="k">if</span> <span class="ow">not</span> <span class="nb">hasattr</span><span class="p">(</span><span class="n">manager</span><span class="p">,</span> <span class="s2">"object_storage_providers"</span><span class="p">):</span>
+        <span class="k">return</span> <span class="n">_get_legacy_object_storage_provider</span><span class="p">(</span><span class="n">type_key</span><span class="p">)</span>
+
+    <span class="n">registry</span> <span class="o">=</span> <span class="n">manager</span><span class="o">.</span><span class="n">object_storage_providers</span>
+    <span class="k">if</span> <span class="n">type_key</span> <span class="ow">in</span> <span class="n">registry</span><span class="p">:</span>
+        <span class="k">try</span><span class="p">:</span>
+            <span class="n">provider_cls</span> <span class="o">=</span> <span class="n">import_string</span><span class="p">(</span><span class="n">registry</span><span class="p">[</span><span class="n">type_key</span><span class="p">]</span><span class="o">.</span><span class="n">provider_class_name</span><span class="p">)</span>
+        <span class="k">except</span> <span class="ne">ImportError</span> <span class="k">as</span> <span class="n">err</span><span class="p">:</span>
+            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="n">_missing_provider_message</span><span class="p">(</span><span class="n">type_key</span><span class="p">))</span> <span class="kn">from</span><span class="w"> </span><span class="nn">err</span>
+        <span class="k">return</span> <span class="n">provider_cls</span><span class="p">()</span>
+
+    <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="n">_missing_provider_message</span><span class="p">(</span><span class="n">type_key</span><span class="p">))</span></div>
+
+
+
+<span class="n">_MOVED_PROVIDER_MODULES</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="p">{</span>
+    <span class="s2">"S3ObjectStorageProvider"</span><span class="p">:</span> <span class="s2">"airflow.providers.amazon.aws.datafusion.object_storage"</span><span class="p">,</span>
+    <span class="s2">"GCSObjectStorageProvider"</span><span class="p">:</span> <span class="s2">"airflow.providers.google.cloud.datafusion.object_storage"</span><span class="p">,</span>
+<span class="p">}</span>
+
+
+<div class="viewcode-block" id="__getattr__">
+<a class="viewcode-back" href="../../../../../../_api/airflow/providers/common/sql/datafusion/object_storage_provider/index.html#airflow.providers.common.sql.datafusion.object_storage_provider.__getattr__">[docs]</a>
+<span class="k">def</span><span class="w"> </span><span class="fm">__getattr__</span><span class="p">(</span><span class="n">name</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Any</span><span class="p">:</span>
+    <span class="k">if</span> <span class="n">module_path</span> <span class="o">:=</span> <span class="n">_MOVED_PROVIDER_MODULES</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">name</span><span class="p">):</span>
+        <span class="n">warnings</span><span class="o">.</span><span class="n">warn</span><span class="p">(</span>
+            <span class="sa">f</span><span class="s2">"Importing </span><span class="si">{</span><span class="n">name</span><span class="si">}</span><span class="s2"> from "</span>
+            <span class="s2">"airflow.providers.common.sql.datafusion.object_storage_provider is deprecated. "</span>
+            <span class="sa">f</span><span class="s2">"Import it from </span><span class="si">{</span><span class="n">module_path</span><span class="si">}</span><span class="s2"> instead."</span><span class="p">,</span>
+            <span class="n">AirflowProviderDeprecationWarning</span><span class="p">,</span>
+            <span class="n">stacklevel</span><span class="o">=</span><span class="mi">2</span><span class="p">,</span>
         <span class="p">)</span>
-
-    <span class="n">provider_class</span> <span class="o">=</span> <span class="n">providers</span><span class="p">[</span><span class="n">storage_type</span><span class="p">]</span>
-    <span class="k">return</span> <span class="n">provider_class</span><span class="p">()</span></div>
+        <span class="k">return</span> <span class="n">import_string</span><span class="p">(</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">module_path</span><span class="si">}</span><span class="s2">.</span><span class="si">{</span><span class="n">name</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+    <span class="k">raise</span> <span class="ne">AttributeError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"module </span><span class="si">{</span><span class="vm">__name__</span><span class="si">!r}</span><span class="s2"> has no attribute </span><span class="si">{</span><span class="n">name</span><span class="si">!r}</span><span class="s2">"</span><span class="p">)</span></div>
 
 </pre></div>
 
@@ -1213,7 +1176,7 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
     <script src="../../../../../../_static/_gen/external/js/jquery-3.4.1.min.js" integrity="sha256-CSXorXvZcTkaix6Yvo6HppcZGetbYMGWSFlBw8HfCJo=" crossorigin="anonymous"></script>
     <script src="../../../../../../_static/_gen/external/js/popper-2.11.8.min.js"></script>
     <script src="../../../../../../_static/_gen/external/js/bootstrap-5.3.3.min.js"></script>
-        <script src="../../../../../../_static/documentation_options.js?v=dd1205ac"></script>
+        <script src="../../../../../../_static/documentation_options.js?v=4f6ddb47"></script>
         <script src="../../../../../../_static/doctools.js?v=fd6eb6e6"></script>
         <script src="../../../../../../_static/sphinx_highlight.js?v=6ffebe34"></script>
         <script src="../../../../../../_static/clipboard.min.js?v=a7894cd8"></script>

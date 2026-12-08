@@ -369,7 +369,7 @@
 <div id="docs-version-selector" class="docs-version-selector sidebar__version-selector">
     <a class="dropdown-toggle" href="#" id="versionDropdown" role="button" data-bs-toggle="dropdown" aria-haspopup="true"
        aria-expanded="false">
-        <span class="version-label">Version: </span><span class="version">6.21.0</span>
+        <span class="version-label">Version: </span><span class="version">6.22.0</span>
     </a>
     <div class="dropdown-menu" aria-labelledby="versionDropdown">
         <div class="version-filter-wrapper">
@@ -429,7 +429,7 @@
 </ul>
 <p class="caption" role="heading"><span class="caption-text">Resources</span></p>
 <ul>
-<li class="toctree-l1"><a class="reference external" href="https://github.com/apache/airflow/tree/providers-snowflake/6.21.0/providers/snowflake/tests/system/snowflake">Example Dags</a></li>
+<li class="toctree-l1"><a class="reference external" href="https://github.com/apache/airflow/tree/providers-snowflake/6.22.0/providers/snowflake/tests/system/snowflake">Example Dags</a></li>
 <li class="toctree-l1"><a class="reference external" href="https://pypi.org/project/apache-airflow-providers-snowflake/">PyPI Repository</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../installing-providers-from-sources.html">Installing from sources</a></li>
 </ul>
@@ -486,7 +486,7 @@
 <div id="docs-version-selector" class="docs-version-selector sidebar__version-selector">
     <a class="dropdown-toggle" href="#" id="versionDropdown" role="button" data-bs-toggle="dropdown" aria-haspopup="true"
        aria-expanded="false">
-        <span class="version-label">Version: </span><span class="version">6.21.0</span>
+        <span class="version-label">Version: </span><span class="version">6.22.0</span>
     </a>
     <div class="dropdown-menu" aria-labelledby="versionDropdown">
         <div class="version-filter-wrapper">
@@ -546,7 +546,7 @@
 </ul>
 <p class="caption" role="heading"><span class="caption-text">Resources</span></p>
 <ul>
-<li class="toctree-l1"><a class="reference external" href="https://github.com/apache/airflow/tree/providers-snowflake/6.21.0/providers/snowflake/tests/system/snowflake">Example Dags</a></li>
+<li class="toctree-l1"><a class="reference external" href="https://github.com/apache/airflow/tree/providers-snowflake/6.22.0/providers/snowflake/tests/system/snowflake">Example Dags</a></li>
 <li class="toctree-l1"><a class="reference external" href="https://pypi.org/project/apache-airflow-providers-snowflake/">PyPI Repository</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../installing-providers-from-sources.html">Installing from sources</a></li>
 </ul>
@@ -712,6 +712,38 @@ specified, <code class="docutils literal notranslate"><span class="pre">snowflak
 in the Airflow connection metadata (such as <code class="docutils literal notranslate"><span class="pre">schema</span></code>, <code class="docutils literal notranslate"><span class="pre">role</span></code>, <code class="docutils literal notranslate"><span class="pre">database</span></code> and so forth).</p>
 </div>
 </section>
+<section id="durable-execution">
+<h2>Durable execution<a class="headerlink" href="#durable-execution" title="Link to this heading">¶</a></h2>
+<p>By default the operator runs in a <em>durable</em> mode that makes the synchronous poll crash-safe.
+Before polling begins the job name is persisted to <a class="reference external" href="/docs/apache-airflow/stable/core-concepts/task-state-store.html" title="(in apache-airflow v3.5.0)"><span class="xref std std-doc">task state store</span></a>, so if the worker crashes and the task is
+retried, the operator reconnects to the job already running in Snowflake instead of submitting
+a duplicate. If the task is killed, including by a graceful worker shutdown or pod eviction,
+<code class="docutils literal notranslate"><span class="pre">on_kill</span></code> drops the job service and the retry submits a fresh job. Set <code class="docutils literal notranslate"><span class="pre">cancel_on_kill=False</span></code>
+to keep the job running so the retry reconnects to it.</p>
+<p>On retry the operator checks the prior job’s status:</p>
+<ul class="simple">
+<li><p>pending or running: reconnect and continue polling</p></li>
+<li><p>already succeeded: finalize the job (logs and cleanup) without resubmitting</p></li>
+<li><p>any other status, or the service no longer exists without having succeeded: submit a fresh job</p></li>
+</ul>
+<p><code class="docutils literal notranslate"><span class="pre">timeout</span></code> applies per try, so a retry that reconnects to a running job gets a full <code class="docutils literal notranslate"><span class="pre">timeout</span></code> again.</p>
+<p>Unlike a retry, clearing the task instance from the UI or the REST API discards the stored job name by
+default, so the next try submits a fresh job. To have it handled like a retry instead, tick
+<strong>Keep task state and resume</strong> in the Clear dialog or pass <code class="docutils literal notranslate"><span class="pre">keep_task_state=true</span></code> to the clear
+endpoint. A job that already succeeded is then not run again, unless <code class="docutils literal notranslate"><span class="pre">[state_store]</span> <span class="pre">clear_on_success</span></code>
+is on.
+Clearing a running task drops its service through <code class="docutils literal notranslate"><span class="pre">on_kill</span></code>. With <code class="docutils literal notranslate"><span class="pre">cancel_on_kill=False</span></code> the job
+keeps running, so keep the task state to reconnect to it rather than starting a second job.</p>
+<p>Before Airflow 3.5, clearing the whole Dag run, marking a task as success or failed, and
+<code class="docutils literal notranslate"><span class="pre">airflow</span> <span class="pre">tasks</span> <span class="pre">clear</span></code> / <code class="docutils literal notranslate"><span class="pre">airflow</span> <span class="pre">dags</span> <span class="pre">clear</span></code> keep the stored job name, so clear the task instance
+itself to start fresh. From Airflow 3.5, every way of clearing discards it by default. See
+<a class="reference external" href="/docs/apache-airflow/stable/core-concepts/resumable-tasks.html#concepts-resumable-tasks" title="(in apache-airflow v3.5.0)"><span>Resumable Tasks</span></a> for details.</p>
+<p>Durable execution requires Airflow 3.3 or newer, since it relies on the task state store. On
+earlier versions the flag is a no-op (setting it only emits a warning) and the operator always
+submits a fresh job on retry. Durable execution only applies to the synchronous polling path. It has no effect when
+<code class="docutils literal notranslate"><span class="pre">wait_for_completion=False</span></code> or <code class="docutils literal notranslate"><span class="pre">deferrable=True</span></code>. Set <code class="docutils literal notranslate"><span class="pre">durable=False</span></code> to opt out and always
+submit a fresh job on retry.</p>
+</section>
 </section>
 
 
@@ -792,6 +824,7 @@ in the Airflow connection metadata (such as <code class="docutils literal notran
 <li><a class="reference internal" href="#">SnowparkContainerJobOperator</a><ul>
 <li><a class="reference internal" href="#prerequisite-tasks">Prerequisite Tasks</a></li>
 <li><a class="reference internal" href="#using-the-operator">Using the Operator</a></li>
+<li><a class="reference internal" href="#durable-execution">Durable execution</a></li>
 </ul>
 </li>
 </ul>
@@ -1011,7 +1044,7 @@ in the Airflow connection metadata (such as <code class="docutils literal notran
     <script src="../_static/_gen/external/js/jquery-3.4.1.min.js" integrity="sha256-CSXorXvZcTkaix6Yvo6HppcZGetbYMGWSFlBw8HfCJo=" crossorigin="anonymous"></script>
     <script src="../_static/_gen/external/js/popper-2.11.8.min.js"></script>
     <script src="../_static/_gen/external/js/bootstrap-5.3.3.min.js"></script>
-        <script src="../_static/documentation_options.js?v=31945cea"></script>
+        <script src="../_static/documentation_options.js?v=a3eb8201"></script>
         <script src="../_static/doctools.js?v=fd6eb6e6"></script>
         <script src="../_static/sphinx_highlight.js?v=6ffebe34"></script>
         <script src="../_static/clipboard.min.js?v=a7894cd8"></script>

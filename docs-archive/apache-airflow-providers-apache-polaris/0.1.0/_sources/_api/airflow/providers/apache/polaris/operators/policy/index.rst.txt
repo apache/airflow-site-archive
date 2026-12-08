@@ -1,0 +1,391 @@
+airflow.providers.apache.polaris.operators.policy
+=================================================
+
+.. py:module:: airflow.providers.apache.polaris.operators.policy
+
+.. autoapi-nested-parse::
+
+   Operators for Polaris policies.
+
+   Polaris stores policies (for example the table-maintenance types ``system.snapshot-expiry``,
+   ``system.data-compaction``, ``system.metadata-compaction`` and ``system.orphan-file-removal``),
+   attaches them to catalogs, namespaces and tables, and resolves which ones apply to a table through
+   inheritance. It does not execute them; :class:`PolarisGetApplicablePoliciesOperator` hands the
+   resolved policies to downstream tasks that do.
+
+
+
+Attributes
+----------
+
+.. autoapisummary::
+
+   airflow.providers.apache.polaris.operators.policy.ORPHAN_FILE_REMOVAL
+
+
+Classes
+-------
+
+.. autoapisummary::
+
+   airflow.providers.apache.polaris.operators.policy.PolarisCreatePolicyOperator
+   airflow.providers.apache.polaris.operators.policy.PolarisDropPolicyOperator
+   airflow.providers.apache.polaris.operators.policy.PolarisAttachPolicyOperator
+   airflow.providers.apache.polaris.operators.policy.PolarisDetachPolicyOperator
+   airflow.providers.apache.polaris.operators.policy.PolarisGetApplicablePoliciesOperator
+
+
+Functions
+---------
+
+.. autoapisummary::
+
+   airflow.providers.apache.polaris.operators.policy.policy_to_dict
+
+
+Module Contents
+---------------
+
+.. py:data:: ORPHAN_FILE_REMOVAL
+   :value: 'system.orphan-file-removal'
+
+
+.. py:function:: policy_to_dict(policy)
+
+   Return a JSON-serializable view of a policy, with ``content`` parsed from its JSON string.
+
+
+.. py:class:: PolarisCreatePolicyOperator(*, namespace, policy_name, policy_type, content = None, description = None, catalog = None, if_exists = 'update', **kwargs)
+
+   Bases: :py:obj:`airflow.providers.apache.polaris.operators.base.PolarisCatalogBaseOperator`
+
+
+   Create a policy in a namespace, or bring an existing one up to date.
+
+   .. seealso::
+       For more information, take a look at the guide:
+       :ref:`howto/operator:PolarisCreatePolicyOperator`
+
+   :param namespace: Namespace that holds the policy, as ``"a.b"`` or ``["a", "b"]``.
+   :param policy_name: Policy name, unique within the namespace.
+   :param policy_type: Policy type, for example ``system.snapshot-expiry``.
+   :param content: Policy content as a dict or JSON string; Polaris validates it against the
+       type's schema.
+   :param description: Optional description.
+   :param catalog: Catalog; defaults to the connection's ``default_catalog``.
+   :param if_exists: ``"update"`` (default) updates content and description when they differ,
+       so the task is declarative; ``"skip"`` leaves an existing policy unchanged; ``"fail"`` raises.
+   :param polaris_conn_id: :ref:`Polaris connection id <howto/connection:polaris>`.
+   :return: The policy as a dict, with ``content`` parsed.
+
+
+   .. py:attribute:: template_fields
+      :type:  collections.abc.Sequence[str]
+      :value: ('polaris_conn_id', 'namespace', 'policy_name', 'policy_type', 'content', 'description', 'catalog')
+
+
+
+   .. py:attribute:: template_fields_renderers
+
+
+   .. py:attribute:: namespace
+
+
+   .. py:attribute:: policy_name
+
+
+   .. py:attribute:: policy_type
+
+
+   .. py:attribute:: content
+      :value: None
+
+
+
+   .. py:attribute:: description
+      :value: None
+
+
+
+   .. py:attribute:: catalog
+      :value: None
+
+
+
+   .. py:attribute:: if_exists
+      :value: 'update'
+
+
+
+   .. py:method:: execute(context)
+
+      Derive when creating an operator.
+
+      The main method to execute the task. Context is the same dictionary used
+      as when rendering jinja templates.
+
+      Refer to get_template_context for more context.
+
+
+
+.. py:class:: PolarisDropPolicyOperator(*, namespace, policy_name, detach_all = False, catalog = None, if_missing = 'skip', **kwargs)
+
+   Bases: :py:obj:`airflow.providers.apache.polaris.operators.base.PolarisCatalogBaseOperator`
+
+
+   Drop a policy.
+
+   .. seealso::
+       For more information, take a look at the guide:
+       :ref:`howto/operator:PolarisDropPolicyOperator`
+
+   :param namespace: Namespace that holds the policy, as ``"a.b"`` or ``["a", "b"]``.
+   :param policy_name: Policy to drop.
+   :param detach_all: Detach the policy from all its targets first; otherwise Polaris refuses to
+       drop an attached policy.
+   :param catalog: Catalog; defaults to the connection's ``default_catalog``.
+   :param if_missing: ``"skip"`` (default) or ``"fail"``.
+   :param polaris_conn_id: :ref:`Polaris connection id <howto/connection:polaris>`.
+   :return: ``True`` if dropped, ``False`` if it did not exist.
+
+
+   .. py:attribute:: template_fields
+      :type:  collections.abc.Sequence[str]
+      :value: ('polaris_conn_id', 'namespace', 'policy_name', 'catalog')
+
+
+
+   .. py:attribute:: namespace
+
+
+   .. py:attribute:: policy_name
+
+
+   .. py:attribute:: detach_all
+      :value: False
+
+
+
+   .. py:attribute:: catalog
+      :value: None
+
+
+
+   .. py:attribute:: if_missing
+      :value: 'skip'
+
+
+
+   .. py:method:: execute(context)
+
+      Derive when creating an operator.
+
+      The main method to execute the task. Context is the same dictionary used
+      as when rendering jinja templates.
+
+      Refer to get_template_context for more context.
+
+
+
+.. py:class:: PolarisAttachPolicyOperator(*, namespace, policy_name, target, parameters = None, catalog = None, **kwargs)
+
+   Bases: :py:obj:`airflow.providers.apache.polaris.operators.base.PolarisCatalogBaseOperator`
+
+
+   Attach a policy to a catalog, namespace or table. Re-attaching the same policy is a no-op.
+
+   A target holds at most one inheritable policy of each type. If a different policy of the same
+   type is already attached, the task fails without retrying; detach the other policy first.
+
+   .. seealso::
+       For more information, take a look at the guide:
+       :ref:`howto/operator:PolarisAttachPolicyOperator`
+
+   :param namespace: Namespace that holds the policy, as ``"a.b"`` or ``["a", "b"]``.
+   :param policy_name: Policy to attach.
+   :param target: ``{"type": "catalog"}``, ``{"type": "namespace", "path": ["sales"]}`` or
+       ``{"type": "table-like", "path": ["sales", "orders"]}``.
+   :param parameters: Optional attachment parameters.
+   :param catalog: Catalog; defaults to the connection's ``default_catalog``.
+   :param polaris_conn_id: :ref:`Polaris connection id <howto/connection:polaris>`.
+
+
+   .. py:attribute:: template_fields
+      :type:  collections.abc.Sequence[str]
+      :value: ('polaris_conn_id', 'namespace', 'policy_name', 'target', 'parameters', 'catalog')
+
+
+
+   .. py:attribute:: template_fields_renderers
+
+
+   .. py:attribute:: namespace
+
+
+   .. py:attribute:: policy_name
+
+
+   .. py:attribute:: target
+
+
+   .. py:attribute:: parameters
+      :value: None
+
+
+
+   .. py:attribute:: catalog
+      :value: None
+
+
+
+   .. py:method:: execute(context)
+
+      Derive when creating an operator.
+
+      The main method to execute the task. Context is the same dictionary used
+      as when rendering jinja templates.
+
+      Refer to get_template_context for more context.
+
+
+
+.. py:class:: PolarisDetachPolicyOperator(*, namespace, policy_name, target, catalog = None, if_missing = 'skip', **kwargs)
+
+   Bases: :py:obj:`airflow.providers.apache.polaris.operators.base.PolarisCatalogBaseOperator`
+
+
+   Detach a policy from a catalog, namespace or table.
+
+   .. seealso::
+       For more information, take a look at the guide:
+       :ref:`howto/operator:PolarisDetachPolicyOperator`
+
+   :param namespace: Namespace that holds the policy, as ``"a.b"`` or ``["a", "b"]``.
+   :param policy_name: Policy to detach.
+   :param target: Same shape as for :class:`PolarisAttachPolicyOperator`.
+   :param catalog: Catalog; defaults to the connection's ``default_catalog``.
+   :param if_missing: ``"skip"`` (default) or ``"fail"`` when the policy is not attached there.
+   :param polaris_conn_id: :ref:`Polaris connection id <howto/connection:polaris>`.
+   :return: ``True`` if detached, ``False`` if it was not attached.
+
+
+   .. py:attribute:: template_fields
+      :type:  collections.abc.Sequence[str]
+      :value: ('polaris_conn_id', 'namespace', 'policy_name', 'target', 'catalog')
+
+
+
+   .. py:attribute:: template_fields_renderers
+
+
+   .. py:attribute:: namespace
+
+
+   .. py:attribute:: policy_name
+
+
+   .. py:attribute:: target
+
+
+   .. py:attribute:: catalog
+      :value: None
+
+
+
+   .. py:attribute:: if_missing
+      :value: 'skip'
+
+
+
+   .. py:method:: execute(context)
+
+      Derive when creating an operator.
+
+      The main method to execute the task. Context is the same dictionary used
+      as when rendering jinja templates.
+
+      Refer to get_template_context for more context.
+
+
+
+.. py:class:: PolarisGetApplicablePoliciesOperator(*, catalog = None, namespace = None, table = None, policy_types = None, per_table = False, enabled_only = True, **kwargs)
+
+   Bases: :py:obj:`airflow.providers.apache.polaris.operators.base.PolarisCatalogBaseOperator`
+
+
+   Resolve the policies in effect on a catalog, namespace or table (inheritance applied by Polaris).
+
+   Two output shapes:
+
+   * ``per_table=False`` (default): a list of policies for the target, each
+     ``{"name", "type", "description", "inheritable", "version", "content", "inherited",
+     "defined_in"}`` with ``content`` parsed from JSON.
+   * ``per_table=True``: one item per (table, policy) for every table in ``namespace``, ready for
+     dynamic task mapping: ``{"catalog", "namespace", "table", "policy": {...}}``. Items for
+     ``system.orphan-file-removal`` policies also carry ``table_location`` (the table's base
+     location), so a downstream task can check that the policy's ``locations`` stay inside it.
+
+   .. seealso::
+       For more information, take a look at the guide:
+       :ref:`howto/operator:PolarisGetApplicablePoliciesOperator`
+
+   :param catalog: Catalog; defaults to the connection's ``default_catalog``.
+   :param namespace: Namespace to resolve for (``"a.b"`` or ``["a", "b"]``). Required with
+       ``per_table`` or ``table``; omit both for the catalog itself.
+   :param table: A single table in ``namespace``. Not allowed with ``per_table``.
+   :param policy_types: Only return policies of these types (a list, or one type as a string).
+   :param per_table: Resolve policies for every table in ``namespace``.
+   :param enabled_only: Drop policies whose content has ``"enable": false`` (default true).
+   :param polaris_conn_id: :ref:`Polaris connection id <howto/connection:polaris>`.
+   :return: With ``per_table=False``, a list of policy dicts; with ``per_table=True``, a list of
+       ``{"catalog", "namespace", "table", "policy"}`` items (plus ``"table_location"`` for
+       ``system.orphan-file-removal``), one per table and policy.
+
+
+   .. py:attribute:: template_fields
+      :type:  collections.abc.Sequence[str]
+      :value: ('polaris_conn_id', 'catalog', 'namespace', 'table', 'policy_types')
+
+
+
+   .. py:attribute:: catalog
+      :value: None
+
+
+
+   .. py:attribute:: namespace
+      :value: None
+
+
+
+   .. py:attribute:: table
+      :value: None
+
+
+
+   .. py:attribute:: policy_types
+      :value: None
+
+
+
+   .. py:attribute:: per_table
+      :value: False
+
+
+
+   .. py:attribute:: enabled_only
+      :value: True
+
+
+
+   .. py:method:: execute(context)
+
+      Derive when creating an operator.
+
+      The main method to execute the task. Context is the same dictionary used
+      as when rendering jinja templates.
+
+      Refer to get_template_context for more context.
+
+
+
