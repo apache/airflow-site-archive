@@ -63,7 +63,8 @@ jobs:
     name: S3 to GitHub
     runs-on: ubuntu-latest
     permissions:
-      contents: write  # push synced docs back to main/staging branches
+      contents: write  # push synced docs to the sync branch (main) or to staging
+      pull-requests: write  # open the live sync pull request
     env:
       SOURCE: ${{ inputs.source }}
       DOCUMENT_PACKAGES: ${{ inputs.document-packages }}
@@ -246,11 +247,13 @@ jobs:
           ) && inputs.commit-changes == true
 
 
-      - name: Committing live changes
+      - name: Open or update the live sync pull request
+        id: sync-pr
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          BRANCH: main
+          SYNC_BRANCH: sync-s3-to-github
         run: |
+          set -euo pipefail
           echo "Running git config"
           git config user.name "GitHub Actions"
           git config user.email "actions@users.noreply.github.com"
@@ -262,18 +265,50 @@ jobs:
           fi
           echo "Running git commit"
           git commit -m "Sync S3 to GitHub"
-          # The branch can move during the hours-long sync, so replay the commit onto its tip.
-          for attempt in 1 2 3; do
-            git fetch --depth=1 origin "${BRANCH}"
-            git rebase --onto FETCH_HEAD HEAD~1
-            if git push "https://x-access-token:${GH_TOKEN}@github.com/${{ github.repository }}.git" "HEAD:${BRANCH}"; then
-              exit 0
-            fi
-            echo "Push to ${BRANCH} rejected (attempt ${attempt}/3)"
-          done
-          exit 1
+          remote="https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          # main requires a reviewed pull request, so the sync goes to one branch and one pull request.
+          open_pr="$(gh pr list --head "${SYNC_BRANCH}" --base main --state open \
+                       --json url --jq '.[0].url // empty')"
+          if [[ -n "${open_pr}" ]]; then
+            # Stack on the sync that is still waiting, so its changes stay in the pull request. Where
+            # both touched a file, this run read S3 later, so its version wins.
+            git fetch --depth=1 origin "${SYNC_BRANCH}"
+            git rebase -X theirs --onto FETCH_HEAD HEAD~1
+            git push "${remote}" "HEAD:refs/heads/${SYNC_BRANCH}"
+            echo "Updated ${open_pr}"
+            echo "pr-url=${open_pr}" >> "${GITHUB_OUTPUT}"
+            echo "pr-action=updated" >> "${GITHUB_OUTPUT}"
+            exit 0
+          fi
+          # No open pull request: start the branch again from the current main.
+          git fetch --depth=1 origin main
+          git rebase --onto FETCH_HEAD HEAD~1
+          git push --force "${remote}" "HEAD:refs/heads/${SYNC_BRANCH}"
+          {
+            echo "Docs and registry files synced from the live S3 bucket by"
+            echo "[\`s3-to-github.yml\`](.github/workflows/s3-to-github.yml)."
+            echo
+            echo "To merge: approve it. Auto-merge (squash) is on, so it merges once approved;"
+            echo "no checks run on it."
+            echo "Later syncs add commits here until it merges."
+          } > "${RUNNER_TEMP}/pr-body.md"
+          pr_url="$(gh pr create --base main --head "${SYNC_BRANCH}" \
+                      --title "Sync S3 to GitHub" --body-file "${RUNNER_TEMP}/pr-body.md")"
+          # The "Require reviewed pull request on main" ruleset holds the merge until someone approves.
+          gh pr merge --auto --squash "${pr_url}"
+          echo "pr-url=${pr_url}" >> "${GITHUB_OUTPUT}"
+          echo "pr-action=opened" >> "${GITHUB_OUTPUT}"
         working-directory: /mnt/cloned-airflow-site-archive
         if: inputs.commit-changes == true && github.ref == 'refs/heads/main' && inputs.source == 'live'
+
+      - name: Ask for approval of the sync pull request in #release-management
+        uses: slackapi/slack-github-action@0bc3581177d9a0f8d555e07689384b376528e8fa  # v4.1.0
+        with:
+          webhook: ${{ secrets.SLACK_WEBHOOK_RELEASE_MANAGEMENT }}
+          webhook-type: incoming-webhook
+          payload: |
+            text: "S3 to GitHub sync ${{ steps.sync-pr.outputs.pr-action }} ${{ steps.sync-pr.outputs.pr-url }} - it needs one maintainer approval and then merges itself."
+        if: steps.sync-pr.outputs.pr-url != ''
 
       - name: Committing staging changes
         env:

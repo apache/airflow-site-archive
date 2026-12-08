@@ -22,34 +22,54 @@ github:
     rebase: false
 
   pull_requests:
-    # allow auto-merge
-    allow_auto_merge: false
+    # s3-to-github.yml turns on auto-merge for its sync pull request, so approving it is all it takes.
+    allow_auto_merge: true
     # auto-delete head branches after being merged
     del_branch_on_merge: true
 
-# Enable branch protection once this is setteled
-#  protected_branches:
-#    main:
-#      required_pull_request_reviews:
-#        required_approving_review_count: 1
-#      required_linear_history: true
-#      required_conversation_resolution: true
-#      required_signatures: false
-
 # Do not spam devlist with PRs and issues - do it like main repo
   rulesets:
+    # No team anywhere in this file: the .asf.yaml tooling cannot read secret teams such as "root"
+    # (403 on the team lookup), and that failure stops every ruleset after it. A raw payload, so the
+    # bypass is the Write repository role (actor_id 4: the people with write access); rulesets
+    # cannot name individual users as bypass actors.
     - name: "Default Branch Protection"
-      type: branch
-      branches:
-        includes:
-          - "~DEFAULT_BRANCH"
-          - "release/*"
-          - "rel/*"
-        excludes: []
-      bypass_teams:
-        - root
-      restrict_deletion: true
-      restrict_force_push: true
+      target: branch
+      enforcement: active
+      conditions:
+        ref_name:
+          include:
+            - "~DEFAULT_BRANCH"
+            - "refs/heads/release/*"
+            - "refs/heads/rel/*"
+          exclude: []
+      bypass_actors:
+        - actor_id: 4
+          actor_type: RepositoryRole
+          bypass_mode: always
+      rules:
+        - type: deletion
+        - type: non_fast_forward
+    # Every change to main goes through a pull request that a maintainer other than its last pusher
+    # approved. No bypass actors, so the Write role cannot skip it. The live S3 sync
+    # (s3-to-github.yml) opens a pull request for the same reason; staging is not covered.
+    - name: "Require reviewed pull request on main"
+      target: branch
+      enforcement: active
+      conditions:
+        ref_name:
+          include:
+            - "~DEFAULT_BRANCH"
+          exclude: []
+      bypass_actors: []
+      rules:
+        - type: pull_request
+          parameters:
+            required_approving_review_count: 1
+            dismiss_stale_reviews_on_push: true
+            require_last_push_approval: true
+            require_code_owner_review: false
+            required_review_thread_resolution: false
 notifications:
   jobs: jobs@airflow.apache.org
   commits: commits@airflow.apache.org
