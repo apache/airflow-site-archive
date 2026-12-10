@@ -95,13 +95,10 @@ jobs:
           fi
 
       - name: "Install uv"
-        run: curl -LsSf https://astral.sh/uv/install.sh | sh
-
-      - name: Configure AWS credentials
-        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e  # v6.3.2
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
         with:
-          role-to-assume: arn:aws:iam::827901512104:role/airflow-site-archive-docs-${{ inputs.source }}
-          aws-region: us-east-2
+          version: "0.13.4"
+          enable-cache: false
 
       - name: Pre-process docs packages
         env:
@@ -150,7 +147,8 @@ jobs:
           fetch-depth: 1
           sparse-checkout: |
             ${{ steps.docs-packages-processed.outputs.sparse-checkout }}
-          persist-credentials: true
+          # The commit steps push with an explicit token URL, so the token stays out of .git/config.
+          persist-credentials: false
         if: steps.docs-packages-processed.outputs.docs-packages-processed != 'all'
 
       - name: >
@@ -159,11 +157,19 @@ jobs:
         with:
           path: ./cloned-airflow-site-archive
           fetch-depth: 1
-          persist-credentials: true
+          persist-credentials: false
         if: steps.docs-packages-processed.outputs.docs-packages-processed == 'all'
 
       - name: "Check space available"
         run: df -h
+
+      # Get the AWS credentials only now, so the tool installs and checkouts before never run
+      # with them.
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e  # v6.3.2
+        with:
+          role-to-assume: arn:aws:iam::827901512104:role/airflow-site-archive-docs-${{ inputs.source }}
+          aws-region: us-east-2
 
       - name: Syncing ${{ inputs.source }} (${{ inputs.document-packages }})
         env:
@@ -197,24 +203,16 @@ jobs:
           fetch-depth: 1
           persist-credentials: false
 
-      - name: "Install breeze"
-        run: uv tool install -e ./dev/breeze
-        working-directory: airflow
-
-      - name: "Generate back references for providers"
-        run: breeze release-management add-back-references all-providers
-        working-directory: airflow
-
-      - name: "Generate back references for apache-airflow"
-        run: breeze release-management add-back-references apache-airflow
-        working-directory: airflow
-
-      - name: "Generate back references for docker-stack"
-        run: breeze release-management add-back-references docker-stack
-        working-directory: airflow
-
-      - name: "Generate back references for helm-chart"
-        run: breeze release-management add-back-references helm-chart
+      # Breeze comes from apache/airflow main and installs its dependencies from PyPI, so it runs
+      # without the AWS credentials: it only rewrites files in the checkout.
+      - name: "Install breeze and generate back references"
+        run: |
+          unset AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_SESSION_TOKEN
+          uv tool install -e ./dev/breeze
+          breeze release-management add-back-references all-providers
+          breeze release-management add-back-references apache-airflow
+          breeze release-management add-back-references docker-stack
+          breeze release-management add-back-references helm-chart
         working-directory: airflow
 
       - name: Show files that will be committed

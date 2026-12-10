@@ -18,9 +18,12 @@
 # /// script
 # requires-python = ">=3.11"
 # dependencies = [
-#   "boto3>=1.38.11",
-#   "rich>=14.0.0",
+#   "boto3==1.44.22",
+#   "rich==15.0.0",
 # ]
+# [tool.uv]
+# # The sync runs with AWS credentials: resolve the same versions every run, not the newest on PyPI.
+# exclude-newer = "2026-12-10T00:00:00Z"
 # ///
 
 import argparse
