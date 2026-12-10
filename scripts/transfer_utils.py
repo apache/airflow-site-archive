@@ -133,7 +133,9 @@ class CommonTransferUtils:
         console.print(f"{file_to_delete}[green] Delete completed[/]")
 
 def convert_short_name_to_full_package_name(short_name: str) -> str:
-    if not short_name.startswith("apache-airflow-providers-") and short_name not in KNOWN_PACKAGES:
+    # Full names (apache-airflow*, helm-chart, docker-stack) are kept; anything else is a
+    # short provider name. The workflows' "Pre-process docs packages" steps use the same rule.
+    if not short_name.startswith("apache-airflow") and short_name not in KNOWN_PACKAGES:
         return f"apache-airflow-providers-{short_name.replace('.', '-')}"
     return short_name
 
