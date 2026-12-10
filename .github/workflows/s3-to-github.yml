@@ -188,15 +188,18 @@ jobs:
           PROCESSES: ${{ inputs.processes }}
           DOCUMENT_PACKAGES: ${{ inputs.document-packages }}
           SOURCE_LOCATION: ${{ steps.parameters.outputs.source-location }}
+          # The docs checkout may be the unreviewed staging branch: run uv from main's checkout
+          # and ignore any uv.toml, pyproject.toml or .python-version it finds.
+          UV_NO_CONFIG: "1"
         run: |
           set -x
           aws configure set default.s3.max_concurrent_requests 10
-          uv run "${GITHUB_WORKSPACE}/tooling/scripts/s3_to_github.py" \
+          uv run --no-project "${GITHUB_WORKSPACE}/tooling/scripts/s3_to_github.py" \
             --bucket-path ${SOURCE_LOCATION} \
-            --local-path ./docs-archive \
+            --local-path /mnt/cloned-airflow-site-archive/docs-archive \
             --document-packages "${DOCUMENT_PACKAGES}" \
             --processes "${PROCESSES}"
-        working-directory: /mnt/cloned-airflow-site-archive
+        working-directory: ${{ github.workspace }}/tooling
 
       - name: Syncing registry from ${{ inputs.source }}
         env:
@@ -236,16 +239,18 @@ jobs:
           PROCESSES: ${{ inputs.processes }}
           DOCUMENT_PACKAGES: ${{ inputs.document-packages }}
           SOURCE_LOCATION: ${{ steps.parameters.outputs.source-location }}
+          # See "Syncing" above: run uv outside the docs checkout and without its config files.
+          UV_NO_CONFIG: "1"
         run: |
           set -x
           aws configure set default.s3.max_concurrent_requests 10
-          uv run "${GITHUB_WORKSPACE}/tooling/scripts/github_to_s3.py" \
+          uv run --no-project "${GITHUB_WORKSPACE}/tooling/scripts/github_to_s3.py" \
             --bucket-path ${SOURCE_LOCATION} \
             --local-path /mnt/cloned-airflow-site-archive/docs-archive \
             --document-packages "${DOCUMENT_PACKAGES}" \
             --commit-ref "main" --sync-type full-sync --skip-delete \
             --processes ${PROCESSES}
-        working-directory: /mnt/cloned-airflow-site-archive
+        working-directory: ${{ github.workspace }}/tooling
         if: >
           inputs.sync-back-references == true && github.ref == 'refs/heads/main'
           && inputs.commit-changes == true
