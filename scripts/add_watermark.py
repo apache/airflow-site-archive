@@ -28,8 +28,8 @@
 # Copied from apache/airflow-site .github/scripts/add_watermark.py (7938161afe28), so that the
 # staging upload does not run code fetched at run time from another repository.
 
-import shutil
 import argparse
+import shutil
 from pathlib import Path
 
 from rich.console import Console
