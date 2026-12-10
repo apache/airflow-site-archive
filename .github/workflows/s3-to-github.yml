@@ -63,7 +63,7 @@ jobs:
     name: S3 to GitHub
     runs-on: ubuntu-latest
     # The AWS role of each bucket trusts only its environment, and the environment only main
-    # (docs-live) or main and staging (docs-staging): see .asf.yaml.
+    # (docs-live and docs-staging): see .asf.yaml.
     environment: docs-${{ inputs.source }}
     permissions:
       contents: write  # push synced docs to the sync branch (main) or to staging
@@ -106,8 +106,6 @@ jobs:
         id: docs-packages-processed
         run: |
           echo "sparse-checkout<<EOF" >> ${GITHUB_OUTPUT}
-          echo ".github" >> ${GITHUB_OUTPUT}
-          echo "scripts" >> ${GITHUB_OUTPUT}
           echo "registry-archive" >> ${GITHUB_OUTPUT}
           if [[ "${DOCUMENT_PACKAGES}" != "all" ]]; then
             echo "Preprocessing docs packages: ${DOCUMENT_PACKAGES}"
@@ -138,12 +136,25 @@ jobs:
           sudo mkdir -pv /mnt/cloned-airflow-site-archive && sudo chown -R "${USER}" /mnt/cloned-airflow-site-archive
           ln -sv /mnt/cloned-airflow-site-archive cloned-airflow-site-archive
 
+      # The workflow runs from main only (see .asf.yaml), so the scripts always come from main's
+      # reviewed code. The docs checkout below is content only: for a staging sync it is the
+      # staging branch, which anyone with write access can push to.
+      - name: "Checkout ${{ github.sha }} for scripts"
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          path: ./tooling
+          fetch-depth: 1
+          sparse-checkout: |
+            scripts
+          persist-credentials: false
+
       - name: >
-          Checkout (${{  inputs.commit-sha || github.sha }}) to /mnt/cloned-airflow-site-archive
+          Checkout ${{ inputs.source == 'staging' && 'staging' || github.sha }} to /mnt/cloned-airflow-site-archive
           with docs: ${{ steps.docs-packages-processed.outputs.docs-packages-processed }}
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           path: ./cloned-airflow-site-archive
+          ref: ${{ inputs.source == 'staging' && 'staging' || github.sha }}
           fetch-depth: 1
           sparse-checkout: |
             ${{ steps.docs-packages-processed.outputs.sparse-checkout }}
@@ -152,10 +163,11 @@ jobs:
         if: steps.docs-packages-processed.outputs.docs-packages-processed != 'all'
 
       - name: >
-          Checkout (${{  inputs.commit-sha || github.sha }}) to /mnt/cloned-airflow-site-archive (whole repo)
+          Checkout ${{ inputs.source == 'staging' && 'staging' || github.sha }} to /mnt/cloned-airflow-site-archive (whole repo)
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           path: ./cloned-airflow-site-archive
+          ref: ${{ inputs.source == 'staging' && 'staging' || github.sha }}
           fetch-depth: 1
           persist-credentials: false
         if: steps.docs-packages-processed.outputs.docs-packages-processed == 'all'
@@ -179,7 +191,7 @@ jobs:
         run: |
           set -x
           aws configure set default.s3.max_concurrent_requests 10
-          uv run ./scripts/s3_to_github.py \
+          uv run "${GITHUB_WORKSPACE}/tooling/scripts/s3_to_github.py" \
             --bucket-path ${SOURCE_LOCATION} \
             --local-path ./docs-archive \
             --document-packages "${DOCUMENT_PACKAGES}" \
@@ -227,17 +239,16 @@ jobs:
         run: |
           set -x
           aws configure set default.s3.max_concurrent_requests 10
-          uv run ./scripts/github_to_s3.py \
+          uv run "${GITHUB_WORKSPACE}/tooling/scripts/github_to_s3.py" \
             --bucket-path ${SOURCE_LOCATION} \
             --local-path /mnt/cloned-airflow-site-archive/docs-archive \
-            --document-packages "${DOCUMENTS_PACKAGES}" \
+            --document-packages "${DOCUMENT_PACKAGES}" \
             --commit-ref "main" --sync-type full-sync --skip-delete \
             --processes ${PROCESSES}
         working-directory: /mnt/cloned-airflow-site-archive
         if: >
-          inputs.sync-back-references == true && (
-             github.ref == 'refs/heads/main' || github.ref == 'refs/heads/staging'
-          ) && inputs.commit-changes == true
+          inputs.sync-back-references == true && github.ref == 'refs/heads/main'
+          && inputs.commit-changes == true
 
 
       - name: Open or update the live sync pull request
@@ -332,7 +343,8 @@ jobs:
           done
           exit 1
         working-directory: /mnt/cloned-airflow-site-archive
-        if: inputs.commit-changes == true && github.ref == 'refs/heads/staging' && inputs.source == 'staging'
+        # Run from main; the checkout above is the staging branch, so this commits onto staging.
+        if: inputs.commit-changes == true && github.ref == 'refs/heads/main' && inputs.source == 'staging'
 
       - name: Report the failure in #release-management
         uses: slackapi/slack-github-action@0bc3581177d9a0f8d555e07689384b376528e8fa  # v4.1.0

@@ -151,7 +151,8 @@ if __name__ == "__main__":
                 full_local_path = Path(f"{args.local_path}/{convert_short_name_to_full_package_name(_package)}")
             if full_local_path.exists():
                 console.print(f"[blue] Document package {_package} exists in bucket {args.bucket_path}.[/]")
-                packages_to_sync.append(_package)
+                # The folder name, so a short provider name syncs the folder that was found.
+                packages_to_sync.append(full_local_path.name)
             else:
                 console.print(f"[red] Document package {full_local_path} does not exist.[/]")
                 sys.exit(1)
