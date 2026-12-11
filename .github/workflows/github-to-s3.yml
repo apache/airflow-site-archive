@@ -63,7 +63,7 @@ jobs:
     name: GitHub to S3
     runs-on: ubuntu-latest
     # The AWS role of each bucket trusts only its environment, and the environment only main
-    # (docs-live) or main and staging (docs-staging): see .asf.yaml.
+    # (docs-live and docs-staging): see .asf.yaml.
     environment: docs-${{ inputs.destination }}
     permissions:
       contents: read
@@ -99,12 +99,6 @@ jobs:
             echo "sync-type=single-commit" >> ${GITHUB_OUTPUT}
           fi
           echo "commit-ref=${COMMIT_REFERENCE}" >> ${GITHUB_OUTPUT}
-
-      - name: Configure AWS credentials
-        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e  # v6.3.2
-        with:
-          role-to-assume: arn:aws:iam::827901512104:role/airflow-site-archive-docs-${{ inputs.destination }}
-          aws-region: us-east-2
 
       - name: Remove some stuff we don't need
         run: |
@@ -183,17 +177,22 @@ jobs:
           persist-credentials: false
         if: steps.docs-packages-processed.outputs.docs-packages-processed == 'all'
       - name: "Install uv"
-        run: curl -LsSf https://astral.sh/uv/install.sh | sh
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
+        with:
+          version: "0.13.4"
+          enable-cache: false
       - name: Add staging watermarks
-        # yamllint disable rule:line-length
         run: |
-          curl -sSf -o add_watermark.py https://raw.githubusercontent.com/apache/airflow-site/refs/heads/main/.github/scripts/add_watermark.py
-          chmod a+x add_watermark.py
-          mkdir -p images
-          curl -sSf -o images/staging.png https://raw.githubusercontent.com/apache/airflow-site/refs/heads/main/.github/scripts/images/staging.png
-          uv run add_watermark.py --pattern 'main.min*css' --folder /mnt/cloned-airflow-site-archive/ \
+          uv run ./scripts/add_watermark.py --pattern 'main.min*css' --folder /mnt/cloned-airflow-site-archive/ \
           --image-directory images --url-prefix /images
         if: inputs.destination == 'staging'
+      # Get the AWS credentials only now, so the steps before (tool installs, checkouts,
+      # watermarking) never run with them.
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e  # v6.3.2
+        with:
+          role-to-assume: arn:aws:iam::827901512104:role/airflow-site-archive-docs-${{ inputs.destination }}
+          aws-region: us-east-2
       - name: >
           Syncing ${{ steps.parameters.outputs.commit-ref }}: ${{ inputs.destination }}:
           ${{ steps.parameters.outputs.sync-type }} ${{ steps.docs-packages-processed.outputs.docs-packages-processed }}

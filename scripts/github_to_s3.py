@@ -18,9 +18,12 @@
 # /// script
 # requires-python = ">=3.11"
 # dependencies = [
-#   "boto3>=1.38.11",
-#   "rich>=14.0.0",
+#   "boto3==1.44.22",
+#   "rich==15.0.0",
 # ]
+# [tool.uv]
+# # The sync runs with AWS credentials: resolve the same versions every run, not the newest on PyPI.
+# exclude-newer = "2026-12-10T00:00:00Z"
 # ///
 
 import argparse
@@ -148,7 +151,8 @@ if __name__ == "__main__":
                 full_local_path = Path(f"{args.local_path}/{convert_short_name_to_full_package_name(_package)}")
             if full_local_path.exists():
                 console.print(f"[blue] Document package {_package} exists in bucket {args.bucket_path}.[/]")
-                packages_to_sync.append(_package)
+                # The folder name, so a short provider name syncs the folder that was found.
+                packages_to_sync.append(full_local_path.name)
             else:
                 console.print(f"[red] Document package {full_local_path} does not exist.[/]")
                 sys.exit(1)
