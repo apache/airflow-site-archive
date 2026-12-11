@@ -10,7 +10,7 @@
         <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1"><meta name="viewport" content="width=device-width, initial-scale=1" />
 
-        <title data-pagefind-weight="10.0">Tasks &mdash; Airflow 3.4.0 Documentation</title>
+        <title data-pagefind-weight="10.0">Tasks &mdash; Airflow 3.4.1 Documentation</title>
     <link rel="stylesheet" href="../_static/_gen/css/main.min.css" type="text/css" />
             <link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=b86133f3" />
             <link rel="stylesheet" type="text/css" href="../_static/_gen/css/main.min.css?v=b5695b71" />
@@ -18,7 +18,7 @@
             <link rel="stylesheet" type="text/css" href="../_static/_gen/css/main-custom.min.css?v=63a05bb6" />
             <link rel="stylesheet" type="text/css" href="../_static/css/pagefind.css" />
             <link rel="stylesheet" type="text/css" href="../_static/graphviz.css?v=4ae1632d" />
-            <link rel="stylesheet" type="text/css" href="../_static/sphinx-design.min.css?v=95c83b7e" />
+            <link rel="stylesheet" type="text/css" href="../_static/sphinx-design.min.css?v=6a604523" />
             <link rel="stylesheet" type="text/css" href="../_static/custom.css?v=b9dc6846" />
             <link rel="index" title="Index" href="../genindex.html" />
             <link rel="search" title="Search" href="../search.html" />
@@ -369,7 +369,7 @@
 <div id="docs-version-selector" class="docs-version-selector sidebar__version-selector">
     <a class="dropdown-toggle" href="#" id="versionDropdown" role="button" data-bs-toggle="dropdown" aria-haspopup="true"
        aria-expanded="false">
-        <span class="version-label">Version: </span><span class="version">3.4.0</span>
+        <span class="version-label">Version: </span><span class="version">3.4.1</span>
     </a>
     <div class="dropdown-menu" aria-labelledby="versionDropdown">
         <div class="version-filter-wrapper">
@@ -515,7 +515,7 @@
 <div id="docs-version-selector" class="docs-version-selector sidebar__version-selector">
     <a class="dropdown-toggle" href="#" id="versionDropdown" role="button" data-bs-toggle="dropdown" aria-haspopup="true"
        aria-expanded="false">
-        <span class="version-label">Version: </span><span class="version">3.4.0</span>
+        <span class="version-label">Version: </span><span class="version">3.4.1</span>
     </a>
     <div class="dropdown-menu" aria-labelledby="versionDropdown">
         <div class="version-filter-wrapper">
@@ -766,8 +766,48 @@ Same definition applies to <em>downstream</em> task, which needs to be a direct 
 <li><p><code class="docutils literal notranslate"><span class="pre">awaiting_input</span></code>: The task is a <a class="reference internal" href="../tutorial/hitl.html"><span class="doc">Human-in-the-loop</span></a> task waiting for a human response. It is managed by the scheduler and uses neither a worker slot nor the triggerer.</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">removed</span></code>: The task has vanished from the Dag since the run started</p></li>
 </ul>
-<img alt="../_images/diagram_task_lifecycle.png" src="../_images/diagram_task_lifecycle.png" />
-<p>Ideally, a task should flow from <code class="docutils literal notranslate"><span class="pre">none</span></code>, to <code class="docutils literal notranslate"><span class="pre">scheduled</span></code>, to <code class="docutils literal notranslate"><span class="pre">queued</span></code>, to <code class="docutils literal notranslate"><span class="pre">running</span></code>, and finally to <code class="docutils literal notranslate"><span class="pre">success</span></code>.</p>
+<section id="how-a-task-instance-moves-between-states">
+<span id="concepts-task-lifecycle"></span><h3>How a Task Instance moves between states<a class="headerlink" href="#how-a-task-instance-moves-between-states" title="Link to this heading"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24" fill="currentColor"><path d="M3.9 12c0-1.71 1.39-3.1 3.1-3.1h4V7H7c-2.76 0-5 2.24-5 5s2.24 5 5 5h4v-1.9H7c-1.71 0-3.1-1.39-3.1-3.1zM8 13h8v-2H8v2zm9-6h-4v1.9h4c1.71 0 3.1 1.39 3.1 3.1s-1.39 3.1-3.1 3.1h-4V17h4c2.76 0 5-2.24 5-5s-2.24-5-5-5z"/></svg></a></h3>
+<p>Ideally, a task should flow from <code class="docutils literal notranslate"><span class="pre">none</span></code>, to <code class="docutils literal notranslate"><span class="pre">scheduled</span></code>, to <code class="docutils literal notranslate"><span class="pre">queued</span></code>, to <code class="docutils literal notranslate"><span class="pre">running</span></code>, and finally to <code class="docutils literal notranslate"><span class="pre">success</span></code>.
+The scheduler makes every decision before a task runs and hands it to the executor, a worker runs it, and the
+triggerer watches deferred tasks. The diagrams below show the main path, deferred tasks, the other ways a task can
+wait without holding a worker slot, and what clearing a task does. The colours match the task states in the UI.</p>
+<a class="mermaid-diagram" href="../_images/mermaid-4d8a2e4b44711ed38e46a119e53270e12ec1ca72.svg" title="Open the diagram at full size" style="display: block; cursor: zoom-in"><object data="../_images/mermaid-4d8a2e4b44711ed38e46a119e53270e12ec1ca72.svg" type="image/svg+xml" style="display: block; max-width: 100%; height: auto; pointer-events: none"><p class="warning">Main path. none goes to scheduled when its dependencies are met, then queued, then running. A running task
+ends in success, failed or skipped, or goes to up_for_retry and back to scheduled. Before it runs, a task
+can also become upstream_failed, skipped or removed, and a removed task goes back to none when it is added
+back to the Dag. A running task can also wait without a worker in deferred, awaiting_input or
+up_for_reschedule; the diagrams below show where each of them goes next.</p></object></a>
+<p><code class="docutils literal notranslate"><span class="pre">success</span></code>, <code class="docutils literal notranslate"><span class="pre">failed</span></code>, <code class="docutils literal notranslate"><span class="pre">skipped</span></code>, <code class="docutils literal notranslate"><span class="pre">upstream_failed</span></code> and <code class="docutils literal notranslate"><span class="pre">removed</span></code> are final states. A task in one of them runs
+again only when it is cleared or, for <code class="docutils literal notranslate"><span class="pre">removed</span></code>, when the task is added back to the Dag. Its state can still change
+without a run, for example when it is marked by hand or when the task is removed from the Dag. A <code class="docutils literal notranslate"><span class="pre">scheduled</span></code> task
+waits for a free slot before it is queued. A <code class="docutils literal notranslate"><span class="pre">queued</span></code> task that no worker starts in time goes back to <code class="docutils literal notranslate"><span class="pre">scheduled</span></code>,
+and fails if that keeps happening (see <a class="reference internal" href="../troubleshooting.html#troubleshooting-task-stuck-queued"><span class="std std-ref">Task stuck in queued state</span></a>). A task with nothing to run, such as a
+bare <code class="docutils literal notranslate"><span class="pre">EmptyOperator</span></code>, goes straight from <code class="docutils literal notranslate"><span class="pre">none</span></code> to <code class="docutils literal notranslate"><span class="pre">success</span></code>. Each time a task comes back to the scheduler, for
+example after a retry delay, the scheduler makes the same decisions as for a new task, so it can still end up
+<code class="docutils literal notranslate"><span class="pre">upstream_failed</span></code>, <code class="docutils literal notranslate"><span class="pre">skipped</span></code> or <code class="docutils literal notranslate"><span class="pre">removed</span></code>.</p>
+<p>A <a class="reference internal" href="../authoring-and-scheduling/deferring.html"><span class="doc">deferred</span></a> task waits for a trigger in the triggerer and holds no worker
+slot. When the trigger fires, errors or times out, the task resumes on a worker, unless the trigger
+<a class="reference internal" href="../authoring-and-scheduling/deferring.html#deferring-exiting-from-trigger"><span class="std std-ref">ends the task itself</span></a>. A task that starts in the triggerer
+(<code class="docutils literal notranslate"><span class="pre">start_from_trigger</span></code>) is deferred by the scheduler before it runs on a worker, and again after each retry delay or
+reschedule.</p>
+<a class="mermaid-diagram" href="../_images/mermaid-0662b4b931861bc736d90ec49c336189c29f847e.svg" title="Open the diagram at full size" style="display: block; cursor: zoom-in"><object data="../_images/mermaid-0662b4b931861bc736d90ec49c336189c29f847e.svg" type="image/svg+xml" style="display: block; max-width: 100%; height: auto; pointer-events: none"><p class="warning">Deferred tasks. none goes to deferred when the task starts in the triggerer, and running goes to deferred
+when the task defers. A deferred task goes to scheduled when the trigger fires, errors or times out, or the
+trigger ends it as success, failed, up_for_retry or skipped.</p></object></a>
+<p>Two other states also wait without holding a worker slot: a <a class="reference internal" href="../tutorial/hitl.html"><span class="doc">Human-in-the-loop</span></a> task waiting
+for a person to answer, and a task that will run again later, such as a <a class="reference internal" href="sensors.html"><span class="doc">sensor</span></a> in <code class="docutils literal notranslate"><span class="pre">reschedule</span></code>
+mode or a task whose <a class="reference internal" href="#concepts-retry-policies-reschedule"><span class="std std-ref">retry policy reschedules it</span></a>.</p>
+<a class="mermaid-diagram" href="../_images/mermaid-2c89eeb36949d9245b9a9c0cd14c8737a2c78063.svg" title="Open the diagram at full size" style="display: block; cursor: zoom-in"><object data="../_images/mermaid-2c89eeb36949d9245b9a9c0cd14c8737a2c78063.svg" type="image/svg+xml" style="display: block; max-width: 100%; height: auto; pointer-events: none"><p class="warning">Waiting for a person or for later. running goes to awaiting_input when the task asks a person, and back to
+scheduled when it is answered or times out. running goes to up_for_reschedule when a sensor or retry policy
+reschedules it, and back to scheduled when the reschedule time is reached.</p></object></a>
+<p>Clearing a task runs it again as a new try, with its retries reset. The earlier try, with its logs, stays in the
+task’s history. A task that is cleared while it runs goes through <code class="docutils literal notranslate"><span class="pre">restarting</span></code> until that try is stopped. Clearing
+a task that is waiting, such as a deferred one, also sends it back to <code class="docutils literal notranslate"><span class="pre">none</span></code>. If the Dag run had already
+finished, clearing one of its tasks puts the run back to <code class="docutils literal notranslate"><span class="pre">queued</span></code>.</p>
+<a class="mermaid-diagram" href="../_images/mermaid-13c7a29f9abb6256f1f644f700dc91cc4b1bb48c.svg" title="Open the diagram at full size" style="display: block; cursor: zoom-in"><object data="../_images/mermaid-13c7a29f9abb6256f1f644f700dc91cc4b1bb48c.svg" type="image/svg+xml" style="display: block; max-width: 100%; height: auto; pointer-events: none"><p class="warning">Clearing. A finished task in try 1 goes to none as try 2 with its retries reset. A running task in try 1
+goes to restarting, then to none as try 2 once try 1 is stopped.</p></object></a>
+<p>You can also mark a task <code class="docutils literal notranslate"><span class="pre">success</span></code>, <code class="docutils literal notranslate"><span class="pre">failed</span></code> or <code class="docutils literal notranslate"><span class="pre">skipped</span></code> by hand from the UI; marking a task as
+skipped is described in <a class="reference internal" href="#concepts-task-mark-as-skipped"><span class="std std-ref">Marking a Task Instance as skipped</span></a>.</p>
+</section>
 <section id="marking-a-task-instance-as-skipped">
 <span id="concepts-task-mark-as-skipped"></span><h3>Marking a Task Instance as skipped<a class="headerlink" href="#marking-a-task-instance-as-skipped" title="Link to this heading"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24" fill="currentColor"><path d="M3.9 12c0-1.71 1.39-3.1 3.1-3.1h4V7H7c-2.76 0-5 2.24-5 5s2.24 5 5 5h4v-1.9H7c-1.71 0-3.1-1.39-3.1-3.1zM8 13h8v-2H8v2zm9-6h-4v1.9h4c1.71 0 3.1 1.39 3.1 3.1s-1.39 3.1-3.1 3.1h-4V17h4c2.76 0 5-2.24 5-5s-2.24-5-5-5z"/></svg></a></h3>
 <p>From the UI, an operator can mark a Task Instance as <code class="docutils literal notranslate"><span class="pre">skipped</span></code> to record that it was intentionally not
@@ -1339,6 +1379,7 @@ many reasons, including:</p>
 <li><a class="reference internal" href="#">Tasks</a><ul>
 <li><a class="reference internal" href="#relationships">Relationships</a></li>
 <li><a class="reference internal" href="#task-instances">Task Instances</a><ul>
+<li><a class="reference internal" href="#how-a-task-instance-moves-between-states">How a Task Instance moves between states</a></li>
 <li><a class="reference internal" href="#marking-a-task-instance-as-skipped">Marking a Task Instance as skipped</a></li>
 <li><a class="reference internal" href="#relationship-terminology">Relationship Terminology</a></li>
 </ul>
@@ -1583,14 +1624,14 @@ many reasons, including:</p>
     <script src="../_static/_gen/external/js/jquery-3.4.1.min.js" integrity="sha256-CSXorXvZcTkaix6Yvo6HppcZGetbYMGWSFlBw8HfCJo=" crossorigin="anonymous"></script>
     <script src="../_static/_gen/external/js/popper-2.11.8.min.js"></script>
     <script src="../_static/_gen/external/js/bootstrap-5.3.3.min.js"></script>
-        <script src="../_static/documentation_options.js?v=b0e360d0"></script>
+        <script src="../_static/documentation_options.js?v=149be4c9"></script>
         <script src="../_static/doctools.js?v=fd6eb6e6"></script>
         <script src="../_static/sphinx_highlight.js?v=6ffebe34"></script>
         <script src="../_static/clipboard.min.js?v=a7894cd8"></script>
         <script src="../_static/copybutton.js?v=f281be69"></script>
         <script src="../_static/js/globaltoc.js?v=32f50df6"></script>
         <script src="../_static/js/search.js"></script>
-        <script src="../_static/design-tabs.js?v=f930bc37"></script>
+        <script data-sd-tabs-storage-prefix="sphinx-design-tab-id-" src="../_static/design-tabs.js?v=fcb327ea"></script>
         <script src="../_static/gh-jira-links.js?v=9b74931d"></script>
         <script src="../_static/redirects.js?v=d018728f"></script>
 </body>
