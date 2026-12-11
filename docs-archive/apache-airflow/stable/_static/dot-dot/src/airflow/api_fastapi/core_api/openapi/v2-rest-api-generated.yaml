@@ -1965,6 +1965,12 @@ paths:
       description: 'Test an API connection.
 
 
+        Send only ``connection_id`` to test the stored connection as it is, or a complete
+        connection to
+
+        test it exactly as given.
+
+
         This method first creates an in-memory transient conn_id & exports that to
         an env var,
 
@@ -1977,7 +1983,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/ConnectionBody'
+              $ref: '#/components/schemas/ConnectionTestBody'
         required: true
       responses:
         '200':
@@ -1998,8 +2004,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/HTTPExceptionResponse'
-        '400':
-          description: Bad Request
+        '404':
+          description: Not Found
           content:
             application/json:
               schema:
@@ -3380,19 +3386,10 @@ paths:
         up yet.
 
 
-        A bundle is visible to a user who can read at least one Dag recorded against
-        it. A bundle
+        Needs ``AccessView.DAG_BUNDLES``. In a multi-team deployment it is checked
+        against each
 
-        holding no registered Dag at all has nothing to authorize against, so it is
-        listed only for a
-
-        user holding the admin-by-default ``AccessView.IMPORT_ERRORS_ALL`` for that
-        bundle''s team --
-
-        the same view, scoped the same way, that governs import errors for a file
-        that never
-
-        registered a Dag.'
+        bundle''s team, and bundles of a team the caller cannot see are left out.'
       operationId: get_dag_bundles
       security:
       - OAuth2PasswordBearer: []
@@ -3511,16 +3508,14 @@ paths:
       description: 'List the files in a Dag bundle, ordered by path.
 
 
-        A file is listed when the caller can read at least one Dag it defines. A file
-        that recorded an
+        Every file the bundle holds is listed, with counts covering the whole file:
+        the bundle is
 
-        import error without registering any Dag is listed too, on the same admin-by-default
-        terms as
+        authorized as a unit, so its contents are not narrowed to the Dags the caller
+        may read. What a
 
-        ``GET /importErrors`` -- a file that fails before defining a Dag has no Dag
-        to authorize on,
-
-        and it is the case this page most needs to show.
+        file''s Dags contain, and the text of its import error, stay behind their
+        own permissions.
 
 
         ``dag_count`` counts live Dags only. Dag rows are never deleted: a file that
@@ -3825,7 +3820,13 @@ paths:
       tags:
       - DagWarning
       summary: List Dag Warnings
-      description: Get a list of Dag warnings.
+      description: 'Get a list of Dag warnings.
+
+
+        Some warnings are computed for a whole Dag file rather than for a single Dag.
+
+        Their message is replaced with a placeholder when the file also defines Dags
+        the user cannot read.'
       operationId: list_dag_warnings
       security:
       - OAuth2PasswordBearer: []
@@ -4816,7 +4817,28 @@ paths:
       tags:
       - Event Log
       summary: Get Event Logs
-      description: Get all Event Logs.
+      description: 'Get all Event Logs.
+
+
+        Supports two pagination modes:
+
+
+        **Offset (default):** use `limit` and `offset` query parameters. Returns `total_entries`.
+
+
+        **Cursor:** pass `cursor` (empty string for the first page, then `next_cursor`
+        from the response).
+
+        When `cursor` is provided, `offset` is ignored and `total_entries` is capped
+        at
+
+        `total_entries_limit` (a value equal to that limit means at least that many
+        events match).
+
+        ``next_cursor`` is ``null`` when there are no more pages; ``previous_cursor``
+        is ``null`` on
+
+        the first page.'
       operationId: get_event_logs
       security:
       - OAuth2PasswordBearer: []
@@ -4840,6 +4862,20 @@ paths:
             minimum: -1
           - type: 'null'
           title: Region Index
+      - name: cursor
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: Cursor for keyset-based pagination. Pass an empty string for
+            the first page, then use ``next_cursor`` from the response. When ``cursor``
+            is provided, ``offset`` is ignored.
+          title: Cursor
+        description: Cursor for keyset-based pagination. Pass an empty string for
+          the first page, then use ``next_cursor`` from the response. When ``cursor``
+          is provided, ``offset`` is ignored.
       - name: limit
         in: query
         required: false
@@ -12585,6 +12621,17 @@ components:
             format: uuid
           - type: 'null'
           title: Source Task Instance Id
+        source_region_id:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+          title: Source Region Id
+        source_region_index:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Source Region Index
         created_dagruns:
           items:
             $ref: '#/components/schemas/DagRunAssetReference'
@@ -14401,6 +14448,73 @@ components:
       - team_name
       title: ConnectionResponse
       description: Connection serializer for responses.
+    ConnectionTestBody:
+      properties:
+        connection_id:
+          type: string
+          maxLength: 200
+          pattern: ^[\w.-]+$
+          title: Connection Id
+        conn_type:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Conn Type
+        description:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Description
+        host:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Host
+        login:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Login
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Schema
+        port:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Port
+        password:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Password
+        extra:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Extra
+        team_name:
+          anyOf:
+          - type: string
+            maxLength: 50
+          - type: 'null'
+          title: Team Name
+      additionalProperties: false
+      type: object
+      required:
+      - connection_id
+      title: ConnectionTestBody
+      description: 'Connection to test.
+
+
+        Either only ``connection_id``, to test the stored connection as it is, or
+        a complete
+
+        connection, tested exactly as given. A stored connection''s secrets are never
+
+        combined with a connection supplied in the request.'
     ConnectionTestQueuedResponse:
       properties:
         token:
@@ -15616,8 +15730,9 @@ components:
           - type: string
           - type: 'null'
           title: Bundle Url
-          description: A link to view the bundle at ``version``, when one is configured
-            and the caller may read Dag versions.
+          description: A link to view the bundle at ``version``. Null when the bundle
+            has no URL template, when the template needs a version and the bundle
+            has not been refreshed yet, or when the template cannot be rendered.
         team_name:
           anyOf:
           - type: string
@@ -15625,18 +15740,15 @@ components:
           title: Team Name
           description: The team owning the bundle, in a multi-team deployment.
         import_error_count:
-          anyOf:
-          - type: integer
-          - type: 'null'
+          type: integer
           title: Import Error Count
-          description: Number of Dag import errors recorded against this bundle that
-            the caller is permitted to see, counted on the same terms as ``GET /importErrors``.
-            Null when the caller may not read import errors.
+          description: Number of Dag import errors recorded against the bundle. Reading
+            the errors themselves is authorized separately, through ``GET /importErrors``.
         dag_count:
           type: integer
           title: Dag Count
-          description: Number of live Dags recorded against the bundle that the caller
-            is permitted to see, counted on the same terms as ``GET /dags``.
+          description: Number of live Dags recorded against the bundle, including
+            Dags the caller may not read.
       type: object
       required:
       - name
@@ -15673,7 +15785,8 @@ components:
         dag_count:
           type: integer
           title: Dag Count
-          description: Number of live Dags the file defines that the caller may read.
+          description: Number of live Dags the file defines, including Dags the caller
+            may not read.
         last_parsed_time:
           anyOf:
           - type: string
@@ -15689,13 +15802,11 @@ components:
           title: Last Parse Duration
           description: How long the last successful parse of the file took, in seconds.
         import_error_count:
-          anyOf:
-          - type: integer
-          - type: 'null'
+          type: integer
           title: Import Error Count
           description: Number of import errors recorded against the file, which is
-            at most one. Null when the caller may not read import errors -- deliberately
-            not zero, which would read as a file with nothing wrong.
+            at most one. Reading the error itself is authorized separately, through
+            ``GET /importErrors``.
       type: object
       required:
       - relative_fileloc
@@ -15738,8 +15849,9 @@ components:
           - type: string
           - type: 'null'
           title: Bundle Url
-          description: A link to view the bundle at ``version``, when one is configured
-            and the caller may read Dag versions.
+          description: A link to view the bundle at ``version``. Null when the bundle
+            has no URL template, when the template needs a version and the bundle
+            has not been refreshed yet, or when the template cannot be rendered.
         team_name:
           anyOf:
           - type: string
@@ -15747,13 +15859,10 @@ components:
           title: Team Name
           description: The team owning the bundle, in a multi-team deployment.
         import_error_count:
-          anyOf:
-          - type: integer
-          - type: 'null'
+          type: integer
           title: Import Error Count
-          description: Number of Dag import errors recorded against this bundle that
-            the caller is permitted to see, counted on the same terms as ``GET /importErrors``.
-            Null when the caller may not read import errors.
+          description: Number of Dag import errors recorded against the bundle. Reading
+            the errors themselves is authorized separately, through ``GET /importErrors``.
       type: object
       required:
       - name
@@ -16265,6 +16374,7 @@ components:
       type: string
       enum:
       - asset conflict
+      - asset partition pending
       - duplicate dag id
       - non-existent pool
       - runtime varying value
@@ -16336,12 +16446,37 @@ components:
         total_entries:
           type: integer
           title: Total Entries
+          description: Number of matching items. For offset pagination this is the
+            exact total. For cursor pagination it is capped at ``total_entries_limit``;
+            a value equal to that limit means at least that many items match.
+        total_entries_limit:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Total Entries Limit
+          description: Cap applied to ``total_entries`` under cursor pagination. ``null``
+            for offset pagination, where ``total_entries`` is exact.
+        next_cursor:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Next Cursor
+          description: Token pointing to the next page. Populated for cursor pagination,
+            ``null`` when using offset pagination or when there is no next page.
+        previous_cursor:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Previous Cursor
+          description: Token pointing to the previous page. Populated for cursor pagination,
+            ``null`` when using offset pagination or when on the first page.
       type: object
       required:
       - event_logs
       - total_entries
       title: EventLogCollectionResponse
-      description: Event Log Collection Response.
+      description: Event Log collection response supporting both offset and cursor
+        pagination.
     EventLogResponse:
       properties:
         event_log_id:
@@ -16482,6 +16617,12 @@ components:
           anyOf:
           - $ref: '#/components/schemas/PluginAppliesToResponse'
           - type: 'null'
+        show_icon_with_label:
+          anyOf:
+          - type: boolean
+          - type: 'null'
+          title: Show Icon With Label
+          default: false
         href:
           type: string
           title: Href
@@ -17643,6 +17784,12 @@ components:
           anyOf:
           - $ref: '#/components/schemas/PluginAppliesToResponse'
           - type: 'null'
+        show_icon_with_label:
+          anyOf:
+          - type: boolean
+          - type: 'null'
+          title: Show Icon With Label
+          default: false
         bundle_url:
           type: string
           title: Bundle Url

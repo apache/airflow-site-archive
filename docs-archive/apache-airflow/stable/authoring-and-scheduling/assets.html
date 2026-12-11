@@ -10,7 +10,7 @@
         <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1"><meta name="viewport" content="width=device-width, initial-scale=1" />
 
-        <title data-pagefind-weight="10.0">Asset Definitions &mdash; Airflow 3.4.0 Documentation</title>
+        <title data-pagefind-weight="10.0">Asset Definitions &mdash; Airflow 3.4.1 Documentation</title>
     <link rel="stylesheet" href="../_static/_gen/css/main.min.css" type="text/css" />
             <link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=b86133f3" />
             <link rel="stylesheet" type="text/css" href="../_static/_gen/css/main.min.css?v=b5695b71" />
@@ -18,7 +18,7 @@
             <link rel="stylesheet" type="text/css" href="../_static/_gen/css/main-custom.min.css?v=63a05bb6" />
             <link rel="stylesheet" type="text/css" href="../_static/css/pagefind.css" />
             <link rel="stylesheet" type="text/css" href="../_static/graphviz.css?v=4ae1632d" />
-            <link rel="stylesheet" type="text/css" href="../_static/sphinx-design.min.css?v=95c83b7e" />
+            <link rel="stylesheet" type="text/css" href="../_static/sphinx-design.min.css?v=6a604523" />
             <link rel="stylesheet" type="text/css" href="../_static/custom.css?v=b9dc6846" />
             <link rel="index" title="Index" href="../genindex.html" />
             <link rel="search" title="Search" href="../search.html" />
@@ -369,7 +369,7 @@
 <div id="docs-version-selector" class="docs-version-selector sidebar__version-selector">
     <a class="dropdown-toggle" href="#" id="versionDropdown" role="button" data-bs-toggle="dropdown" aria-haspopup="true"
        aria-expanded="false">
-        <span class="version-label">Version: </span><span class="version">3.4.0</span>
+        <span class="version-label">Version: </span><span class="version">3.4.1</span>
     </a>
     <div class="dropdown-menu" aria-labelledby="versionDropdown">
         <div class="version-filter-wrapper">
@@ -509,7 +509,7 @@
 <div id="docs-version-selector" class="docs-version-selector sidebar__version-selector">
     <a class="dropdown-toggle" href="#" id="versionDropdown" role="button" data-bs-toggle="dropdown" aria-haspopup="true"
        aria-expanded="false">
-        <span class="version-label">Version: </span><span class="version">3.4.0</span>
+        <span class="version-label">Version: </span><span class="version">3.4.1</span>
     </a>
     <div class="dropdown-menu" aria-labelledby="versionDropdown">
         <div class="version-filter-wrapper">
@@ -1307,6 +1307,49 @@ including <code class="docutils literal notranslate"><span class="pre">partition
 </pre></div>
 </div>
 </section>
+<section id="monitoring-pending-partitioned-dag-runs">
+<span id="monitor-pending-asset-partitions"></span><h3>Monitoring pending partitioned Dag runs<a class="headerlink" href="#monitoring-pending-partitioned-dag-runs" title="Link to this heading"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24" fill="currentColor"><path d="M3.9 12c0-1.71 1.39-3.1 3.1-3.1h4V7H7c-2.76 0-5 2.24-5 5s2.24 5 5 5h4v-1.9H7c-1.71 0-3.1-1.39-3.1-3.1zM8 13h8v-2H8v2zm9-6h-4v1.9h4c1.71 0 3.1 1.39 3.1 3.1s-1.39 3.1-3.1 3.1h-4V17h4c2.76 0 5-2.24 5-5s-2.24-5-5-5z"/></svg></a></h3>
+<p>When required asset inputs are incomplete, Airflow tracks a pending partitioned Dag
+run before creating the Dag run itself. To warn when this wait exceeds your expectations,
+set <code class="docutils literal notranslate"><span class="pre">pending_partitioned_dag_run_timeout</span></code> in the <code class="docutils literal notranslate"><span class="pre">[scheduler]</span></code> section.
+The value is a JSON object mapping exact consumer Dag IDs to positive, finite numbers
+of seconds. Keys identify the consuming Dags, not asset names or URIs. The default,
+<code class="docutils literal notranslate"><span class="pre">{}</span></code>, disables monitoring. For example, in <code class="docutils literal notranslate"><span class="pre">airflow.cfg</span></code>:</p>
+<div class="highlight-ini notranslate"><div class="highlight"><pre><span></span><span class="k">[scheduler]</span>
+<span class="na">pending_partitioned_dag_run_timeout</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s">{"clean_and_combine_player_stats": 7200}</span>
+</pre></div>
+</div>
+<p>Use the same setting on every scheduler. For each configured, active partitioned Dag,
+the scheduler adds a warning when its oldest pending partitioned Dag run is strictly
+older than the configured threshold. It reports how many partitioned Dag runs are
+pending and when the oldest became pending. Several pending runs can share a partition key.</p>
+<p>The warning reports the length of the wait, not its cause. Check both the Dag’s asset
+inputs and the scheduler’s pending partition backlog: older pending runs from other
+Dags can occupy the scheduler’s evaluation window and delay an otherwise ready partition.</p>
+<p>To view <strong>Pending partitioned Dag runs</strong> in the UI, open <strong>Dags → the affected Dag → Overview</strong>
+and click the warning icon before the breadcrumb. This works before any Dag run exists;
+the warning is not shown on Dag list rows or cards. It is also available through
+<code class="docutils literal notranslate"><span class="pre">GET</span> <span class="pre">/api/v2/dagWarnings</span></code> with <code class="docutils literal notranslate"><span class="pre">warning_type=asset</span> <span class="pre">partition</span> <span class="pre">pending</span></code> in the
+<a class="reference internal" href="../stable-rest-api-ref.html"><span class="doc">REST API</span></a>.</p>
+<p>Age is measured from when the pending partitioned Dag run was first recorded. Choose a
+threshold that allows for expected upstream delays and rollup windows. Paused, draining,
+and stale Dags are excluded. Time spent paused is still included in the age, so a resumed
+Dag can warn on its first check.</p>
+<p>Each scheduler checks up to 100 Dag IDs every 60 seconds, rotating through configured
+Dags and Dags with an existing warning. Updates are eventually consistent: with more
+than 100 Dags, a full pass takes multiple checks. The warning clears on the next check
+of that Dag when no pending partitioned Dag runs exceed the threshold, the Dag becomes ineligible,
+or its policy is removed.</p>
+<p>Invalid configuration errors identify the offending entry. Each scheduler also checks
+up to 100 previously unchecked configured Dag IDs per poll and logs IDs that do not
+match a registered Dag. Check for typos, or whether the Dag has been parsed yet.
+These diagnostics do not stop monitoring valid Dags. An ID is checked again after
+it is removed from the policy and re-added, or when the scheduler restarts.</p>
+<p>This advisory warning does not send notifications or recover inputs automatically.
+It only monitors existing pending partitioned Dag runs. When none exists, it cannot
+detect stale assets, missed expected runs, or progress already removed after a Dag
+definition change. Use separate freshness or expected-cadence monitoring for these cases.</p>
+</section>
 <section id="rollup-mappers">
 <h3>Rollup mappers<a class="headerlink" href="#rollup-mappers" title="Link to this heading"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24" fill="currentColor"><path d="M3.9 12c0-1.71 1.39-3.1 3.1-3.1h4V7H7c-2.76 0-5 2.24-5 5s2.24 5 5 5h4v-1.9H7c-1.71 0-3.1-1.39-3.1-3.1zM8 13h8v-2H8v2zm9-6h-4v1.9h4c1.71 0 3.1 1.39 3.1 3.1s-1.39 3.1-3.1 3.1h-4V17h4c2.76 0 5-2.24 5-5s-2.24-5-5-5z"/></svg></a></h3>
 <div class="versionadded">
@@ -1325,15 +1368,22 @@ view so operators can see progress.</p>
 <a class="reference external" href="/docs/task-sdk/stable/api.html#airflow.sdk.DayWindow" title="(in Apache Airflow Task SDK v1.5.0)"><code class="xref py py-class docutils literal notranslate"><span class="pre">DayWindow</span></code></a> (twenty-four hours per day),
 <a class="reference external" href="/docs/task-sdk/stable/api.html#airflow.sdk.WeekWindow" title="(in Apache Airflow Task SDK v1.5.0)"><code class="xref py py-class docutils literal notranslate"><span class="pre">WeekWindow</span></code></a> (seven days per week),
 <a class="reference external" href="/docs/task-sdk/stable/api.html#airflow.sdk.MonthWindow" title="(in Apache Airflow Task SDK v1.5.0)"><code class="xref py py-class docutils literal notranslate"><span class="pre">MonthWindow</span></code></a>, <a class="reference external" href="/docs/task-sdk/stable/api.html#airflow.sdk.QuarterWindow" title="(in Apache Airflow Task SDK v1.5.0)"><code class="xref py py-class docutils literal notranslate"><span class="pre">QuarterWindow</span></code></a>, and
-<a class="reference external" href="/docs/task-sdk/stable/api.html#airflow.sdk.YearWindow" title="(in Apache Airflow Task SDK v1.5.0)"><code class="xref py py-class docutils literal notranslate"><span class="pre">YearWindow</span></code></a>. Pair each window with an upstream mapper that
-decodes to the same temporal grain — for example
-<a class="reference external" href="/docs/task-sdk/stable/api.html#airflow.sdk.StartOfHourMapper" title="(in Apache Airflow Task SDK v1.5.0)"><code class="xref py py-class docutils literal notranslate"><span class="pre">StartOfHourMapper</span></code></a> with <a class="reference external" href="/docs/task-sdk/stable/api.html#airflow.sdk.DayWindow" title="(in Apache Airflow Task SDK v1.5.0)"><code class="xref py py-class docutils literal notranslate"><span class="pre">DayWindow</span></code></a>.</p>
+<a class="reference external" href="/docs/task-sdk/stable/api.html#airflow.sdk.YearWindow" title="(in Apache Airflow Task SDK v1.5.0)"><code class="xref py py-class docutils literal notranslate"><span class="pre">YearWindow</span></code></a>. Pair each window with the upstream mapper of the
+same downstream period — <a class="reference external" href="/docs/task-sdk/stable/api.html#airflow.sdk.StartOfHourMapper" title="(in Apache Airflow Task SDK v1.5.0)"><code class="xref py py-class docutils literal notranslate"><span class="pre">StartOfHourMapper</span></code></a> with
+<a class="reference external" href="/docs/task-sdk/stable/api.html#airflow.sdk.HourWindow" title="(in Apache Airflow Task SDK v1.5.0)"><code class="xref py py-class docutils literal notranslate"><span class="pre">HourWindow</span></code></a>, <a class="reference external" href="/docs/task-sdk/stable/api.html#airflow.sdk.StartOfDayMapper" title="(in Apache Airflow Task SDK v1.5.0)"><code class="xref py py-class docutils literal notranslate"><span class="pre">StartOfDayMapper</span></code></a> with
+<a class="reference external" href="/docs/task-sdk/stable/api.html#airflow.sdk.DayWindow" title="(in Apache Airflow Task SDK v1.5.0)"><code class="xref py py-class docutils literal notranslate"><span class="pre">DayWindow</span></code></a>, <a class="reference external" href="/docs/task-sdk/stable/api.html#airflow.sdk.StartOfMonthMapper" title="(in Apache Airflow Task SDK v1.5.0)"><code class="xref py py-class docutils literal notranslate"><span class="pre">StartOfMonthMapper</span></code></a> with
+<a class="reference external" href="/docs/task-sdk/stable/api.html#airflow.sdk.MonthWindow" title="(in Apache Airflow Task SDK v1.5.0)"><code class="xref py py-class docutils literal notranslate"><span class="pre">MonthWindow</span></code></a>, and so on. The upstream mapper decides which
+downstream run each upstream event joins; the window lists the upstream keys that
+run needs.</p>
 <p>Each upstream asset event carries a fine-grained partition key such as
-<code class="docutils literal notranslate"><span class="pre">2026-03-10T09:00:00</span></code> (second precision). <a class="reference external" href="/docs/task-sdk/stable/api.html#airflow.sdk.StartOfHourMapper" title="(in Apache Airflow Task SDK v1.5.0)"><code class="xref py py-class docutils literal notranslate"><span class="pre">StartOfHourMapper</span></code></a>
-normalizes that key to the hour boundary <code class="docutils literal notranslate"><span class="pre">2026-03-10T09</span></code>, which is the format
-it encodes each expected member in — the same
-strings the scheduler matches against the twenty-four required members of
-<a class="reference external" href="/docs/task-sdk/stable/api.html#airflow.sdk.DayWindow" title="(in Apache Airflow Task SDK v1.5.0)"><code class="xref py py-class docutils literal notranslate"><span class="pre">DayWindow</span></code></a>.</p>
+<code class="docutils literal notranslate"><span class="pre">2026-03-10T09:00:00</span></code> (second precision). <a class="reference external" href="/docs/task-sdk/stable/api.html#airflow.sdk.StartOfDayMapper" title="(in Apache Airflow Task SDK v1.5.0)"><code class="xref py py-class docutils literal notranslate"><span class="pre">StartOfDayMapper</span></code></a>
+normalizes that key to the day <code class="docutils literal notranslate"><span class="pre">2026-03-10</span></code>, which becomes the downstream partition
+key, so every hourly event of that day joins the same pending Dag run.
+<a class="reference external" href="/docs/task-sdk/stable/api.html#airflow.sdk.DayWindow" title="(in Apache Airflow Task SDK v1.5.0)"><code class="xref py py-class docutils literal notranslate"><span class="pre">DayWindow</span></code></a> expands the day into its twenty-four hourly members,
+and the mapper encodes each member back in its <code class="docutils literal notranslate"><span class="pre">input_format</span></code>
+(<code class="docutils literal notranslate"><span class="pre">2026-03-10T00:00:00</span></code> through <code class="docutils literal notranslate"><span class="pre">2026-03-10T23:00:00</span></code>) — the same strings the
+upstream producer emits, which the scheduler matches against the events that have
+arrived.</p>
 <p>The following hourly-to-daily example produces a daily summary once all twenty-four
 upstream hourly partitions for a calendar day have arrived:</p>
 <div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">from</span><span class="w"> </span><span class="nn">airflow.sdk</span><span class="w"> </span><span class="kn">import</span> <span class="p">(</span>
@@ -1343,7 +1393,7 @@ upstream hourly partitions for a calendar day have arrived:</p>
     <span class="n">DayWindow</span><span class="p">,</span>
     <span class="n">PartitionedAssetTimetable</span><span class="p">,</span>
     <span class="n">RollupMapper</span><span class="p">,</span>
-    <span class="n">StartOfHourMapper</span><span class="p">,</span>
+    <span class="n">StartOfDayMapper</span><span class="p">,</span>
     <span class="n">task</span><span class="p">,</span>
 <span class="p">)</span>
 
@@ -1367,7 +1417,7 @@ upstream hourly partitions for a calendar day have arrived:</p>
     <span class="n">schedule</span><span class="o">=</span><span class="n">PartitionedAssetTimetable</span><span class="p">(</span>
         <span class="n">assets</span><span class="o">=</span><span class="n">hourly_sales</span><span class="p">,</span>
         <span class="n">default_partition_mapper</span><span class="o">=</span><span class="n">RollupMapper</span><span class="p">(</span>
-            <span class="n">upstream_mapper</span><span class="o">=</span><span class="n">StartOfHourMapper</span><span class="p">(),</span>
+            <span class="n">upstream_mapper</span><span class="o">=</span><span class="n">StartOfDayMapper</span><span class="p">(),</span>
             <span class="n">window</span><span class="o">=</span><span class="n">DayWindow</span><span class="p">(),</span>
         <span class="p">),</span>
     <span class="p">),</span>
@@ -1389,6 +1439,11 @@ error is a type mismatch: an identity-decoding mapper’s <code class="docutils 
 <code class="docutils literal notranslate"><span class="pre">str</span></code>, but temporal windows such as <a class="reference external" href="/docs/task-sdk/stable/api.html#airflow.sdk.DayWindow" title="(in Apache Airflow Task SDK v1.5.0)"><code class="xref py py-class docutils literal notranslate"><span class="pre">DayWindow</span></code></a> require
 <code class="docutils literal notranslate"><span class="pre">datetime</span></code>; <code class="docutils literal notranslate"><span class="pre">RollupMapper</span></code> detects the mismatch at construction time and
 raises before the Dag is scheduled.</p>
+<p>The check compares only decoded types, so it does not catch a temporal mapper of the
+wrong period. <code class="docutils literal notranslate"><span class="pre">RollupMapper(upstream_mapper=StartOfHourMapper(),</span> <span class="pre">window=DayWindow())</span></code>
+parses without error, but each hourly event becomes its own pending run keyed by the
+hour (e.g. <code class="docutils literal notranslate"><span class="pre">2026-03-10T09</span></code>), and with the default wait policy none of them ever
+collects twenty-four hours.</p>
 <p><code class="docutils literal notranslate"><span class="pre">DayWindow</span></code> always enumerates twenty-four hourly steps. With an upstream mapper
 configured for a local timezone that observes daylight-saving time, the spring-forward
 day has only twenty-three real hours (one window member never has a matching event,
@@ -1692,10 +1747,16 @@ yields the seven days ending on that Monday (<code class="docutils literal notra
 <span class="p">)</span>
 </pre></div>
 </div>
-<p>Direction applies to rollup windows too — <code class="docutils literal notranslate"><span class="pre">RollupMapper</span></code> uses the same window
-classes, so <code class="docutils literal notranslate"><span class="pre">DayWindow(direction=Window.Direction.BACKWARD)</span></code> holds a downstream
-run until the twenty-four hours <em>preceding</em> midnight of the downstream key have
-all arrived.</p>
+<div class="admonition note">
+<p class="admonition-title">Note</p>
+<p>Only <a class="reference external" href="/docs/task-sdk/stable/api.html#airflow.sdk.FanOutMapper" title="(in Apache Airflow Task SDK v1.5.0)"><code class="xref py py-class docutils literal notranslate"><span class="pre">FanOutMapper</span></code></a> honors <code class="docutils literal notranslate"><span class="pre">direction</span></code>. Use the default
+<code class="docutils literal notranslate"><span class="pre">Window.Direction.FORWARD</span></code> with <a class="reference external" href="/docs/task-sdk/stable/api.html#airflow.sdk.RollupMapper" title="(in Apache Airflow Task SDK v1.5.0)"><code class="xref py py-class docutils literal notranslate"><span class="pre">RollupMapper</span></code></a>. A rollup
+sends each upstream event to the downstream partition its <code class="docutils literal notranslate"><span class="pre">upstream_mapper</span></code>
+returns: the period that contains the key. A <code class="docutils literal notranslate"><span class="pre">BACKWARD</span></code> window expects
+mostly keys from the period before, so those events are counted for the wrong
+downstream Dag run. With the default <code class="docutils literal notranslate"><span class="pre">WaitForAll()</span></code> wait policy, that Dag run
+never fires.</p>
+</div>
 </section>
 <section id="custom-partition-mappers-windows-and-timetables-in-plugins">
 <h3>Custom partition mappers, windows, and timetables in plugins<a class="headerlink" href="#custom-partition-mappers-windows-and-timetables-in-plugins" title="Link to this heading"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24" fill="currentColor"><path d="M3.9 12c0-1.71 1.39-3.1 3.1-3.1h4V7H7c-2.76 0-5 2.24-5 5s2.24 5 5 5h4v-1.9H7c-1.71 0-3.1-1.39-3.1-3.1zM8 13h8v-2H8v2zm9-6h-4v1.9h4c1.71 0 3.1 1.39 3.1 3.1s-1.39 3.1-3.1 3.1h-4V17h4c2.76 0 5-2.24 5-5s-2.24-5-5-5z"/></svg></a></h3>
@@ -2004,6 +2065,7 @@ run — is produced for that period:</p>
 </li>
 <li><a class="reference internal" href="#asset-partitions">Asset partitions</a><ul>
 <li><a class="reference internal" href="#pre-determined-vs-runtime-partitioning">Pre-determined vs runtime partitioning</a></li>
+<li><a class="reference internal" href="#monitoring-pending-partitioned-dag-runs">Monitoring pending partitioned Dag runs</a></li>
 <li><a class="reference internal" href="#rollup-mappers">Rollup mappers</a></li>
 <li><a class="reference internal" href="#wait-policies">Wait policies</a></li>
 <li><a class="reference internal" href="#segment-categorical-rollup">Segment (categorical) rollup</a></li>
@@ -2234,14 +2296,14 @@ run — is produced for that period:</p>
     <script src="../_static/_gen/external/js/jquery-3.4.1.min.js" integrity="sha256-CSXorXvZcTkaix6Yvo6HppcZGetbYMGWSFlBw8HfCJo=" crossorigin="anonymous"></script>
     <script src="../_static/_gen/external/js/popper-2.11.8.min.js"></script>
     <script src="../_static/_gen/external/js/bootstrap-5.3.3.min.js"></script>
-        <script src="../_static/documentation_options.js?v=b0e360d0"></script>
+        <script src="../_static/documentation_options.js?v=149be4c9"></script>
         <script src="../_static/doctools.js?v=fd6eb6e6"></script>
         <script src="../_static/sphinx_highlight.js?v=6ffebe34"></script>
         <script src="../_static/clipboard.min.js?v=a7894cd8"></script>
         <script src="../_static/copybutton.js?v=f281be69"></script>
         <script src="../_static/js/globaltoc.js?v=32f50df6"></script>
         <script src="../_static/js/search.js"></script>
-        <script src="../_static/design-tabs.js?v=f930bc37"></script>
+        <script data-sd-tabs-storage-prefix="sphinx-design-tab-id-" src="../_static/design-tabs.js?v=fcb327ea"></script>
         <script src="../_static/gh-jira-links.js?v=9b74931d"></script>
         <script src="../_static/redirects.js?v=d018728f"></script>
 </body>
