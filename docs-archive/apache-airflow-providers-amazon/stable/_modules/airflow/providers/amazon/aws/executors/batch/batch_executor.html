@@ -17,7 +17,7 @@
             <link rel="stylesheet" type="text/css" href="../../../../../../../_static/_gen/css/main-custom.min.css?v=63a05bb6" />
             <link rel="stylesheet" type="text/css" href="../../../../../../../_static/css/pagefind.css" />
             <link rel="stylesheet" type="text/css" href="../../../../../../../_static/graphviz.css?v=4ae1632d" />
-            <link rel="stylesheet" type="text/css" href="../../../../../../../_static/sphinx-design.min.css?v=95c83b7e" />
+            <link rel="stylesheet" type="text/css" href="../../../../../../../_static/sphinx-design.min.css?v=6a604523" />
             <link rel="stylesheet" type="text/css" href="../../../../../../../_static/custom.css?v=b9dc6846" />
             <link rel="index" title="Index" href="../../../../../../../genindex.html" />
             <link rel="search" title="Search" href="../../../../../../../search.html" />
@@ -366,7 +366,7 @@
 <div id="docs-version-selector" class="docs-version-selector sidebar__version-selector">
     <a class="dropdown-toggle" href="#" id="versionDropdown" role="button" data-bs-toggle="dropdown" aria-haspopup="true"
        aria-expanded="false">
-        <span class="version-label">Version: </span><span class="version">9.42.0</span>
+        <span class="version-label">Version: </span><span class="version">9.43.0</span>
     </a>
     <div class="dropdown-menu" aria-labelledby="versionDropdown">
         <div class="version-filter-wrapper">
@@ -495,7 +495,7 @@
 <div id="docs-version-selector" class="docs-version-selector sidebar__version-selector">
     <a class="dropdown-toggle" href="#" id="versionDropdown" role="button" data-bs-toggle="dropdown" aria-haspopup="true"
        aria-expanded="false">
-        <span class="version-label">Version: </span><span class="version">9.42.0</span>
+        <span class="version-label">Version: </span><span class="version">9.43.0</span>
     </a>
     <div class="dropdown-menu" aria-labelledby="versionDropdown">
         <div class="version-filter-wrapper">
@@ -724,7 +724,9 @@ window.PAGEFIND_PATH = '../../../../../../../_pagefind/pagefind.js';
 <span class="k">if</span> <span class="n">AIRFLOW_V_3_4_PLUS</span><span class="p">:</span>
     <span class="kn">from</span><span class="w"> </span><span class="nn">airflow.executors.workloads.base</span><span class="w"> </span><span class="kn">import</span> <span class="n">WorkloadType</span>
 
-    <span class="n">_SUPPORTED_WORKLOAD_TYPES</span> <span class="o">=</span> <span class="nb">frozenset</span><span class="p">({</span><span class="n">WorkloadType</span><span class="o">.</span><span class="n">EXECUTE_TASK</span><span class="p">,</span> <span class="n">WorkloadType</span><span class="o">.</span><span class="n">EXECUTE_CALLBACK</span><span class="p">})</span>
+    <span class="n">_SUPPORTED_WORKLOAD_TYPES</span> <span class="o">=</span> <span class="nb">frozenset</span><span class="p">(</span>
+        <span class="p">{</span><span class="n">WorkloadType</span><span class="o">.</span><span class="n">EXECUTE_TASK</span><span class="p">,</span> <span class="n">WorkloadType</span><span class="o">.</span><span class="n">EXECUTE_CALLBACK</span><span class="p">,</span> <span class="n">WorkloadType</span><span class="o">.</span><span class="n">TEST_CONNECTION</span><span class="p">}</span>
+    <span class="p">)</span>
 
 <span class="k">if</span> <span class="n">TYPE_CHECKING</span><span class="p">:</span>
     <span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.orm</span><span class="w"> </span><span class="kn">import</span> <span class="n">Session</span>
@@ -805,6 +807,7 @@ window.PAGEFIND_PATH = '../../../../../../../_pagefind/pagefind.js';
 
     <span class="k">elif</span> <span class="n">AIRFLOW_V_3_3_PLUS</span><span class="p">:</span>
         <span class="n">supports_callbacks</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span>
+        <span class="n">supports_connection_test</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span>
 
     <span class="c1"># AWS only allows a maximum number of JOBs in the describe_jobs function</span>
 <div class="viewcode-block" id="AwsBatchExecutor.DESCRIBE_JOBS_BATCH_SIZE">
@@ -908,8 +911,32 @@ window.PAGEFIND_PATH = '../../../../../../../_pagefind/pagefind.js';
                     <span class="k">del</span> <span class="bp">self</span><span class="o">.</span><span class="n">queued_callbacks</span><span class="p">[</span><span class="n">callback_key</span><span class="p">]</span>
                 <span class="bp">self</span><span class="o">.</span><span class="n">execute_async</span><span class="p">(</span><span class="n">key</span><span class="o">=</span><span class="n">callback_key</span><span class="p">,</span> <span class="n">command</span><span class="o">=</span><span class="n">callback_command</span><span class="p">,</span> <span class="n">queue</span><span class="o">=</span><span class="n">queue</span><span class="p">)</span>  <span class="c1"># type: ignore[arg-type]</span>
                 <span class="bp">self</span><span class="o">.</span><span class="n">running</span><span class="o">.</span><span class="n">add</span><span class="p">(</span><span class="n">callback_key</span><span class="p">)</span>
+            <span class="k">elif</span> <span class="n">AIRFLOW_V_3_3_PLUS</span> <span class="ow">and</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">workload</span><span class="p">,</span> <span class="n">workloads</span><span class="o">.</span><span class="n">TestConnection</span><span class="p">):</span>
+                <span class="n">connection_test_command</span> <span class="o">=</span> <span class="p">[</span><span class="n">workload</span><span class="p">]</span>
+                <span class="n">connection_test_key</span> <span class="o">=</span> <span class="n">workload</span><span class="o">.</span><span class="n">key</span>
+
+                <span class="k">if</span> <span class="n">AIRFLOW_V_3_4_PLUS</span><span class="p">:</span>
+                    <span class="k">del</span> <span class="bp">self</span><span class="o">.</span><span class="n">executor_queues</span><span class="p">[</span><span class="n">WorkloadType</span><span class="o">.</span><span class="n">TEST_CONNECTION</span><span class="p">][</span><span class="n">connection_test_key</span><span class="p">]</span>
+                <span class="k">else</span><span class="p">:</span>
+                    <span class="k">del</span> <span class="bp">self</span><span class="o">.</span><span class="n">queued_connection_tests</span><span class="p">[</span><span class="n">connection_test_key</span><span class="p">]</span>  <span class="c1"># type: ignore[attr-defined]</span>
+                <span class="bp">self</span><span class="o">.</span><span class="n">execute_async</span><span class="p">(</span>
+                    <span class="n">key</span><span class="o">=</span><span class="n">connection_test_key</span><span class="p">,</span>
+                    <span class="n">command</span><span class="o">=</span><span class="n">connection_test_command</span><span class="p">,</span>  <span class="c1"># type: ignore[arg-type]</span>
+                    <span class="n">queue</span><span class="o">=</span><span class="n">workload</span><span class="o">.</span><span class="n">queue</span><span class="p">,</span>
+                <span class="p">)</span>
+                <span class="bp">self</span><span class="o">.</span><span class="n">running</span><span class="o">.</span><span class="n">add</span><span class="p">(</span><span class="n">connection_test_key</span><span class="p">)</span>
             <span class="k">else</span><span class="p">:</span>
                 <span class="k">raise</span> <span class="ne">RuntimeError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="nb">type</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span><span class="si">}</span><span class="s2"> cannot handle workloads of type </span><span class="si">{</span><span class="nb">type</span><span class="p">(</span><span class="n">workload</span><span class="p">)</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+
+<div class="viewcode-block" id="AwsBatchExecutor.fail_connection_test">
+<a class="viewcode-back" href="../../../../../../../_api/airflow/providers/amazon/aws/executors/batch/batch_executor/index.html#airflow.providers.amazon.aws.executors.batch.batch_executor.AwsBatchExecutor.fail_connection_test">[docs]</a>
+    <span class="k">def</span><span class="w"> </span><span class="nf">fail_connection_test</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">key</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">pending_jobs</span> <span class="o">=</span> <span class="n">deque</span><span class="p">(</span><span class="n">batch_job</span> <span class="k">for</span> <span class="n">batch_job</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">pending_jobs</span> <span class="k">if</span> <span class="n">batch_job</span><span class="o">.</span><span class="n">key</span> <span class="o">!=</span> <span class="n">key</span><span class="p">)</span>
+        <span class="c1"># Forgotten so its non-zero exit, once the Execution API rejects it, is not resubmitted.</span>
+        <span class="k">if</span> <span class="p">(</span><span class="n">job_id</span> <span class="o">:=</span> <span class="bp">self</span><span class="o">.</span><span class="n">active_workers</span><span class="o">.</span><span class="n">key_to_id</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">key</span><span class="p">))</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">active_workers</span><span class="o">.</span><span class="n">remove_job</span><span class="p">(</span><span class="n">job_id</span><span class="p">)</span>
+        <span class="nb">super</span><span class="p">()</span><span class="o">.</span><span class="n">fail_connection_test</span><span class="p">(</span><span class="n">key</span><span class="p">)</span></div>
+
 
 <div class="viewcode-block" id="AwsBatchExecutor.check_health">
 <a class="viewcode-back" href="../../../../../../../_api/airflow/providers/amazon/aws/executors/batch/batch_executor/index.html#airflow.providers.amazon.aws.executors.batch.batch_executor.AwsBatchExecutor.check_health">[docs]</a>
@@ -1199,7 +1226,8 @@ window.PAGEFIND_PATH = '../../../../../../../_pagefind/pagefind.js';
             <span class="kn">from</span><span class="w"> </span><span class="nn">airflow.executors</span><span class="w"> </span><span class="kn">import</span> <span class="n">workloads</span>
 
             <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">command</span><span class="p">[</span><span class="mi">0</span><span class="p">],</span> <span class="n">workloads</span><span class="o">.</span><span class="n">ExecuteTask</span><span class="p">)</span> <span class="ow">or</span> <span class="p">(</span>
-                <span class="n">AIRFLOW_V_3_3_PLUS</span> <span class="ow">and</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">command</span><span class="p">[</span><span class="mi">0</span><span class="p">],</span> <span class="n">workloads</span><span class="o">.</span><span class="n">ExecuteCallback</span><span class="p">)</span>
+                <span class="n">AIRFLOW_V_3_3_PLUS</span>
+                <span class="ow">and</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">command</span><span class="p">[</span><span class="mi">0</span><span class="p">],</span> <span class="p">(</span><span class="n">workloads</span><span class="o">.</span><span class="n">ExecuteCallback</span><span class="p">,</span> <span class="n">workloads</span><span class="o">.</span><span class="n">TestConnection</span><span class="p">))</span>
             <span class="p">):</span>
                 <span class="n">command</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_serialize_workload_to_command</span><span class="p">(</span><span class="n">command</span><span class="p">[</span><span class="mi">0</span><span class="p">])</span>
             <span class="k">else</span><span class="p">:</span>
@@ -1632,13 +1660,13 @@ window.PAGEFIND_PATH = '../../../../../../../_pagefind/pagefind.js';
     <script src="../../../../../../../_static/_gen/external/js/jquery-3.4.1.min.js" integrity="sha256-CSXorXvZcTkaix6Yvo6HppcZGetbYMGWSFlBw8HfCJo=" crossorigin="anonymous"></script>
     <script src="../../../../../../../_static/_gen/external/js/popper-2.11.8.min.js"></script>
     <script src="../../../../../../../_static/_gen/external/js/bootstrap-5.3.3.min.js"></script>
-        <script src="../../../../../../../_static/documentation_options.js?v=8662584f"></script>
+        <script src="../../../../../../../_static/documentation_options.js?v=f7b71216"></script>
         <script src="../../../../../../../_static/doctools.js?v=fd6eb6e6"></script>
         <script src="../../../../../../../_static/sphinx_highlight.js?v=6ffebe34"></script>
         <script src="../../../../../../../_static/clipboard.min.js?v=a7894cd8"></script>
         <script src="../../../../../../../_static/copybutton.js?v=f281be69"></script>
         <script src="../../../../../../../_static/js/globaltoc.js?v=32f50df6"></script>
         <script src="../../../../../../../_static/js/search.js"></script>
-        <script src="../../../../../../../_static/design-tabs.js?v=f930bc37"></script>
+        <script data-sd-tabs-storage-prefix="sphinx-design-tab-id-" src="../../../../../../../_static/design-tabs.js?v=fcb327ea"></script>
 </body>
 </html>

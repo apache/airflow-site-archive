@@ -18,7 +18,7 @@
             <link rel="stylesheet" type="text/css" href="../_static/_gen/css/main-custom.min.css?v=63a05bb6" />
             <link rel="stylesheet" type="text/css" href="../_static/css/pagefind.css" />
             <link rel="stylesheet" type="text/css" href="../_static/graphviz.css?v=4ae1632d" />
-            <link rel="stylesheet" type="text/css" href="../_static/sphinx-design.min.css?v=95c83b7e" />
+            <link rel="stylesheet" type="text/css" href="../_static/sphinx-design.min.css?v=6a604523" />
             <link rel="stylesheet" type="text/css" href="../_static/custom.css?v=b9dc6846" />
             <link rel="index" title="Index" href="../genindex.html" />
             <link rel="search" title="Search" href="../search.html" />
@@ -369,7 +369,7 @@
 <div id="docs-version-selector" class="docs-version-selector sidebar__version-selector">
     <a class="dropdown-toggle" href="#" id="versionDropdown" role="button" data-bs-toggle="dropdown" aria-haspopup="true"
        aria-expanded="false">
-        <span class="version-label">Version: </span><span class="version">1.22.1</span>
+        <span class="version-label">Version: </span><span class="version">1.23.0</span>
     </a>
     <div class="dropdown-menu" aria-labelledby="versionDropdown">
         <div class="version-filter-wrapper">
@@ -478,7 +478,7 @@
 <div id="docs-version-selector" class="docs-version-selector sidebar__version-selector">
     <a class="dropdown-toggle" href="#" id="versionDropdown" role="button" data-bs-toggle="dropdown" aria-haspopup="true"
        aria-expanded="false">
-        <span class="version-label">Version: </span><span class="version">1.22.1</span>
+        <span class="version-label">Version: </span><span class="version">1.23.0</span>
     </a>
     <div class="dropdown-menu" aria-labelledby="versionDropdown">
         <div class="version-filter-wrapper">
@@ -654,6 +654,37 @@ window.PAGEFIND_PATH = '../_pagefind/pagefind.js';
 </pre></div>
 </div>
 </div>
+<section id="durable-execution">
+<h2>Durable execution<a class="headerlink" href="#durable-execution" title="Link to this heading">¶</a></h2>
+<p>By default <code class="docutils literal notranslate"><span class="pre">TriggerDagRunOperator</span></code> saves the run id of the Dag run it triggers to the
+<a class="reference external" href="/docs/apache-airflow/stable/core-concepts/task-state-store.html" title="(in apache-airflow v3.5.0)"><span class="xref std std-doc">task state store</span></a> before it triggers the run. If the
+worker crashes and the task is retried, the operator checks that run first:</p>
+<ul class="simple">
+<li><p>still queued or running, with <code class="docutils literal notranslate"><span class="pre">wait_for_completion=True</span></code>: reconnects and keeps waiting on it, in the
+worker or deferred when <code class="docutils literal notranslate"><span class="pre">deferrable=True</span></code></p></li>
+<li><p>in one of <code class="docutils literal notranslate"><span class="pre">allowed_states</span></code> and not in <code class="docutils literal notranslate"><span class="pre">failed_states</span></code>, with <code class="docutils literal notranslate"><span class="pre">wait_for_completion=True</span></code>: succeeds
+without triggering again</p></li>
+<li><p>in any state, with <code class="docutils literal notranslate"><span class="pre">wait_for_completion=False</span></code>: succeeds without triggering again, even when that
+run failed or is still running</p></li>
+<li><p>in one of <code class="docutils literal notranslate"><span class="pre">failed_states</span></code> with <code class="docutils literal notranslate"><span class="pre">wait_for_completion=True</span></code>, or never created because the crash came
+between the save and the trigger: triggers again</p></li>
+</ul>
+<p>A trigger with a generated run id gets a new id on each try, so “triggers again” makes a new run. A
+trigger with a fixed run id (a set <code class="docutils literal notranslate"><span class="pre">trigger_run_id</span></code> or <code class="docutils literal notranslate"><span class="pre">logical_date</span></code>) uses the same id again. That
+trigger then follows <code class="docutils literal notranslate"><span class="pre">reset_dag_run</span></code> and <code class="docutils literal notranslate"><span class="pre">skip_when_already_exists</span></code>: it resets the run, skips the
+task, or fails the task. With <code class="docutils literal notranslate"><span class="pre">reset_dag_run=True</span></code> and a fixed run id, the operator resets that run on
+every try and does not reconnect to it.</p>
+<p>If a run with a fixed run id already exists before the first trigger, the operator does not save that
+id, because this task did not create that run.</p>
+<p>Clearing a task can keep the stored run id. On Airflow 3.3 every clear keeps it. On 3.4 only clearing
+task instances through the UI or REST API discards it. When the id is kept, the cleared task follows the
+list above. With the default <code class="docutils literal notranslate"><span class="pre">wait_for_completion=False</span></code> it returns without triggering, even when the
+run failed. From Airflow 3.5, every clear discards it by default. See
+<a class="reference external" href="/docs/apache-airflow/stable/core-concepts/resumable-tasks.html" title="(in apache-airflow v3.5.0)"><span>Resumable Tasks</span></a> for the clear paths, and set <code class="docutils literal notranslate"><span class="pre">durable=False</span></code> or
+<code class="docutils literal notranslate"><span class="pre">reset_dag_run=True</span></code> with a fixed run id if every clear must run the triggered Dag again.</p>
+<p>Set <code class="docutils literal notranslate"><span class="pre">durable=False</span></code> to trigger a new run on every try. Durable execution needs Airflow 3.3 or
+later; on earlier versions the operator always triggers a new run.</p>
+</section>
 </section>
 
 
@@ -731,7 +762,10 @@ window.PAGEFIND_PATH = '../_pagefind/pagefind.js';
     <nav class="wy-nav-side-toc">
         <div class="wy-menu-vertical">
             <ul>
-<li><a class="reference internal" href="#">TriggerDagRunOperator</a></li>
+<li><a class="reference internal" href="#">TriggerDagRunOperator</a><ul>
+<li><a class="reference internal" href="#durable-execution">Durable execution</a></li>
+</ul>
+</li>
 </ul>
 
         </div>
@@ -949,13 +983,13 @@ window.PAGEFIND_PATH = '../_pagefind/pagefind.js';
     <script src="../_static/_gen/external/js/jquery-3.4.1.min.js" integrity="sha256-CSXorXvZcTkaix6Yvo6HppcZGetbYMGWSFlBw8HfCJo=" crossorigin="anonymous"></script>
     <script src="../_static/_gen/external/js/popper-2.11.8.min.js"></script>
     <script src="../_static/_gen/external/js/bootstrap-5.3.3.min.js"></script>
-        <script src="../_static/documentation_options.js?v=6dbce55c"></script>
+        <script src="../_static/documentation_options.js?v=b8112b1c"></script>
         <script src="../_static/doctools.js?v=fd6eb6e6"></script>
         <script src="../_static/sphinx_highlight.js?v=6ffebe34"></script>
         <script src="../_static/clipboard.min.js?v=a7894cd8"></script>
         <script src="../_static/copybutton.js?v=f281be69"></script>
         <script src="../_static/js/globaltoc.js?v=32f50df6"></script>
         <script src="../_static/js/search.js"></script>
-        <script src="../_static/design-tabs.js?v=f930bc37"></script>
+        <script data-sd-tabs-storage-prefix="sphinx-design-tab-id-" src="../_static/design-tabs.js?v=fcb327ea"></script>
 </body>
 </html>

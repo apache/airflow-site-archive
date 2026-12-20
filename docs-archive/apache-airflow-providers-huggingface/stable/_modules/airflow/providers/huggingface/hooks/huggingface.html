@@ -17,7 +17,7 @@
             <link rel="stylesheet" type="text/css" href="../../../../../_static/_gen/css/main-custom.min.css?v=63a05bb6" />
             <link rel="stylesheet" type="text/css" href="../../../../../_static/css/pagefind.css" />
             <link rel="stylesheet" type="text/css" href="../../../../../_static/graphviz.css?v=4ae1632d" />
-            <link rel="stylesheet" type="text/css" href="../../../../../_static/sphinx-design.min.css?v=95c83b7e" />
+            <link rel="stylesheet" type="text/css" href="../../../../../_static/sphinx-design.min.css?v=6a604523" />
             <link rel="stylesheet" type="text/css" href="../../../../../_static/custom.css?v=b9dc6846" />
             <link rel="index" title="Index" href="../../../../../genindex.html" />
             <link rel="search" title="Search" href="../../../../../search.html" />
@@ -366,7 +366,7 @@
 <div id="docs-version-selector" class="docs-version-selector sidebar__version-selector">
     <a class="dropdown-toggle" href="#" id="versionDropdown" role="button" data-bs-toggle="dropdown" aria-haspopup="true"
        aria-expanded="false">
-        <span class="version-label">Version: </span><span class="version">0.1.1</span>
+        <span class="version-label">Version: </span><span class="version">0.2.0</span>
     </a>
     <div class="dropdown-menu" aria-labelledby="versionDropdown">
         <div class="version-filter-wrapper">
@@ -476,7 +476,7 @@
 <div id="docs-version-selector" class="docs-version-selector sidebar__version-selector">
     <a class="dropdown-toggle" href="#" id="versionDropdown" role="button" data-bs-toggle="dropdown" aria-haspopup="true"
        aria-expanded="false">
-        <span class="version-label">Version: </span><span class="version">0.1.1</span>
+        <span class="version-label">Version: </span><span class="version">0.2.0</span>
     </a>
     <div class="dropdown-menu" aria-labelledby="versionDropdown">
         <div class="version-filter-wrapper">
@@ -661,12 +661,39 @@ window.PAGEFIND_PATH = '../../../../../_pagefind/pagefind.js';
 
 <span class="kn">import</span><span class="w"> </span><span class="nn">re</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Any</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">urllib.parse</span><span class="w"> </span><span class="kn">import</span> <span class="n">quote</span>
 
-<span class="kn">from</span><span class="w"> </span><span class="nn">huggingface_hub</span><span class="w"> </span><span class="kn">import</span> <span class="n">HfApi</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">huggingface_hub.utils</span><span class="w"> </span><span class="kn">import</span> <span class="n">RepositoryNotFoundError</span><span class="p">,</span> <span class="n">RevisionNotFoundError</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">huggingface_hub</span><span class="w"> </span><span class="kn">import</span> <span class="n">HfApi</span><span class="p">,</span> <span class="n">constants</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">huggingface_hub.hf_api</span><span class="w"> </span><span class="kn">import</span> <span class="n">DatasetInfo</span><span class="p">,</span> <span class="n">GitCommitInfo</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">huggingface_hub.utils</span><span class="w"> </span><span class="kn">import</span> <span class="p">(</span>
+    <span class="n">RepositoryNotFoundError</span><span class="p">,</span>
+    <span class="n">RevisionNotFoundError</span><span class="p">,</span>
+    <span class="n">build_hf_headers</span><span class="p">,</span>
+    <span class="n">hf_raise_for_status</span><span class="p">,</span>
+    <span class="n">parse_datetime</span><span class="p">,</span>
+    <span class="n">validate_repo_id</span><span class="p">,</span>
+<span class="p">)</span>
 
-<span class="kn">from</span><span class="w"> </span><span class="nn">airflow.exceptions</span><span class="w"> </span><span class="kn">import</span> <span class="n">AirflowNotFoundException</span>
+<span class="k">try</span><span class="p">:</span>
+    <span class="kn">from</span><span class="w"> </span><span class="nn">huggingface_hub.utils</span><span class="w"> </span><span class="kn">import</span> <span class="n">get_async_session</span>
+<span class="k">except</span> <span class="ne">ImportError</span><span class="p">:</span>
+<div class="viewcode-block" id="get_async_session">
+<a class="viewcode-back" href="../../../../../_api/airflow/providers/huggingface/hooks/huggingface/index.html#airflow.providers.huggingface.hooks.huggingface.get_async_session">[docs]</a>
+    <span class="n">get_async_session</span> <span class="o">=</span> <span class="kc">None</span>  <span class="c1"># type: ignore[assignment]</span></div>
+
+
+<span class="kn">from</span><span class="w"> </span><span class="nn">airflow.exceptions</span><span class="w"> </span><span class="kn">import</span> <span class="n">AirflowNotFoundException</span><span class="p">,</span> <span class="n">AirflowOptionalProviderFeatureException</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">airflow.providers.common.compat.connection</span><span class="w"> </span><span class="kn">import</span> <span class="n">get_async_connection</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">airflow.providers.common.compat.sdk</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseHook</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_create_async_session</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="n">Any</span><span class="p">:</span>
+    <span class="k">if</span> <span class="n">get_async_session</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="k">raise</span> <span class="n">AirflowOptionalProviderFeatureException</span><span class="p">(</span>
+            <span class="s2">"Async Hugging Face metadata calls require huggingface-hub 1.0.0 or newer. "</span>
+            <span class="s2">"Upgrade huggingface-hub or use the synchronous hook methods."</span>
+        <span class="p">)</span>
+    <span class="k">return</span> <span class="n">get_async_session</span><span class="p">()</span>
 
 
 <div class="viewcode-block" id="HuggingFaceHook">
@@ -779,11 +806,130 @@ window.PAGEFIND_PATH = '../../../../../_pagefind/pagefind.js';
         <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">get_conn</span><span class="p">()</span><span class="o">.</span><span class="n">dataset_info</span><span class="p">(</span><span class="n">repo_id</span><span class="p">,</span> <span class="n">revision</span><span class="o">=</span><span class="n">revision</span><span class="p">)</span></div>
 
 
+    <span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">_aget_token</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span> <span class="o">|</span> <span class="nb">bool</span> <span class="o">|</span> <span class="kc">None</span><span class="p">:</span>
+<span class="w">        </span><span class="sd">"""Async token resolution mirroring get_token without blocking the event loop."""</span>
+        <span class="k">if</span> <span class="ow">not</span> <span class="bp">self</span><span class="o">.</span><span class="n">huggingface_conn_id</span><span class="p">:</span>
+            <span class="k">return</span> <span class="kc">None</span>
+        <span class="k">try</span><span class="p">:</span>
+            <span class="n">connection</span> <span class="o">=</span> <span class="k">await</span> <span class="n">get_async_connection</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">huggingface_conn_id</span><span class="p">,</span> <span class="n">hook</span><span class="o">=</span><span class="bp">self</span><span class="p">)</span>
+        <span class="k">except</span> <span class="n">AirflowNotFoundException</span><span class="p">:</span>
+            <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">_allow_ambient_fallback</span><span class="p">:</span>
+                <span class="k">return</span> <span class="kc">None</span>
+            <span class="k">raise</span>
+        <span class="k">return</span> <span class="n">connection</span><span class="o">.</span><span class="n">password</span> <span class="ow">or</span> <span class="kc">False</span>
+
+    <span class="nd">@staticmethod</span>
+    <span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">_aget</span><span class="p">(</span><span class="n">client</span><span class="p">:</span> <span class="n">Any</span><span class="p">,</span> <span class="n">url</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">headers</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">],</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">:</span> <span class="n">Any</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Any</span><span class="p">:</span>
+<span class="w">        </span><span class="sd">"""GET a Hub endpoint on an open client and raise on HTTP errors."""</span>
+        <span class="n">response</span> <span class="o">=</span> <span class="k">await</span> <span class="n">client</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">url</span><span class="p">,</span> <span class="n">headers</span><span class="o">=</span><span class="n">headers</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">)</span>
+        <span class="n">hf_raise_for_status</span><span class="p">(</span><span class="n">response</span><span class="p">)</span>
+        <span class="k">return</span> <span class="n">response</span>
+
+<div class="viewcode-block" id="HuggingFaceHook.aget_dataset_info">
+<a class="viewcode-back" href="../../../../../_api/airflow/providers/huggingface/hooks/huggingface/index.html#airflow.providers.huggingface.hooks.huggingface.HuggingFaceHook.aget_dataset_info">[docs]</a>
+    <span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">aget_dataset_info</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">repo_id</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">revision</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Any</span><span class="p">:</span>
+<span class="w">        </span><span class="sd">"""</span>
+<span class="sd">        Async variant of :meth:`get_dataset_info`; reads the Hub over HTTP.</span>
+
+<span class="sd">        Requires ``huggingface-hub&gt;=1.0.0`` and raises</span>
+<span class="sd">        :class:`~airflow.exceptions.AirflowOptionalProviderFeatureException` when it is not installed.</span>
+<span class="sd">        """</span>
+        <span class="n">validate_repo_id</span><span class="p">(</span><span class="n">repo_id</span><span class="p">)</span>
+        <span class="n">path</span> <span class="o">=</span> <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">constants</span><span class="o">.</span><span class="n">ENDPOINT</span><span class="si">}</span><span class="s2">/api/datasets/</span><span class="si">{</span><span class="n">repo_id</span><span class="si">}</span><span class="s2">"</span>
+        <span class="k">if</span> <span class="n">revision</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="n">path</span> <span class="o">=</span> <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">path</span><span class="si">}</span><span class="s2">/revision/</span><span class="si">{</span><span class="n">quote</span><span class="p">(</span><span class="n">revision</span><span class="p">,</span><span class="w"> </span><span class="n">safe</span><span class="o">=</span><span class="s1">''</span><span class="p">)</span><span class="si">}</span><span class="s2">"</span>
+        <span class="n">headers</span> <span class="o">=</span> <span class="n">build_hf_headers</span><span class="p">(</span><span class="n">token</span><span class="o">=</span><span class="k">await</span> <span class="bp">self</span><span class="o">.</span><span class="n">_aget_token</span><span class="p">())</span>
+        <span class="k">async</span> <span class="k">with</span> <span class="n">_create_async_session</span><span class="p">()</span> <span class="k">as</span> <span class="n">client</span><span class="p">:</span>
+            <span class="n">response</span> <span class="o">=</span> <span class="k">await</span> <span class="bp">self</span><span class="o">.</span><span class="n">_aget</span><span class="p">(</span><span class="n">client</span><span class="p">,</span> <span class="n">path</span><span class="p">,</span> <span class="n">headers</span><span class="o">=</span><span class="n">headers</span><span class="p">)</span>
+        <span class="k">return</span> <span class="n">DatasetInfo</span><span class="p">(</span><span class="o">**</span><span class="n">response</span><span class="o">.</span><span class="n">json</span><span class="p">())</span></div>
+
+
+<div class="viewcode-block" id="HuggingFaceHook.afind_commit_by_marker">
+<a class="viewcode-back" href="../../../../../_api/airflow/providers/huggingface/hooks/huggingface/index.html#airflow.providers.huggingface.hooks.huggingface.HuggingFaceHook.afind_commit_by_marker">[docs]</a>
+    <span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">afind_commit_by_marker</span><span class="p">(</span>
+        <span class="bp">self</span><span class="p">,</span>
+        <span class="n">repo_id</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
+        <span class="n">marker</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
+        <span class="o">*</span><span class="p">,</span>
+        <span class="n">revision</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+        <span class="n">include_pull_requests</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span>
+    <span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Any</span> <span class="o">|</span> <span class="kc">None</span><span class="p">:</span>
+<span class="w">        </span><span class="sd">"""</span>
+<span class="sd">        Async variant of :meth:`find_commit_by_marker`; scans the latest commit per requested ref.</span>
+
+<span class="sd">        Requires ``huggingface-hub&gt;=1.0.0`` and raises</span>
+<span class="sd">        :class:`~airflow.exceptions.AirflowOptionalProviderFeatureException` when it is not installed.</span>
+<span class="sd">        """</span>
+        <span class="n">validate_repo_id</span><span class="p">(</span><span class="n">repo_id</span><span class="p">)</span>
+        <span class="n">headers</span> <span class="o">=</span> <span class="n">build_hf_headers</span><span class="p">(</span><span class="n">token</span><span class="o">=</span><span class="k">await</span> <span class="bp">self</span><span class="o">.</span><span class="n">_aget_token</span><span class="p">())</span>
+        <span class="n">revisions</span> <span class="o">=</span> <span class="p">[</span><span class="n">revision</span><span class="p">]</span> <span class="k">if</span> <span class="n">revision</span> <span class="k">else</span> <span class="p">[</span><span class="s2">"main"</span><span class="p">]</span>
+        <span class="k">async</span> <span class="k">with</span> <span class="n">_create_async_session</span><span class="p">()</span> <span class="k">as</span> <span class="n">client</span><span class="p">:</span>
+            <span class="k">if</span> <span class="n">include_pull_requests</span><span class="p">:</span>
+                <span class="k">try</span><span class="p">:</span>
+                    <span class="n">refs_response</span> <span class="o">=</span> <span class="k">await</span> <span class="bp">self</span><span class="o">.</span><span class="n">_aget</span><span class="p">(</span>
+                        <span class="n">client</span><span class="p">,</span>
+                        <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">constants</span><span class="o">.</span><span class="n">ENDPOINT</span><span class="si">}</span><span class="s2">/api/datasets/</span><span class="si">{</span><span class="n">repo_id</span><span class="si">}</span><span class="s2">/refs"</span><span class="p">,</span>
+                        <span class="n">headers</span><span class="o">=</span><span class="n">headers</span><span class="p">,</span>
+                        <span class="n">params</span><span class="o">=</span><span class="p">{</span><span class="s2">"include_prs"</span><span class="p">:</span> <span class="s2">"1"</span><span class="p">},</span>
+                    <span class="p">)</span>
+                <span class="k">except</span> <span class="n">RepositoryNotFoundError</span><span class="p">:</span>
+                    <span class="k">return</span> <span class="kc">None</span>
+                <span class="n">refs</span> <span class="o">=</span> <span class="n">refs_response</span><span class="o">.</span><span class="n">json</span><span class="p">()</span>
+                <span class="n">revisions</span><span class="o">.</span><span class="n">extend</span><span class="p">(</span><span class="n">item</span><span class="p">[</span><span class="s2">"ref"</span><span class="p">]</span> <span class="k">for</span> <span class="n">item</span> <span class="ow">in</span> <span class="n">refs</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"pullRequests"</span><span class="p">,</span> <span class="p">[])</span> <span class="ow">or</span> <span class="p">[])</span>
+
+            <span class="n">seen</span><span class="p">:</span> <span class="nb">set</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="nb">set</span><span class="p">()</span>
+            <span class="k">for</span> <span class="n">ref</span> <span class="ow">in</span> <span class="n">revisions</span><span class="p">:</span>
+                <span class="k">if</span> <span class="n">ref</span> <span class="ow">in</span> <span class="n">seen</span><span class="p">:</span>
+                    <span class="k">continue</span>
+                <span class="n">seen</span><span class="o">.</span><span class="n">add</span><span class="p">(</span><span class="n">ref</span><span class="p">)</span>
+                <span class="k">try</span><span class="p">:</span>
+                    <span class="n">commits_response</span> <span class="o">=</span> <span class="k">await</span> <span class="bp">self</span><span class="o">.</span><span class="n">_aget</span><span class="p">(</span>
+                        <span class="n">client</span><span class="p">,</span>
+                        <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">constants</span><span class="o">.</span><span class="n">ENDPOINT</span><span class="si">}</span><span class="s2">/api/datasets/</span><span class="si">{</span><span class="n">repo_id</span><span class="si">}</span><span class="s2">/commits/</span><span class="si">{</span><span class="n">quote</span><span class="p">(</span><span class="n">ref</span><span class="p">,</span><span class="w"> </span><span class="n">safe</span><span class="o">=</span><span class="s1">''</span><span class="p">)</span><span class="si">}</span><span class="s2">"</span><span class="p">,</span>
+                        <span class="n">headers</span><span class="o">=</span><span class="n">headers</span><span class="p">,</span>
+                    <span class="p">)</span>
+                <span class="k">except</span> <span class="n">RepositoryNotFoundError</span><span class="p">:</span>
+                    <span class="k">return</span> <span class="kc">None</span>
+                <span class="k">except</span> <span class="n">RevisionNotFoundError</span><span class="p">:</span>
+                    <span class="k">continue</span>
+                <span class="n">items</span> <span class="o">=</span> <span class="n">commits_response</span><span class="o">.</span><span class="n">json</span><span class="p">()</span>
+                <span class="k">if</span> <span class="ow">not</span> <span class="n">items</span><span class="p">:</span>
+                    <span class="k">continue</span>
+                <span class="n">item</span> <span class="o">=</span> <span class="n">items</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span>  <span class="c1"># Hub returns commits newest first.</span>
+                <span class="n">commit</span> <span class="o">=</span> <span class="n">GitCommitInfo</span><span class="p">(</span>
+                    <span class="n">commit_id</span><span class="o">=</span><span class="n">item</span><span class="p">[</span><span class="s2">"id"</span><span class="p">],</span>
+                    <span class="n">authors</span><span class="o">=</span><span class="p">[</span><span class="n">author</span><span class="p">[</span><span class="s2">"user"</span><span class="p">]</span> <span class="k">for</span> <span class="n">author</span> <span class="ow">in</span> <span class="n">item</span><span class="p">[</span><span class="s2">"authors"</span><span class="p">]],</span>
+                    <span class="n">created_at</span><span class="o">=</span><span class="n">parse_datetime</span><span class="p">(</span><span class="n">item</span><span class="p">[</span><span class="s2">"date"</span><span class="p">]),</span>
+                    <span class="n">title</span><span class="o">=</span><span class="n">item</span><span class="p">[</span><span class="s2">"title"</span><span class="p">],</span>
+                    <span class="n">message</span><span class="o">=</span><span class="n">item</span><span class="p">[</span><span class="s2">"message"</span><span class="p">],</span>
+                    <span class="n">formatted_title</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
+                    <span class="n">formatted_message</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
+                <span class="p">)</span>
+                <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">_marker_matches</span><span class="p">(</span><span class="n">commit</span><span class="p">,</span> <span class="n">marker</span><span class="p">):</span>
+                    <span class="k">return</span> <span class="n">commit</span>
+        <span class="k">return</span> <span class="kc">None</span></div>
+
+
     <span class="nd">@staticmethod</span>
     <span class="k">def</span><span class="w"> </span><span class="nf">_commit_is_complete</span><span class="p">(</span><span class="n">commit</span><span class="p">:</span> <span class="n">Any</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span><span class="p">:</span>
 <span class="w">        </span><span class="sd">"""Reject intermediate commits from a Hub upload split into parts."""</span>
         <span class="n">title</span> <span class="o">=</span> <span class="nb">getattr</span><span class="p">(</span><span class="n">commit</span><span class="p">,</span> <span class="s2">"title"</span><span class="p">,</span> <span class="s2">""</span><span class="p">)</span> <span class="ow">or</span> <span class="s2">""</span>
         <span class="k">return</span> <span class="n">re</span><span class="o">.</span><span class="n">search</span><span class="p">(</span><span class="sa">r</span><span class="s2">"\(part\b.*\)\s*$"</span><span class="p">,</span> <span class="n">title</span><span class="p">,</span> <span class="n">re</span><span class="o">.</span><span class="n">IGNORECASE</span><span class="p">)</span> <span class="ow">is</span> <span class="kc">None</span>
+
+    <span class="nd">@classmethod</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">_marker_matches</span><span class="p">(</span><span class="bp">cls</span><span class="p">,</span> <span class="n">commit</span><span class="p">:</span> <span class="n">Any</span><span class="p">,</span> <span class="n">marker</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span><span class="p">:</span>
+<span class="w">        </span><span class="sd">"""Whether the commit carries the marker and has completed in full."""</span>
+        <span class="c1"># GitCommitInfo carries title/message/commit_id; CommitInfo carries</span>
+        <span class="c1"># commit_message/commit_description/oid.</span>
+        <span class="n">fields</span> <span class="o">=</span> <span class="p">(</span>
+            <span class="nb">getattr</span><span class="p">(</span><span class="n">commit</span><span class="p">,</span> <span class="s2">"title"</span><span class="p">,</span> <span class="s2">""</span><span class="p">),</span>
+            <span class="nb">getattr</span><span class="p">(</span><span class="n">commit</span><span class="p">,</span> <span class="s2">"message"</span><span class="p">,</span> <span class="s2">""</span><span class="p">),</span>
+            <span class="nb">getattr</span><span class="p">(</span><span class="n">commit</span><span class="p">,</span> <span class="s2">"commit_message"</span><span class="p">,</span> <span class="s2">""</span><span class="p">),</span>
+            <span class="nb">getattr</span><span class="p">(</span><span class="n">commit</span><span class="p">,</span> <span class="s2">"commit_description"</span><span class="p">,</span> <span class="s2">""</span><span class="p">),</span>
+        <span class="p">)</span>
+        <span class="k">if</span> <span class="ow">not</span> <span class="nb">any</span><span class="p">(</span><span class="n">marker</span> <span class="ow">in</span> <span class="p">(</span><span class="n">field</span> <span class="ow">or</span> <span class="s2">""</span><span class="p">)</span> <span class="k">for</span> <span class="n">field</span> <span class="ow">in</span> <span class="n">fields</span><span class="p">):</span>
+            <span class="k">return</span> <span class="kc">False</span>
+        <span class="k">return</span> <span class="bp">cls</span><span class="o">.</span><span class="n">_commit_is_complete</span><span class="p">(</span><span class="n">commit</span><span class="p">)</span>
 
 <div class="viewcode-block" id="HuggingFaceHook.find_commit_by_marker">
 <a class="viewcode-back" href="../../../../../_api/airflow/providers/huggingface/hooks/huggingface/index.html#airflow.providers.huggingface.hooks.huggingface.HuggingFaceHook.find_commit_by_marker">[docs]</a>
@@ -819,17 +965,7 @@ window.PAGEFIND_PATH = '../../../../../_pagefind/pagefind.js';
             <span class="c1"># Hub returns commits newest first. A historical match is stale if</span>
             <span class="c1"># a later publication has advanced this ref since the push attempt.</span>
             <span class="n">commit</span> <span class="o">=</span> <span class="n">commits</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span> <span class="k">if</span> <span class="n">commits</span> <span class="k">else</span> <span class="kc">None</span>
-            <span class="k">if</span> <span class="n">commit</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
-                <span class="k">continue</span>
-            <span class="c1"># GitCommitInfo carries title/message/commit_id; CommitInfo carries</span>
-            <span class="c1"># commit_message/commit_description/oid.</span>
-            <span class="n">fields</span> <span class="o">=</span> <span class="p">(</span>
-                <span class="nb">getattr</span><span class="p">(</span><span class="n">commit</span><span class="p">,</span> <span class="s2">"title"</span><span class="p">,</span> <span class="s2">""</span><span class="p">),</span>
-                <span class="nb">getattr</span><span class="p">(</span><span class="n">commit</span><span class="p">,</span> <span class="s2">"message"</span><span class="p">,</span> <span class="s2">""</span><span class="p">),</span>
-                <span class="nb">getattr</span><span class="p">(</span><span class="n">commit</span><span class="p">,</span> <span class="s2">"commit_message"</span><span class="p">,</span> <span class="s2">""</span><span class="p">),</span>
-                <span class="nb">getattr</span><span class="p">(</span><span class="n">commit</span><span class="p">,</span> <span class="s2">"commit_description"</span><span class="p">,</span> <span class="s2">""</span><span class="p">),</span>
-            <span class="p">)</span>
-            <span class="k">if</span> <span class="nb">any</span><span class="p">(</span><span class="n">marker</span> <span class="ow">in</span> <span class="p">(</span><span class="n">field</span> <span class="ow">or</span> <span class="s2">""</span><span class="p">)</span> <span class="k">for</span> <span class="n">field</span> <span class="ow">in</span> <span class="n">fields</span><span class="p">)</span> <span class="ow">and</span> <span class="bp">self</span><span class="o">.</span><span class="n">_commit_is_complete</span><span class="p">(</span><span class="n">commit</span><span class="p">):</span>
+            <span class="k">if</span> <span class="n">commit</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="ow">and</span> <span class="bp">self</span><span class="o">.</span><span class="n">_marker_matches</span><span class="p">(</span><span class="n">commit</span><span class="p">,</span> <span class="n">marker</span><span class="p">):</span>
                 <span class="k">return</span> <span class="n">commit</span>
         <span class="k">return</span> <span class="kc">None</span></div>
 
@@ -1103,13 +1239,13 @@ window.PAGEFIND_PATH = '../../../../../_pagefind/pagefind.js';
     <script src="../../../../../_static/_gen/external/js/jquery-3.4.1.min.js" integrity="sha256-CSXorXvZcTkaix6Yvo6HppcZGetbYMGWSFlBw8HfCJo=" crossorigin="anonymous"></script>
     <script src="../../../../../_static/_gen/external/js/popper-2.11.8.min.js"></script>
     <script src="../../../../../_static/_gen/external/js/bootstrap-5.3.3.min.js"></script>
-        <script src="../../../../../_static/documentation_options.js?v=a58bc63e"></script>
+        <script src="../../../../../_static/documentation_options.js?v=938c9ccc"></script>
         <script src="../../../../../_static/doctools.js?v=fd6eb6e6"></script>
         <script src="../../../../../_static/sphinx_highlight.js?v=6ffebe34"></script>
         <script src="../../../../../_static/clipboard.min.js?v=a7894cd8"></script>
         <script src="../../../../../_static/copybutton.js?v=f281be69"></script>
         <script src="../../../../../_static/js/globaltoc.js?v=32f50df6"></script>
         <script src="../../../../../_static/js/search.js"></script>
-        <script src="../../../../../_static/design-tabs.js?v=f930bc37"></script>
+        <script data-sd-tabs-storage-prefix="sphinx-design-tab-id-" src="../../../../../_static/design-tabs.js?v=fcb327ea"></script>
 </body>
 </html>

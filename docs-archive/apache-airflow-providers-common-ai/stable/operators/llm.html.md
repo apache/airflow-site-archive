@@ -18,7 +18,7 @@ returns the output as XCom.
 
 Provide a `prompt` and the operator returns the LLM's response as a string:
 
-Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm.py`](https://github.com/apache/airflow/blob/providers-common-ai/1.3.0/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm.py):
+Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm.py`](https://github.com/apache/airflow/blob/c88d955d0502b15c579e758ea8aeee773e9553f5/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm.py):
 
 ```python
 @dag(tags=["example"])
@@ -41,7 +41,7 @@ Inside a list of types (`[MyModel, int]`) the model is pushed as a `dict` instea
 [Structured output and XCom](../structured_output.html.md) explains the XCom deserialization rules, the cross-Dag gap and
 `serialize_output`.
 
-Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm.py`](https://github.com/apache/airflow/blob/providers-common-ai/1.3.0/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm.py):
+Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm.py`](https://github.com/apache/airflow/blob/c88d955d0502b15c579e758ea8aeee773e9553f5/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm.py):
 
 ```python
 # Pydantic output classes must be defined at module scope so they survive
@@ -55,7 +55,7 @@ class Entities(BaseModel):
 
 ```
 
-Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm.py`](https://github.com/apache/airflow/blob/providers-common-ai/1.3.0/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm.py):
+Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm.py`](https://github.com/apache/airflow/blob/c88d955d0502b15c579e758ea8aeee773e9553f5/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm.py):
 
 ```python
 @dag(tags=["example"])
@@ -78,7 +78,7 @@ Set `model_settings` to pass Pydantic AI
 `temperature` or `max_tokens`. Set `output_retries` to choose how many times the
 model is asked again when its output fails validation against `output_type`.
 
-Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm.py`](https://github.com/apache/airflow/blob/providers-common-ai/1.3.0/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm.py):
+Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm.py`](https://github.com/apache/airflow/blob/c88d955d0502b15c579e758ea8aeee773e9553f5/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm.py):
 
 ```python
 @dag(tags=["example"])
@@ -122,7 +122,7 @@ input/output tokens, or tool calls. The check happens inside pydantic-ai's
 run loop, so the limit applies even when `output_retries` asks the model again
 within a single attempt.
 
-Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm.py`](https://github.com/apache/airflow/blob/providers-common-ai/1.3.0/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm.py):
+Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm.py`](https://github.com/apache/airflow/blob/c88d955d0502b15c579e758ea8aeee773e9553f5/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm.py):
 
 ```python
 @dag(tags=["example"])
@@ -154,7 +154,7 @@ A plain `dict` can be passed instead of a `UsageLimits` instance, which lets
 Jinja template individual fields -- e.g. a per-run cost cap driven by an Airflow
 Variable so the budget can change per environment without editing the Dag:
 
-Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm.py`](https://github.com/apache/airflow/blob/providers-common-ai/1.3.0/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm.py):
+Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm.py`](https://github.com/apache/airflow/blob/c88d955d0502b15c579e758ea8aeee773e9553f5/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm.py):
 
 ```python
 @dag(tags=["example"])
@@ -256,7 +256,7 @@ single agent *run*, not the task. `LLMBatchOperator` has no `usage_limits`.
 The `@task.llm` decorator wraps `LLMOperator`. The function returns the
 prompt string; all other parameters are passed to the operator:
 
-Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm.py`](https://github.com/apache/airflow/blob/providers-common-ai/1.3.0/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm.py):
+Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm.py`](https://github.com/apache/airflow/blob/c88d955d0502b15c579e758ea8aeee773e9553f5/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm.py):
 
 ```python
 @dag(tags=["example"])
@@ -272,7 +272,7 @@ def example_llm_decorator():
 
 With structured output:
 
-Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm.py`](https://github.com/apache/airflow/blob/providers-common-ai/1.3.0/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm.py):
+Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm.py`](https://github.com/apache/airflow/blob/c88d955d0502b15c579e758ea8aeee773e9553f5/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm.py):
 
 ```python
 @dag(tags=["example"])
@@ -300,7 +300,7 @@ the task is called with, positionally or by keyword, is available when the promp
 rendered, and its value is inserted as it is. A parameter left at its default value is not
 available; pass it explicitly to reference it:
 
-Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm_analysis_pipeline.py`](https://github.com/apache/airflow/blob/providers-common-ai/1.3.0/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm_analysis_pipeline.py):
+Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm_analysis_pipeline.py`](https://github.com/apache/airflow/blob/c88d955d0502b15c579e758ea8aeee773e9553f5/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm_analysis_pipeline.py):
 
 ```python
     def analyze_ticket(ticket: str):
@@ -325,7 +325,7 @@ non-text part.
 Set `output_type` to a `Literal` to constrain the LLM to a fixed set of
 labels, useful for classification tasks:
 
-Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm_classification.py`](https://github.com/apache/airflow/blob/providers-common-ai/1.3.0/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm_classification.py):
+Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm_classification.py`](https://github.com/apache/airflow/blob/c88d955d0502b15c579e758ea8aeee773e9553f5/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm_classification.py):
 
 ```python
 @dag(tags=["example"])
@@ -359,7 +359,7 @@ def example_llm_classification():
 Combine `@task.llm` with upstream and downstream tasks. Use `.expand()`
 to process a list of items in parallel:
 
-Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm_analysis_pipeline.py`](https://github.com/apache/airflow/blob/providers-common-ai/1.3.0/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm_analysis_pipeline.py):
+Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm_analysis_pipeline.py`](https://github.com/apache/airflow/blob/c88d955d0502b15c579e758ea8aeee773e9553f5/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm_analysis_pipeline.py):
 
 ```python
 # Pydantic output classes must be defined at module scope so they can be

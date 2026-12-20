@@ -14,11 +14,51 @@ Classes
 
 .. autoapisummary::
 
+   airflow.providers.modal.hooks.modal.ModalOAuthCredentials
    airflow.providers.modal.hooks.modal.ModalHook
 
 
 Module Contents
 ---------------
+
+.. py:class:: ModalOAuthCredentials
+
+   Modal OAuth client credentials, as ``modal.Client.from_oauth_credentials`` takes them.
+
+   The client authenticates with exactly one of ``client_secret`` and ``private_key``.
+
+   :param refresh_token: OAuth refresh token issued by Modal's token endpoint.
+   :param client_id: Modal-issued OAuth client id (``oc-...``).
+   :param client_secret: Modal-issued OAuth client secret (``ov-...``); modal < 1.7.0 only.
+   :param private_key: PEM-encoded RSA private key of the OAuth client, which Modal takes as
+       ``oauth_jwt_key``; modal >= 1.6.3 only.
+
+
+   .. py:attribute:: refresh_token
+      :type:  str
+
+
+   .. py:attribute:: client_id
+      :type:  str
+
+
+   .. py:attribute:: client_secret
+      :type:  str | None
+      :value: None
+
+
+
+   .. py:attribute:: private_key
+      :type:  str | None
+      :value: None
+
+
+
+   .. py:method:: get_client_kwargs()
+
+      Return the keyword arguments of ``modal.Client.from_oauth_credentials`` after the refresh token.
+
+
 
 .. py:class:: ModalHook(modal_conn_id = default_conn_name, *args, **kwargs)
 
@@ -39,18 +79,26 @@ Module Contents
    - **Extra** ``environment`` (optional): Modal environment name to scope app lookups and
      sandboxes to. When unset, the Modal SDK resolves it from ``MODAL_ENVIRONMENT`` or the
      active profile in ``~/.modal.toml``.
+   - **Extra** ``oauth_refresh_token``, ``oauth_client_id`` and one of
+     ``oauth_client_secret`` (modal < 1.7.0) or ``oauth_private_key`` (modal >= 1.6.3)
+     (optional): Modal OAuth client credentials, used instead of an API token.
 
    Credential precedence:
 
    1. Token id and secret on the connection: the client is built from exactly those.
-   2. A connection with **neither** token field set, or no connection at all for the default
+   2. The three OAuth fields in the extra, with login and password empty: the client is built
+      with ``modal.Client.from_oauth_credentials``.
+   3. A connection with **no** credential field set, or no connection at all for the default
       connection id: the Modal SDK's own resolution applies (``MODAL_TOKEN_ID`` /
-      ``MODAL_TOKEN_SECRET``, then ``~/.modal.toml``). This keeps a worker that already has
-      ``modal token new`` run on it working without any Airflow configuration.
-   3. Exactly one of the two token fields set: an error. A half-filled connection is a
-      misconfiguration, and silently falling back to ambient credentials would hide it.
+      ``MODAL_TOKEN_SECRET`` or the ``MODAL_OAUTH_*`` variables, then ``~/.modal.toml``).
+      This keeps a worker that already has ``modal token new`` run on it working without
+      any Airflow configuration.
+   4. Anything in between is an error: one of the two token fields, an incomplete set of
+      OAuth fields, both a client secret and a private key, or a token field together with an
+      OAuth field. A half-filled connection
+      is a misconfiguration, and silently falling back to ambient credentials would hide it.
 
-   Workspace is not a connection field because Modal derives it from the token itself.
+   Workspace is not a connection field because Modal derives it from the credentials.
 
    :param modal_conn_id: :ref:`Modal connection id <howto/connection:modal>`. Pass ``None``
        to skip connection lookup entirely and use ambient credentials.
@@ -82,10 +130,13 @@ Module Contents
 
 
    .. py:property:: credentials
-      :type: tuple[str, str] | None
+      :type: tuple[str, str] | ModalOAuthCredentials | None
 
 
-      Token id and secret from the connection, or ``None`` to defer to the Modal SDK.
+      Credentials from the connection, or ``None`` to defer to the Modal SDK.
+
+      A ``(token id, token secret)`` pair for an API token, or a
+      :class:`ModalOAuthCredentials` for OAuth client credentials.
 
 
 
@@ -128,10 +179,10 @@ Module Contents
       ``await modal.Sandbox.from_id.aio(sandbox_id, client=client)``.
 
       Unlike :attr:`client`, which is cached per hook instance, async clients are shared per
-      process and per token pair. The triggerer is long-lived and runs many triggers, the Modal
-      SDK has no public way to close a client, and it shares its own ambient ``from_env``
-      client in the same way. The number of clients is bounded by the number of distinct Modal
-      tokens the connections hold.
+      process and per set of credentials. The triggerer is long-lived and runs many triggers,
+      the Modal SDK has no public way to close a client, and it shares its own ambient
+      ``from_env`` client in the same way. The number of clients is bounded by the number of
+      distinct Modal credentials the connections hold.
 
 
 
@@ -211,18 +262,21 @@ Module Contents
 
 
 
-   .. py:method:: create_sandbox(*entrypoint, app_name, create_app_if_missing = False, **sandbox_kwargs)
+   .. py:method:: create_sandbox(*entrypoint, app_name, create_app_if_missing = False, image = None, **sandbox_kwargs)
 
       Create a Modal sandbox under a named app, through this connection.
 
       The app is resolved with :meth:`lookup_app`, so the sandbox lands in the connection's
-      environment (Modal derives a sandbox's environment from its app). Remaining keyword
-      arguments go to ``modal.Sandbox.create`` unchanged: ``image``, ``gpu``, ``cpu``,
-      ``memory``, ``timeout``, ``secrets``, ``volumes`` and so on.
+      environment (Modal derives a sandbox's environment from its app). The image is built
+      under that app before the sandbox is created, so it resolves in the same environment.
+      Remaining keyword arguments go to ``modal.Sandbox.create`` unchanged: ``gpu``, ``cpu``,
+      ``memory``, ``timeout``, ``secrets``, ``volumes`` and so on. Get named secrets and
+      volumes from :meth:`get_secret` and :meth:`get_volume`, which apply the environment.
 
       :param entrypoint: Command to run, as separate arguments.
       :param app_name: App the sandbox belongs to.
       :param create_app_if_missing: Create the app when it does not exist yet.
+      :param image: Image to run. Default ``modal.Image.debian_slim()``, as in the Modal SDK.
 
 
 
@@ -238,10 +292,14 @@ Module Contents
 
       Authenticate against Modal and report the outcome for the connection form.
 
-      Explicit credentials are checked with :meth:`modal.Client.verify`, which opens a
-      throwaway client, sends one ``ClientHello`` and closes it again, so repeated tests from
-      the API server do not accumulate transports. The ambient path checks the SDK's shared
+      An API token is checked with :meth:`modal.Client.verify`, which opens a throwaway
+      client, sends one ``ClientHello`` and closes it again, so repeated tests from the API
+      server do not accumulate transports. The ambient path checks the SDK's shared
       ``from_env`` client, which the hook does not own and therefore does not close.
+
+      ``verify`` takes only a token pair, and the Modal SDK has no public way to close a
+      client before 1.6.4, so OAuth client credentials are checked on this hook's own client:
+      each test of an OAuth connection leaves one transport open until the process exits.
 
 
 

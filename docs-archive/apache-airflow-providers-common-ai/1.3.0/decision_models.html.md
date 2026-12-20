@@ -178,7 +178,7 @@ shape for the decision.
 
 ## Worked example
 
-[example_decision_model.py](https://github.com/apache/airflow/blob/providers-common-ai/1.3.0/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_decision_model.py)
+[example_decision_model.py](https://github.com/apache/airflow/blob/c88d955d0502b15c579e758ea8aeee773e9553f5/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_decision_model.py)
 has both halves: a branch with nothing specific to decision models but its connection, and a
 classification that escalates when the confidence is low.
 

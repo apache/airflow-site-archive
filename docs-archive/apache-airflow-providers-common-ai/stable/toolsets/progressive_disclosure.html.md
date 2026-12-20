@@ -15,7 +15,7 @@ with `allowed_methods` or `.filtered()`.
 This agent can call nine read-only `S3Hook` methods on one bucket, and the model sees
 none of them until it searches:
 
-Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_progressive_tool_disclosure.py`](https://github.com/apache/airflow/blob/providers-common-ai/1.3.0/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_progressive_tool_disclosure.py):
+Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_progressive_tool_disclosure.py`](https://github.com/apache/airflow/blob/c88d955d0502b15c579e758ea8aeee773e9553f5/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_progressive_tool_disclosure.py):
 
 ```python
 # Nine read-only S3Hook methods, one tool each.
@@ -75,7 +75,7 @@ is in the run's message history.
 A search costs a model request. When most runs use the same few tools, pass the names of
 the tools to hide, and leave the rest in the request from the start:
 
-Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_progressive_tool_disclosure.py`](https://github.com/apache/airflow/blob/providers-common-ai/1.3.0/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_progressive_tool_disclosure.py):
+Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_progressive_tool_disclosure.py`](https://github.com/apache/airflow/blob/c88d955d0502b15c579e758ea8aeee773e9553f5/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_progressive_tool_disclosure.py):
 
 ```python
 @dag(tags=["example"])

@@ -62,7 +62,7 @@ Every limit can be set on one task: the toolset holds most of them, and the
 operator holds the tool-call limit. This agent can query two tables, cannot write, gets
 bounded results, and has a budget for both refused and successful calls:
 
-Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_sql_toolset.py`](https://github.com/apache/airflow/blob/providers-common-ai/1.3.0/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_sql_toolset.py):
+Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_sql_toolset.py`](https://github.com/apache/airflow/blob/c88d955d0502b15c579e758ea8aeee773e9553f5/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_sql_toolset.py):
 
 ```python
     @dag(tags=["example"])
@@ -696,7 +696,7 @@ subqueries and joins.
 **A real example.** `example_pydantic_ai_hook.py` builds an agent around
 `SQLToolset` inside a plain `@task` function, with no operator involved:
 
-Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_pydantic_ai_hook.py`](https://github.com/apache/airflow/blob/providers-common-ai/1.3.0/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_pydantic_ai_hook.py):
+Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_pydantic_ai_hook.py`](https://github.com/apache/airflow/blob/c88d955d0502b15c579e758ea8aeee773e9553f5/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_pydantic_ai_hook.py):
 
 ```python
 @dag(schedule=None, tags=["example"])

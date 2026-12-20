@@ -60,7 +60,7 @@ stays in the task and the model only ever sees rows. The arithmetic happens in a
 hosted sandbox with pandas baked into the image, so the sandbox needs no network,
 and a bad pivot or a runaway loop costs a small sandbox rather than a worker slot:
 
-Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_sandbox_toolset.py`](https://github.com/apache/airflow/blob/providers-common-ai/1.3.0/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_sandbox_toolset.py):
+Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_sandbox_toolset.py`](https://github.com/apache/airflow/blob/c88d955d0502b15c579e758ea8aeee773e9553f5/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_sandbox_toolset.py):
 
 ```python
     # Packages come from the image, so the sandbox needs no network at all. The
@@ -147,7 +147,7 @@ the agent maps a vendor file whose columns drift onto a staging schema: it write
 script, runs it, reads the traceback and fixes it. Swapping `SbxSandboxBackend` for `ModalSandboxBackend`
 is the only change between this Dag and production:
 
-Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_sandbox_toolset.py`](https://github.com/apache/airflow/blob/providers-common-ai/1.3.0/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_sandbox_toolset.py):
+Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_sandbox_toolset.py`](https://github.com/apache/airflow/blob/c88d955d0502b15c579e758ea8aeee773e9553f5/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_sandbox_toolset.py):
 
 ```python
 @dag(

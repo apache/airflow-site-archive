@@ -47,7 +47,7 @@ note on [What you can build](index.html.md)).
 
 The validation output type and the step that applies it:
 
-Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_aip_progress_tracker.py`](https://github.com/apache/airflow/blob/providers-common-ai/1.3.0/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_aip_progress_tracker.py):
+Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_aip_progress_tracker.py`](https://github.com/apache/airflow/blob/c88d955d0502b15c579e758ea8aeee773e9553f5/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_aip_progress_tracker.py):
 
 ```python
 
@@ -71,7 +71,7 @@ class ValidationResult(BaseModel):
 
 ```
 
-Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_aip_progress_tracker.py`](https://github.com/apache/airflow/blob/providers-common-ai/1.3.0/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_aip_progress_tracker.py):
+Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_aip_progress_tracker.py`](https://github.com/apache/airflow/blob/c88d955d0502b15c579e758ea8aeee773e9553f5/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_aip_progress_tracker.py):
 
 ```python
     validate = LLMOperator(
@@ -100,7 +100,7 @@ Flag any claims not grounded in the evidence.
 
 The mapped analysis that feeds it:
 
-Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_aip_progress_tracker.py`](https://github.com/apache/airflow/blob/providers-common-ai/1.3.0/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_aip_progress_tracker.py):
+Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_aip_progress_tracker.py`](https://github.com/apache/airflow/blob/c88d955d0502b15c579e758ea8aeee773e9553f5/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_aip_progress_tracker.py):
 
 ```python
     analyses = LLMOperator.partial(
@@ -114,7 +114,7 @@ Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/
 ```
 
 The full Dag, evidence gathering included, is `example_aip_progress_tracker` in
-[example_aip_progress_tracker.py](https://github.com/apache/airflow/blob/providers-common-ai/1.3.0/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_aip_progress_tracker.py).
+[example_aip_progress_tracker.py](https://github.com/apache/airflow/blob/c88d955d0502b15c579e758ea8aeee773e9553f5/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_aip_progress_tracker.py).
 It is long because the evidence gathering is real.
 
 ## The agent variant
@@ -123,7 +123,7 @@ The same job as one operator call. The agent reads a skill that explains how to 
 proposal, gets the wiki and repository as tool functions, and decides its own order of
 work:
 
-Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_aip_progress_tracker.py`](https://github.com/apache/airflow/blob/providers-common-ai/1.3.0/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_aip_progress_tracker.py):
+Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_aip_progress_tracker.py`](https://github.com/apache/airflow/blob/c88d955d0502b15c579e758ea8aeee773e9553f5/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_aip_progress_tracker.py):
 
 ```python
     report = AgentOperator(

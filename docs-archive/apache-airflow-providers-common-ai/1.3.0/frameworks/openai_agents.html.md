@@ -101,7 +101,7 @@ from an Airflow connection too:
 [`aget_conn()`](https://airflow.apache.org/docs/apache-airflow-providers-openai/stable/_api/airflow/providers/openai/hooks/openai/index.html#airflow.providers.openai.hooks.openai.OpenAIHook.aget_conn) returns an
 `AsyncOpenAI` built from it, which is what the SDK's models take:
 
-Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_openai_agents_agent.py`](https://github.com/apache/airflow/blob/providers-common-ai/1.3.0/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_openai_agents_agent.py):
+Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_openai_agents_agent.py`](https://github.com/apache/airflow/blob/c88d955d0502b15c579e758ea8aeee773e9553f5/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_openai_agents_agent.py):
 
 ```python
 @dag(tags=["example"])
@@ -188,7 +188,7 @@ connection.
 This agent answers a revenue question from two tables of a warehouse and one prefix of a
 bucket:
 
-Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_openai_agents_data_access.py`](https://github.com/apache/airflow/blob/providers-common-ai/1.3.0/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_openai_agents_data_access.py):
+Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_openai_agents_data_access.py`](https://github.com/apache/airflow/blob/c88d955d0502b15c579e758ea8aeee773e9553f5/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_openai_agents_data_access.py):
 
 ```python
 @dag(tags=["example"])
@@ -579,7 +579,7 @@ again. On a task with `retries`, run the agent with
 call never reaches it. This Dag runs the agent from the task example with
 `run_durably`:
 
-Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_openai_agents_durable.py`](https://github.com/apache/airflow/blob/providers-common-ai/1.3.0/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_openai_agents_durable.py):
+Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_openai_agents_durable.py`](https://github.com/apache/airflow/blob/c88d955d0502b15c579e758ea8aeee773e9553f5/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_openai_agents_durable.py):
 
 ```python
 @dag(tags=["example"])
@@ -721,7 +721,7 @@ Required Actions until a person approves or rejects it. To have a person review 
 agent's answer rather than its tool calls, use `AgentOperator(enable_hitl_review=True)`,
 or add the standard provider's `ApprovalOperator` as the next task.
 
-Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_openai_agents_approval.py`](https://github.com/apache/airflow/blob/providers-common-ai/1.3.0/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_openai_agents_approval.py):
+Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_openai_agents_approval.py`](https://github.com/apache/airflow/blob/c88d955d0502b15c579e758ea8aeee773e9553f5/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_openai_agents_approval.py):
 
 ```python
 @dag(tags=["example"])

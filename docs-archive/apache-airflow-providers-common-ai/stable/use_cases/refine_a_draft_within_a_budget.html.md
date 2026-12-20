@@ -55,7 +55,7 @@ Loop iteration 11: stop (max_iterations=20): passed: score 0.9; $0.096552 of $5.
 
 The whole loop, with the budget in `tally` and `good_enough`:
 
-Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_agent_loop_budget.py`](https://github.com/apache/airflow/blob/providers-common-ai/1.3.0/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_agent_loop_budget.py):
+Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_agent_loop_budget.py`](https://github.com/apache/airflow/blob/c88d955d0502b15c579e758ea8aeee773e9553f5/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_agent_loop_budget.py):
 
 ```python
 import logging

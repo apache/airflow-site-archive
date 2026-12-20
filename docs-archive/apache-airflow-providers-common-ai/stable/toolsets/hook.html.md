@@ -107,7 +107,7 @@ runs, not between the tries of one.
 decides which of their arguments the model cannot set. This agent can list and read
 one bucket through `S3Hook`, and nothing else:
 
-Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_hook_toolset.py`](https://github.com/apache/airflow/blob/providers-common-ai/1.3.0/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_hook_toolset.py):
+Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_hook_toolset.py`](https://github.com/apache/airflow/blob/c88d955d0502b15c579e758ea8aeee773e9553f5/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_hook_toolset.py):
 
 ```python
     @dag(tags=["example"])

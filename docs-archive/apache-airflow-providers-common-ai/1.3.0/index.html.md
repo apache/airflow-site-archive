@@ -22,7 +22,7 @@ This is the Dag the quick start runs. The `summarize` task sends the release not
 model on the `pydanticai_default` connection; `publish` receives the answer like any
 other upstream result:
 
-Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_quickstart.py`](https://github.com/apache/airflow/blob/providers-common-ai/1.3.0/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_quickstart.py):
+Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_quickstart.py`](https://github.com/apache/airflow/blob/c88d955d0502b15c579e758ea8aeee773e9553f5/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_quickstart.py):
 
 ```python
 from airflow.sdk import dag, task

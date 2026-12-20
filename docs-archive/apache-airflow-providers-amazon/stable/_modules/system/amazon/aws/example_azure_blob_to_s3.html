@@ -17,7 +17,7 @@
             <link rel="stylesheet" type="text/css" href="../../../../_static/_gen/css/main-custom.min.css?v=63a05bb6" />
             <link rel="stylesheet" type="text/css" href="../../../../_static/css/pagefind.css" />
             <link rel="stylesheet" type="text/css" href="../../../../_static/graphviz.css?v=4ae1632d" />
-            <link rel="stylesheet" type="text/css" href="../../../../_static/sphinx-design.min.css?v=95c83b7e" />
+            <link rel="stylesheet" type="text/css" href="../../../../_static/sphinx-design.min.css?v=6a604523" />
             <link rel="stylesheet" type="text/css" href="../../../../_static/custom.css?v=b9dc6846" />
             <link rel="index" title="Index" href="../../../../genindex.html" />
             <link rel="search" title="Search" href="../../../../search.html" />
@@ -366,7 +366,7 @@
 <div id="docs-version-selector" class="docs-version-selector sidebar__version-selector">
     <a class="dropdown-toggle" href="#" id="versionDropdown" role="button" data-bs-toggle="dropdown" aria-haspopup="true"
        aria-expanded="false">
-        <span class="version-label">Version: </span><span class="version">9.42.0</span>
+        <span class="version-label">Version: </span><span class="version">9.43.0</span>
     </a>
     <div class="dropdown-menu" aria-labelledby="versionDropdown">
         <div class="version-filter-wrapper">
@@ -495,7 +495,7 @@
 <div id="docs-version-selector" class="docs-version-selector sidebar__version-selector">
     <a class="dropdown-toggle" href="#" id="versionDropdown" role="button" data-bs-toggle="dropdown" aria-haspopup="true"
        aria-expanded="false">
-        <span class="version-label">Version: </span><span class="version">9.42.0</span>
+        <span class="version-label">Version: </span><span class="version">9.43.0</span>
     </a>
     <div class="dropdown-menu" aria-labelledby="versionDropdown">
         <div class="version-filter-wrapper">
@@ -697,7 +697,8 @@ window.PAGEFIND_PATH = '../../../../_pagefind/pagefind.js';
 
 <span class="kn">from</span><span class="w"> </span><span class="nn">airflow.providers.amazon.aws.operators.s3</span><span class="w"> </span><span class="kn">import</span> <span class="n">S3CreateBucketOperator</span><span class="p">,</span> <span class="n">S3DeleteBucketOperator</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">airflow.providers.amazon.aws.transfers.azure_blob_to_s3</span><span class="w"> </span><span class="kn">import</span> <span class="n">AzureBlobStorageToS3Operator</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">airflow.providers.common.compat.sdk</span><span class="w"> </span><span class="kn">import</span> <span class="n">DAG</span><span class="p">,</span> <span class="n">chain</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">airflow.providers.common.compat.sdk</span><span class="w"> </span><span class="kn">import</span> <span class="n">DAG</span><span class="p">,</span> <span class="n">chain</span><span class="p">,</span> <span class="n">task</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">airflow.providers.microsoft.azure.hooks.wasb</span><span class="w"> </span><span class="kn">import</span> <span class="n">WasbHook</span>
 
 <span class="k">try</span><span class="p">:</span>
     <span class="kn">from</span><span class="w"> </span><span class="nn">airflow.sdk</span><span class="w"> </span><span class="kn">import</span> <span class="n">TriggerRule</span>
@@ -711,6 +712,17 @@ window.PAGEFIND_PATH = '../../../../_pagefind/pagefind.js';
 
 <span class="n">DAG_ID</span> <span class="o">=</span> <span class="s2">"example_azure_blob_to_s3"</span>
 
+
+<span class="nd">@task</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">create_azure_container</span><span class="p">(</span><span class="n">container_name</span><span class="p">:</span> <span class="nb">str</span><span class="p">):</span>
+    <span class="n">WasbHook</span><span class="p">()</span><span class="o">.</span><span class="n">load_string</span><span class="p">(</span><span class="s2">"Hello from Airflow"</span><span class="p">,</span> <span class="n">container_name</span><span class="p">,</span> <span class="s2">"test-blob"</span><span class="p">,</span> <span class="n">create_container</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+
+
+<span class="nd">@task</span><span class="p">(</span><span class="n">trigger_rule</span><span class="o">=</span><span class="n">TriggerRule</span><span class="o">.</span><span class="n">ALL_DONE</span><span class="p">)</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">delete_azure_container</span><span class="p">(</span><span class="n">container_name</span><span class="p">:</span> <span class="nb">str</span><span class="p">):</span>
+    <span class="n">WasbHook</span><span class="p">()</span><span class="o">.</span><span class="n">delete_container</span><span class="p">(</span><span class="n">container_name</span><span class="p">)</span>
+
+
 <span class="k">with</span> <span class="n">DAG</span><span class="p">(</span>
     <span class="n">dag_id</span><span class="o">=</span><span class="n">DAG_ID</span><span class="p">,</span>
     <span class="n">schedule</span><span class="o">=</span><span class="s2">"@once"</span><span class="p">,</span>
@@ -720,12 +732,14 @@ window.PAGEFIND_PATH = '../../../../_pagefind/pagefind.js';
     <span class="n">test_context</span> <span class="o">=</span> <span class="n">sys_test_context_task</span><span class="p">()</span>
     <span class="n">env_id</span> <span class="o">=</span> <span class="n">test_context</span><span class="p">[</span><span class="s2">"ENV_ID"</span><span class="p">]</span>
 
-    <span class="n">s3_bucket</span> <span class="o">=</span> <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">env_id</span><span class="si">}</span><span class="s2">-azure_blob-to-s3-bucket"</span>
-    <span class="n">s3_key</span> <span class="o">=</span> <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">env_id</span><span class="si">}</span><span class="s2">-azure_blob-to-s3-key"</span>
+    <span class="n">s3_bucket</span> <span class="o">=</span> <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">env_id</span><span class="si">}</span><span class="s2">-azure-blob-to-s3-bucket"</span>
+    <span class="n">s3_key</span> <span class="o">=</span> <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">env_id</span><span class="si">}</span><span class="s2">-azure-blob-to-s3-key"</span>
     <span class="n">s3_key_url</span> <span class="o">=</span> <span class="sa">f</span><span class="s2">"s3://</span><span class="si">{</span><span class="n">s3_bucket</span><span class="si">}</span><span class="s2">/</span><span class="si">{</span><span class="n">s3_key</span><span class="si">}</span><span class="s2">"</span>
-    <span class="n">azure_container_name</span> <span class="o">=</span> <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">env_id</span><span class="si">}</span><span class="s2">-azure_blob-to-s3-container"</span>
+    <span class="n">azure_container_name</span> <span class="o">=</span> <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">env_id</span><span class="si">}</span><span class="s2">-azure-blob-to-s3-container"</span>
 
     <span class="n">create_s3_bucket</span> <span class="o">=</span> <span class="n">S3CreateBucketOperator</span><span class="p">(</span><span class="n">task_id</span><span class="o">=</span><span class="s2">"create_s3_bucket"</span><span class="p">,</span> <span class="n">bucket_name</span><span class="o">=</span><span class="n">s3_bucket</span><span class="p">)</span>
+
+    <span class="n">create_container</span> <span class="o">=</span> <span class="n">create_azure_container</span><span class="p">(</span><span class="n">azure_container_name</span><span class="p">)</span>
 
     <span class="c1"># [START howto_transfer_azure_blob_to_s3]</span>
     <span class="n">azure_blob_to_s3</span> <span class="o">=</span> <span class="n">AzureBlobStorageToS3Operator</span><span class="p">(</span>
@@ -742,13 +756,17 @@ window.PAGEFIND_PATH = '../../../../_pagefind/pagefind.js';
         <span class="n">trigger_rule</span><span class="o">=</span><span class="n">TriggerRule</span><span class="o">.</span><span class="n">ALL_DONE</span><span class="p">,</span>
     <span class="p">)</span>
 
+    <span class="n">delete_container</span> <span class="o">=</span> <span class="n">delete_azure_container</span><span class="p">(</span><span class="n">azure_container_name</span><span class="p">)</span>
+
     <span class="n">chain</span><span class="p">(</span>
         <span class="c1"># TEST SETUP</span>
         <span class="n">test_context</span><span class="p">,</span>
         <span class="n">create_s3_bucket</span><span class="p">,</span>
+        <span class="n">create_container</span><span class="p">,</span>
         <span class="c1"># TEST BODY</span>
         <span class="n">azure_blob_to_s3</span><span class="p">,</span>
         <span class="c1"># TEST TEARDOWN</span>
+        <span class="n">delete_container</span><span class="p">,</span>
         <span class="n">delete_s3_bucket</span><span class="p">,</span>
     <span class="p">)</span>
 
@@ -1021,13 +1039,13 @@ window.PAGEFIND_PATH = '../../../../_pagefind/pagefind.js';
     <script src="../../../../_static/_gen/external/js/jquery-3.4.1.min.js" integrity="sha256-CSXorXvZcTkaix6Yvo6HppcZGetbYMGWSFlBw8HfCJo=" crossorigin="anonymous"></script>
     <script src="../../../../_static/_gen/external/js/popper-2.11.8.min.js"></script>
     <script src="../../../../_static/_gen/external/js/bootstrap-5.3.3.min.js"></script>
-        <script src="../../../../_static/documentation_options.js?v=8662584f"></script>
+        <script src="../../../../_static/documentation_options.js?v=f7b71216"></script>
         <script src="../../../../_static/doctools.js?v=fd6eb6e6"></script>
         <script src="../../../../_static/sphinx_highlight.js?v=6ffebe34"></script>
         <script src="../../../../_static/clipboard.min.js?v=a7894cd8"></script>
         <script src="../../../../_static/copybutton.js?v=f281be69"></script>
         <script src="../../../../_static/js/globaltoc.js?v=32f50df6"></script>
         <script src="../../../../_static/js/search.js"></script>
-        <script src="../../../../_static/design-tabs.js?v=f930bc37"></script>
+        <script data-sd-tabs-storage-prefix="sphinx-design-tab-id-" src="../../../../_static/design-tabs.js?v=fcb327ea"></script>
 </body>
 </html>

@@ -18,7 +18,7 @@
             <link rel="stylesheet" type="text/css" href="../../_static/_gen/css/main-custom.min.css?v=63a05bb6" />
             <link rel="stylesheet" type="text/css" href="../../_static/css/pagefind.css" />
             <link rel="stylesheet" type="text/css" href="../../_static/graphviz.css?v=4ae1632d" />
-            <link rel="stylesheet" type="text/css" href="../../_static/sphinx-design.min.css?v=95c83b7e" />
+            <link rel="stylesheet" type="text/css" href="../../_static/sphinx-design.min.css?v=6a604523" />
             <link rel="stylesheet" type="text/css" href="../../_static/custom.css?v=b9dc6846" />
             <link rel="index" title="Index" href="../../genindex.html" />
             <link rel="search" title="Search" href="../../search.html" />
@@ -369,7 +369,7 @@
 <div id="docs-version-selector" class="docs-version-selector sidebar__version-selector">
     <a class="dropdown-toggle" href="#" id="versionDropdown" role="button" data-bs-toggle="dropdown" aria-haspopup="true"
        aria-expanded="false">
-        <span class="version-label">Version: </span><span class="version">9.42.0</span>
+        <span class="version-label">Version: </span><span class="version">9.43.0</span>
     </a>
     <div class="dropdown-menu" aria-labelledby="versionDropdown">
         <div class="version-filter-wrapper">
@@ -498,7 +498,7 @@
 <div id="docs-version-selector" class="docs-version-selector sidebar__version-selector">
     <a class="dropdown-toggle" href="#" id="versionDropdown" role="button" data-bs-toggle="dropdown" aria-haspopup="true"
        aria-expanded="false">
-        <span class="version-label">Version: </span><span class="version">9.42.0</span>
+        <span class="version-label">Version: </span><span class="version">9.43.0</span>
     </a>
     <div class="dropdown-menu" aria-labelledby="versionDropdown">
         <div class="version-filter-wrapper">
@@ -886,6 +886,34 @@ have the OpenLineage Spark integration installed and enabled.</p>
 <p>See the <a class="reference external" href="https://airflow.apache.org/docs/apache-airflow-providers-openlineage/stable/spark.html#automatic-injection">OpenLineage Spark automatic injection documentation</a>
 for configuration details and an example.</p>
 </section>
+<section id="durable-execution">
+<h4>Durable execution<a class="headerlink" href="#durable-execution" title="Link to this heading">¶</a></h4>
+<p>When <code class="docutils literal notranslate"><span class="pre">wait_for_completion=True</span></code> in synchronous mode, <code class="docutils literal notranslate"><span class="pre">EmrAddStepsOperator</span></code> is <em>durable</em> by default.
+After adding the steps, it saves the cluster id and step ids to the
+<a class="reference external" href="/docs/apache-airflow/stable/core-concepts/task-state-store.html" title="(in apache-airflow v3.5.0)"><span class="xref std std-doc">task state store</span></a> before waiting for them. If the task
+is retried, the operator checks the saved steps:</p>
+<ul class="simple">
+<li><p>if the saved steps belong to a different cluster than the one this try targets, for example because an
+upstream task created a new cluster, the operator adds the steps to the current cluster</p></li>
+<li><p>if any step failed, was cancelled or interrupted, is being cancelled, or the steps are no longer found, the
+operator adds the steps again, even if other saved steps are still running</p></li>
+<li><p>otherwise, if any step is still pending or running, the operator waits for the saved steps
+instead of adding them again</p></li>
+<li><p>if every step completed, the operator returns their ids without adding them again</p></li>
+</ul>
+<p>With <code class="docutils literal notranslate"><span class="pre">wait_for_completion=False</span></code>, the operator returns as soon as the steps are added. It saves nothing,
+so a retry or clear adds the steps again.</p>
+<p>Set <code class="docutils literal notranslate"><span class="pre">durable=False</span></code> to always add the steps again on retry. Durable execution requires Airflow 3.3 or newer
+and does not apply to <code class="docutils literal notranslate"><span class="pre">deferrable=True</span></code>.</p>
+<p>The operator does not cancel steps when the task is killed, so after a worker crash, SIGTERM or
+<code class="docutils literal notranslate"><span class="pre">execution_timeout</span></code> the steps keep running and the retry waits for them.</p>
+<p>Clearing a task can keep the saved ids. On Airflow 3.3 every clear keeps them. On 3.4 only clearing task
+instances through the UI or REST API discards them. From Airflow 3.5 every clear discards them by default: tick
+<strong>Keep task state and resume</strong> in the Clear dialog, send <code class="docutils literal notranslate"><span class="pre">&quot;keep_task_state&quot;:</span> <span class="pre">true</span></code>, or run
+<code class="docutils literal notranslate"><span class="pre">airflow</span> <span class="pre">tasks</span> <span class="pre">clear</span> <span class="pre">--keep-task-state</span></code> to keep them. When the ids are kept and every step already completed,
+the cleared task returns without adding the steps again. See
+<a class="reference external" href="/docs/apache-airflow/stable/core-concepts/resumable-tasks.html" title="(in apache-airflow v3.5.0)"><span>Resumable Tasks</span></a> for every way of clearing.</p>
+</section>
 </section>
 <section id="terminate-an-emr-job-flow">
 <span id="howto-operator-emrterminatejobflowoperator"></span><h3>Terminate an EMR job flow<a class="headerlink" href="#terminate-an-emr-job-flow" title="Link to this heading">¶</a></h3>
@@ -1098,6 +1126,7 @@ retry strategy. <a class="reference external" href="https://airflow.apache.org/d
 </li>
 <li><a class="reference internal" href="#add-steps-to-an-emr-job-flow">Add Steps to an EMR job flow</a><ul>
 <li><a class="reference internal" href="#openlineage-parent-job-information">OpenLineage parent job information</a></li>
+<li><a class="reference internal" href="#durable-execution">Durable execution</a></li>
 </ul>
 </li>
 <li><a class="reference internal" href="#terminate-an-emr-job-flow">Terminate an EMR job flow</a></li>
@@ -1333,13 +1362,13 @@ retry strategy. <a class="reference external" href="https://airflow.apache.org/d
     <script src="../../_static/_gen/external/js/jquery-3.4.1.min.js" integrity="sha256-CSXorXvZcTkaix6Yvo6HppcZGetbYMGWSFlBw8HfCJo=" crossorigin="anonymous"></script>
     <script src="../../_static/_gen/external/js/popper-2.11.8.min.js"></script>
     <script src="../../_static/_gen/external/js/bootstrap-5.3.3.min.js"></script>
-        <script src="../../_static/documentation_options.js?v=8662584f"></script>
+        <script src="../../_static/documentation_options.js?v=f7b71216"></script>
         <script src="../../_static/doctools.js?v=fd6eb6e6"></script>
         <script src="../../_static/sphinx_highlight.js?v=6ffebe34"></script>
         <script src="../../_static/clipboard.min.js?v=a7894cd8"></script>
         <script src="../../_static/copybutton.js?v=f281be69"></script>
         <script src="../../_static/js/globaltoc.js?v=32f50df6"></script>
         <script src="../../_static/js/search.js"></script>
-        <script src="../../_static/design-tabs.js?v=f930bc37"></script>
+        <script data-sd-tabs-storage-prefix="sphinx-design-tab-id-" src="../../_static/design-tabs.js?v=fcb327ea"></script>
 </body>
 </html>

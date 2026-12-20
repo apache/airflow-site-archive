@@ -23,7 +23,7 @@ from an Airflow connection, and its tools come from a
 list tables, read schemas and run read-only queries, with results bounded to
 what fits in the model's context:
 
-Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_strands_agent.py`](https://github.com/apache/airflow/blob/providers-common-ai/1.3.0/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_strands_agent.py):
+Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_strands_agent.py`](https://github.com/apache/airflow/blob/c88d955d0502b15c579e758ea8aeee773e9553f5/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_strands_agent.py):
 
 ```python
 @dag(tags=["example"])
@@ -183,7 +183,7 @@ call happens again. On a task with `retries`, run the agent with
 [`invoke_durably()`](../_api/airflow/providers/common/ai/durable/strands/index.html.md#airflow.providers.common.ai.durable.strands.invoke_durably) instead, and a
 retry resumes it from the last cycle boundary it reached:
 
-Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_strands_durable.py`](https://github.com/apache/airflow/blob/providers-common-ai/1.3.0/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_strands_durable.py):
+Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_strands_durable.py`](https://github.com/apache/airflow/blob/c88d955d0502b15c579e758ea8aeee773e9553f5/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_strands_durable.py):
 
 ```python
 @dag(tags=["example"])

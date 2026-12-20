@@ -18,7 +18,7 @@
             <link rel="stylesheet" type="text/css" href="../_static/_gen/css/main-custom.min.css?v=63a05bb6" />
             <link rel="stylesheet" type="text/css" href="../_static/css/pagefind.css" />
             <link rel="stylesheet" type="text/css" href="../_static/graphviz.css?v=4ae1632d" />
-            <link rel="stylesheet" type="text/css" href="../_static/sphinx-design.min.css?v=95c83b7e" />
+            <link rel="stylesheet" type="text/css" href="../_static/sphinx-design.min.css?v=6a604523" />
             <link rel="stylesheet" type="text/css" href="../_static/custom.css?v=b9dc6846" />
             <link rel="index" title="Index" href="../genindex.html" />
             <link rel="search" title="Search" href="../search.html" />
@@ -369,7 +369,7 @@
 <div id="docs-version-selector" class="docs-version-selector sidebar__version-selector">
     <a class="dropdown-toggle" href="#" id="versionDropdown" role="button" data-bs-toggle="dropdown" aria-haspopup="true"
        aria-expanded="false">
-        <span class="version-label">Version: </span><span class="version">23.1.0</span>
+        <span class="version-label">Version: </span><span class="version">23.2.0</span>
     </a>
     <div class="dropdown-menu" aria-labelledby="versionDropdown">
         <div class="version-filter-wrapper">
@@ -491,7 +491,7 @@
 <div id="docs-version-selector" class="docs-version-selector sidebar__version-selector">
     <a class="dropdown-toggle" href="#" id="versionDropdown" role="button" data-bs-toggle="dropdown" aria-haspopup="true"
        aria-expanded="false">
-        <span class="version-label">Version: </span><span class="version">23.1.0</span>
+        <span class="version-label">Version: </span><span class="version">23.2.0</span>
     </a>
     <div class="dropdown-menu" aria-labelledby="versionDropdown">
         <div class="version-filter-wrapper">
@@ -717,6 +717,27 @@ an important security measure.</p>
 <a class="reference external" href="/docs/apache-airflow/stable/administration-and-deployment/logging-monitoring/advanced-logging-configuration.html#write-logs-advanced" title="(in apache-airflow v3.5.0)"><span class="xref std std-ref">advanced features</span></a> of
 this handler. Details are available in the handler’s documentation -
 <a class="reference internal" href="../_api/airflow/providers/google/cloud/log/cloud_logging_task_handler/index.html#airflow.providers.google.cloud.log.cloud_logging_task_handler.CloudLoggingTaskHandler" title="airflow.providers.google.cloud.log.cloud_logging_task_handler.CloudLoggingTaskHandler"><code class="xref py py-class docutils literal notranslate"><span class="pre">CloudLoggingTaskHandler</span></code></a>.</p>
+<section id="asset-watcher-logs">
+<span id="cloud-logging-asset-watcher-logs"></span><h2>Asset watcher logs<a class="headerlink" href="#asset-watcher-logs" title="Link to this heading">¶</a></h2>
+<p>An asset watcher has no task instance, so Airflow writes its lines to a file of its own on each triggerer that
+runs it, and the handler sends each line to Cloud Logging as it is written, with the file’s path in the
+<code class="docutils literal notranslate"><span class="pre">log_path</span></code> label. A watcher’s line is sent whole, as a JSON payload with the same fields as the line in the
+file, rather than as its message only, so its message is in <code class="docutils literal notranslate"><span class="pre">jsonPayload.event</span></code> and not in <code class="docutils literal notranslate"><span class="pre">textPayload</span></code>.
+Log-based metrics, sinks and alerts that match a watcher’s lines on <code class="docutils literal notranslate"><span class="pre">textPayload</span></code> need to match
+<code class="docutils literal notranslate"><span class="pre">jsonPayload.event</span></code> instead. Cloud Logging stores the payload’s numbers as doubles, so an integer larger
+than <code class="docutils literal notranslate"><span class="pre">2**53</span></code> would lose its last digits and a float with no fractional part would come back as an integer.
+A line holding such a number also carries its exact text in <code class="docutils literal notranslate"><span class="pre">jsonPayload.airflow_exact_line</span></code>, and an integer
+larger than <code class="docutils literal notranslate"><span class="pre">2**53</span></code> is kept in the payload as a string.</p>
+<p>The trigger’s logs (<code class="docutils literal notranslate"><span class="pre">GET</span> <span class="pre">/api/v2/triggers/{trigger_id}/logs</span></code>) read a watcher’s newest lines back by that label,
+so its history is still shown after it has left its triggerer. Such a read makes one <code class="docutils literal notranslate"><span class="pre">entries.list</span></code> request for
+each triggerer that ran while the trigger existed, newest first, until it has enough lines (at most 50
+triggerers), and one more for each further 1,000 lines it asks of a triggerer. These requests count against the
+project’s Cloud Logging read quota.</p>
+<p>Airflow installations sharing a Cloud Logging project, monitored resource, and log name all number their
+triggers and triggerer jobs from 1, so they share the same watcher <code class="docutils literal notranslate"><span class="pre">log_path</span></code> values. Give each
+installation its own log name in <code class="docutils literal notranslate"><span class="pre">remote_base_log_folder</span></code> (or monitored resource) to keep their asset
+watcher logs separate.</p>
+</section>
 <section id="google-cloud-logging-external-link">
 <span id="log-link-cloud-logging"></span><span id="log-link-stackdriver"></span><h2>Google Cloud Logging External Link<a class="headerlink" href="#google-cloud-logging-external-link" title="Link to this heading">¶</a></h2>
 <p>Airflow automatically shows a link to Google Cloud Logging when configured to use it as the remote logging system.</p>
@@ -799,6 +820,7 @@ this handler. Details are available in the handler’s documentation -
         <div class="wy-menu-vertical">
             <ul>
 <li><a class="reference internal" href="#">Writing logs to Google Cloud Logging</a><ul>
+<li><a class="reference internal" href="#asset-watcher-logs">Asset watcher logs</a></li>
 <li><a class="reference internal" href="#google-cloud-logging-external-link">Google Cloud Logging External Link</a></li>
 </ul>
 </li>
@@ -1019,13 +1041,13 @@ this handler. Details are available in the handler’s documentation -
     <script src="../_static/_gen/external/js/jquery-3.4.1.min.js" integrity="sha256-CSXorXvZcTkaix6Yvo6HppcZGetbYMGWSFlBw8HfCJo=" crossorigin="anonymous"></script>
     <script src="../_static/_gen/external/js/popper-2.11.8.min.js"></script>
     <script src="../_static/_gen/external/js/bootstrap-5.3.3.min.js"></script>
-        <script src="../_static/documentation_options.js?v=e4db3ed9"></script>
+        <script src="../_static/documentation_options.js?v=76a4e032"></script>
         <script src="../_static/doctools.js?v=fd6eb6e6"></script>
         <script src="../_static/sphinx_highlight.js?v=6ffebe34"></script>
         <script src="../_static/clipboard.min.js?v=a7894cd8"></script>
         <script src="../_static/copybutton.js?v=f281be69"></script>
         <script src="../_static/js/globaltoc.js?v=32f50df6"></script>
         <script src="../_static/js/search.js"></script>
-        <script src="../_static/design-tabs.js?v=f930bc37"></script>
+        <script data-sd-tabs-storage-prefix="sphinx-design-tab-id-" src="../_static/design-tabs.js?v=fcb327ea"></script>
 </body>
 </html>

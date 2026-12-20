@@ -12,7 +12,7 @@ catalog, see the pydantic-ai documentation and the
 
 Pass capabilities to `AgentOperator` or `@task.agent` with `capabilities=`:
 
-Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_agent_capabilities.py`](https://github.com/apache/airflow/blob/providers-common-ai/1.3.0/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_agent_capabilities.py):
+Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_agent_capabilities.py`](https://github.com/apache/airflow/blob/c88d955d0502b15c579e758ea8aeee773e9553f5/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_agent_capabilities.py):
 
 ```python
 @dag(tags=["example"])
@@ -30,7 +30,7 @@ def example_agent_capabilities_thinking():
 
 Capabilities and toolsets work together: the agent gets the tools from both.
 
-Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_agent_capabilities.py`](https://github.com/apache/airflow/blob/providers-common-ai/1.3.0/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_agent_capabilities.py):
+Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_agent_capabilities.py`](https://github.com/apache/airflow/blob/c88d955d0502b15c579e758ea8aeee773e9553f5/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_agent_capabilities.py):
 
 ```python
 if SQLToolset is not None:
@@ -73,7 +73,7 @@ prompt before the agent run starts.
 > provider.
 > See [Stable and experimental features](stability.html.md#howto-stability).
 
-Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_agent_capabilities.py`](https://github.com/apache/airflow/blob/providers-common-ai/1.3.0/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_agent_capabilities.py):
+Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_agent_capabilities.py`](https://github.com/apache/airflow/blob/c88d955d0502b15c579e758ea8aeee773e9553f5/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_agent_capabilities.py):
 
 ```python
 

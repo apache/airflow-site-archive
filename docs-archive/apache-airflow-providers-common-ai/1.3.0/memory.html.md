@@ -55,7 +55,7 @@ system prompt tells the agent to check its notes for known causes and to record 
 ones. The notebook lives in a SQLite file, so tomorrow's run sees what today's run
 wrote:
 
-Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_agent_memory.py`](https://github.com/apache/airflow/blob/providers-common-ai/1.3.0/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_agent_memory.py):
+Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_agent_memory.py`](https://github.com/apache/airflow/blob/c88d955d0502b15c579e758ea8aeee773e9553f5/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_agent_memory.py):
 
 ```python
 if Memory is not None:
@@ -107,7 +107,7 @@ close when the run is done. A Dag file cannot do either around an `AgentOperator
 so this example runs its own Pydantic AI agent in a `@task`, and creates the pool,
 runs the agent and closes the pool in one event loop. The database credentials come from an Airflow connection:
 
-Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_agent_memory.py`](https://github.com/apache/airflow/blob/providers-common-ai/1.3.0/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_agent_memory.py):
+Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_agent_memory.py`](https://github.com/apache/airflow/blob/c88d955d0502b15c579e758ea8aeee773e9553f5/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_agent_memory.py):
 
 ```python
 if Memory is not None and asyncpg is not None:

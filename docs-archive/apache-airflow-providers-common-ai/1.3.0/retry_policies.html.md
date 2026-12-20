@@ -230,7 +230,7 @@ costs one more attempt, while a wrong `permanent` costs the task every retry it
 had left, so the category that ends the task deserves the higher bar.
 `decision_default` is the decision-model connection from [Decision models](decision_models.html.md).
 
-Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm_retry_policy.py`](https://github.com/apache/airflow/blob/providers-common-ai/1.3.0/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm_retry_policy.py):
+Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm_retry_policy.py`](https://github.com/apache/airflow/blob/c88d955d0502b15c579e758ea8aeee773e9553f5/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm_retry_policy.py):
 
 ```python
     # A decision model answers the same question with how sure it is, and jev-1.13.0 does it
@@ -300,7 +300,7 @@ has never seen a category for. `fallback_policy` puts one behind the other.
 `snowflake_policy` is the classifier policy from the previous section; the
 chain reuses its category table with a stricter bar on `permanent`:
 
-Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm_retry_policy.py`](https://github.com/apache/airflow/blob/providers-common-ai/1.3.0/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm_retry_policy.py):
+Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm_retry_policy.py`](https://github.com/apache/airflow/blob/c88d955d0502b15c579e758ea8aeee773e9553f5/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm_retry_policy.py):
 
 ```python
     # The three layers chained. The decision model answers the clear cases cheaply. When it is

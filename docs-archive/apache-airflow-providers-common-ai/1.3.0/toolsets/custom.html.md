@@ -22,7 +22,7 @@ This toolset looks packages up on PyPI through an HTTP connection. A project's r
 from [PyPI's JSON API](https://docs.pypi.org/api/json/) lists every release of the
 project, so the toolset returns only the fields the model needs:
 
-Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_custom_toolset.py`](https://github.com/apache/airflow/blob/providers-common-ai/1.3.0/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_custom_toolset.py):
+Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_custom_toolset.py`](https://github.com/apache/airflow/blob/c88d955d0502b15c579e758ea8aeee773e9553f5/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_custom_toolset.py):
 
 ```python
 class PackageArgs(TypedDict):
@@ -130,7 +130,7 @@ class PyPIToolset(AirflowToolset):
 
 Pass it to an agent like any other toolset:
 
-Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_custom_toolset.py`](https://github.com/apache/airflow/blob/providers-common-ai/1.3.0/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_custom_toolset.py):
+Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_custom_toolset.py`](https://github.com/apache/airflow/blob/c88d955d0502b15c579e758ea8aeee773e9553f5/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_custom_toolset.py):
 
 ```python
 @dag(tags=["example"])

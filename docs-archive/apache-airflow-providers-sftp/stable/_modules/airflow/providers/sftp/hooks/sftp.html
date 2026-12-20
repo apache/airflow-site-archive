@@ -17,7 +17,7 @@
             <link rel="stylesheet" type="text/css" href="../../../../../_static/_gen/css/main-custom.min.css?v=63a05bb6" />
             <link rel="stylesheet" type="text/css" href="../../../../../_static/css/pagefind.css" />
             <link rel="stylesheet" type="text/css" href="../../../../../_static/graphviz.css?v=4ae1632d" />
-            <link rel="stylesheet" type="text/css" href="../../../../../_static/sphinx-design.min.css?v=95c83b7e" />
+            <link rel="stylesheet" type="text/css" href="../../../../../_static/sphinx-design.min.css?v=6a604523" />
             <link rel="stylesheet" type="text/css" href="../../../../../_static/custom.css?v=b9dc6846" />
             <link rel="index" title="Index" href="../../../../../genindex.html" />
             <link rel="search" title="Search" href="../../../../../search.html" />
@@ -366,7 +366,7 @@
 <div id="docs-version-selector" class="docs-version-selector sidebar__version-selector">
     <a class="dropdown-toggle" href="#" id="versionDropdown" role="button" data-bs-toggle="dropdown" aria-haspopup="true"
        aria-expanded="false">
-        <span class="version-label">Version: </span><span class="version">7.0.0</span>
+        <span class="version-label">Version: </span><span class="version">7.0.1</span>
     </a>
     <div class="dropdown-menu" aria-labelledby="versionDropdown">
         <div class="version-filter-wrapper">
@@ -481,7 +481,7 @@
 <div id="docs-version-selector" class="docs-version-selector sidebar__version-selector">
     <a class="dropdown-toggle" href="#" id="versionDropdown" role="button" data-bs-toggle="dropdown" aria-haspopup="true"
        aria-expanded="false">
-        <span class="version-label">Version: </span><span class="version">7.0.0</span>
+        <span class="version-label">Version: </span><span class="version">7.0.1</span>
     </a>
     <div class="dropdown-menu" aria-labelledby="versionDropdown">
         <div class="version-filter-wrapper">
@@ -705,6 +705,11 @@ window.PAGEFIND_PATH = '../../../../../_pagefind/pagefind.js';
 <a class="viewcode-back" href="../../../../../_api/airflow/providers/sftp/hooks/sftp/index.html#airflow.providers.sftp.hooks.sftp.CHUNK_SIZE">[docs]</a>
 <span class="n">CHUNK_SIZE</span> <span class="o">=</span> <span class="mi">64</span> <span class="o">*</span> <span class="mi">1024</span>  <span class="c1"># 64KB</span></div>
 
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_write_block_at</span><span class="p">(</span><span class="n">local_file</span><span class="p">:</span> <span class="n">IO</span><span class="p">[</span><span class="nb">bytes</span><span class="p">],</span> <span class="n">offset</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span> <span class="n">data</span><span class="p">:</span> <span class="nb">bytes</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+    <span class="n">local_file</span><span class="o">.</span><span class="n">seek</span><span class="p">(</span><span class="n">offset</span><span class="p">)</span>
+    <span class="n">local_file</span><span class="o">.</span><span class="n">write</span><span class="p">(</span><span class="n">data</span><span class="p">)</span>
 
 
 <div class="viewcode-block" id="SFTPOperation">
@@ -1909,7 +1914,8 @@ window.PAGEFIND_PATH = '../../../../../_pagefind/pagefind.js';
 <span class="w">        </span><span class="sd">"""</span>
 <span class="sd">        Transfer the remote file to a local location asynchronously.</span>
 
-<span class="sd">        If local_full_path is a string or PathLike path, the file will be put at that location.</span>
+<span class="sd">        If local_full_path is a string or PathLike path, the file will be put at that location. If that</span>
+<span class="sd">        path is an existing directory, the file is put inside it under the remote file name.</span>
 <span class="sd">        If it is a BytesIO or other binary file-like object, the file will be streamed into it.</span>
 
 <span class="sd">        :param remote_full_path: Full path to the remote file.</span>
@@ -1921,10 +1927,27 @@ window.PAGEFIND_PATH = '../../../../../_pagefind/pagefind.js';
 <span class="sd">        """</span>
         <span class="n">sftp</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_get_open_conn</span><span class="p">()</span>
         <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">local_full_path</span><span class="p">,</span> <span class="p">(</span><span class="nb">str</span><span class="p">,</span> <span class="n">os</span><span class="o">.</span><span class="n">PathLike</span><span class="p">)):</span>
-            <span class="n">get_kwargs</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="p">{</span><span class="s2">"block_size"</span><span class="p">:</span> <span class="n">chunk_size</span><span class="p">}</span>
+            <span class="c1"># Stream the content rather than using ``sftp.get()``. Even with ``follow_symlinks=True``,</span>
+            <span class="c1"># ``get()`` doesn't download the content when the server's ``stat()`` reports the file as a</span>
+            <span class="c1"># symlink. This matches SFTPHook.retrieve_file, which only writes the file content.</span>
+            <span class="k">if</span> <span class="k">await</span> <span class="n">asyncio</span><span class="o">.</span><span class="n">to_thread</span><span class="p">(</span><span class="n">os</span><span class="o">.</span><span class="n">path</span><span class="o">.</span><span class="n">isdir</span><span class="p">,</span> <span class="n">local_full_path</span><span class="p">):</span>
+                <span class="c1"># Like ``sftp.get()``, an existing local directory receives the file under its remote name.</span>
+                <span class="n">local_full_path</span> <span class="o">=</span> <span class="n">os</span><span class="o">.</span><span class="n">path</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">local_full_path</span><span class="p">,</span> <span class="n">posixpath</span><span class="o">.</span><span class="n">basename</span><span class="p">(</span><span class="n">remote_full_path</span><span class="p">))</span>
+            <span class="n">open_kwargs</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="p">{</span><span class="s2">"block_size"</span><span class="p">:</span> <span class="n">chunk_size</span><span class="p">}</span>
             <span class="k">if</span> <span class="ow">not</span> <span class="n">prefetch</span><span class="p">:</span>
-                <span class="n">get_kwargs</span><span class="p">[</span><span class="s2">"max_requests"</span><span class="p">]</span> <span class="o">=</span> <span class="mi">1</span>
-            <span class="k">await</span> <span class="n">sftp</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">remote_full_path</span><span class="p">,</span> <span class="n">os</span><span class="o">.</span><span class="n">fspath</span><span class="p">(</span><span class="n">local_full_path</span><span class="p">),</span> <span class="o">**</span><span class="n">get_kwargs</span><span class="p">)</span>
+                <span class="n">open_kwargs</span><span class="p">[</span><span class="s2">"max_requests"</span><span class="p">]</span> <span class="o">=</span> <span class="mi">1</span>
+            <span class="k">async</span> <span class="k">with</span> <span class="n">sftp</span><span class="o">.</span><span class="n">open</span><span class="p">(</span><span class="n">remote_full_path</span><span class="p">,</span> <span class="s2">"rb"</span><span class="p">,</span> <span class="o">**</span><span class="n">open_kwargs</span><span class="p">)</span> <span class="k">as</span> <span class="n">remote_file</span><span class="p">:</span>
+                <span class="c1"># read_parallel keeps as many read requests in flight as ``sftp.get()`` does and yields</span>
+                <span class="c1"># each block as soon as it arrives, so blocks may come out of order.</span>
+                <span class="n">blocks</span> <span class="o">=</span> <span class="nb">aiter</span><span class="p">(</span><span class="k">await</span> <span class="n">remote_file</span><span class="o">.</span><span class="n">read_parallel</span><span class="p">())</span>
+                <span class="c1"># Wait for the first block before opening the local file, so a failing remote read leaves</span>
+                <span class="c1"># an existing local file untouched.</span>
+                <span class="n">first_block</span> <span class="o">=</span> <span class="k">await</span> <span class="n">anext</span><span class="p">(</span><span class="n">blocks</span><span class="p">,</span> <span class="kc">None</span><span class="p">)</span>
+                <span class="k">with</span> <span class="k">await</span> <span class="n">asyncio</span><span class="o">.</span><span class="n">to_thread</span><span class="p">(</span><span class="nb">open</span><span class="p">,</span> <span class="n">local_full_path</span><span class="p">,</span> <span class="s2">"wb"</span><span class="p">)</span> <span class="k">as</span> <span class="n">local_file</span><span class="p">:</span>
+                    <span class="k">if</span> <span class="n">first_block</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+                        <span class="k">await</span> <span class="n">asyncio</span><span class="o">.</span><span class="n">to_thread</span><span class="p">(</span><span class="n">_write_block_at</span><span class="p">,</span> <span class="n">local_file</span><span class="p">,</span> <span class="o">*</span><span class="n">first_block</span><span class="p">)</span>
+                    <span class="k">async</span> <span class="k">for</span> <span class="n">offset</span><span class="p">,</span> <span class="n">data</span> <span class="ow">in</span> <span class="n">blocks</span><span class="p">:</span>
+                        <span class="k">await</span> <span class="n">asyncio</span><span class="o">.</span><span class="n">to_thread</span><span class="p">(</span><span class="n">_write_block_at</span><span class="p">,</span> <span class="n">local_file</span><span class="p">,</span> <span class="n">offset</span><span class="p">,</span> <span class="n">data</span><span class="p">)</span>
             <span class="k">return</span>
 
         <span class="k">async</span> <span class="k">with</span> <span class="n">sftp</span><span class="o">.</span><span class="n">open</span><span class="p">(</span><span class="n">remote_full_path</span><span class="p">,</span> <span class="s2">"rb"</span><span class="p">)</span> <span class="k">as</span> <span class="n">remote_file</span><span class="p">:</span>
@@ -2732,13 +2755,13 @@ window.PAGEFIND_PATH = '../../../../../_pagefind/pagefind.js';
     <script src="../../../../../_static/_gen/external/js/jquery-3.4.1.min.js" integrity="sha256-CSXorXvZcTkaix6Yvo6HppcZGetbYMGWSFlBw8HfCJo=" crossorigin="anonymous"></script>
     <script src="../../../../../_static/_gen/external/js/popper-2.11.8.min.js"></script>
     <script src="../../../../../_static/_gen/external/js/bootstrap-5.3.3.min.js"></script>
-        <script src="../../../../../_static/documentation_options.js?v=efe5be6f"></script>
+        <script src="../../../../../_static/documentation_options.js?v=4b9d3a76"></script>
         <script src="../../../../../_static/doctools.js?v=fd6eb6e6"></script>
         <script src="../../../../../_static/sphinx_highlight.js?v=6ffebe34"></script>
         <script src="../../../../../_static/clipboard.min.js?v=a7894cd8"></script>
         <script src="../../../../../_static/copybutton.js?v=f281be69"></script>
         <script src="../../../../../_static/js/globaltoc.js?v=32f50df6"></script>
         <script src="../../../../../_static/js/search.js"></script>
-        <script src="../../../../../_static/design-tabs.js?v=f930bc37"></script>
+        <script data-sd-tabs-storage-prefix="sphinx-design-tab-id-" src="../../../../../_static/design-tabs.js?v=fcb327ea"></script>
 </body>
 </html>

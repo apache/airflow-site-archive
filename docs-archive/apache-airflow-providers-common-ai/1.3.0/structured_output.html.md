@@ -20,7 +20,7 @@ warning at worker startup and the value fails to deserialize at the consumer.
 A list of types (`output_type=[MyModel, int]`) registers no class, so the operator pushes the
 model as a `dict` even when `serialize_output` is `False`.
 
-Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm.py`](https://github.com/apache/airflow/blob/providers-common-ai/1.3.0/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm.py):
+Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm.py`](https://github.com/apache/airflow/blob/c88d955d0502b15c579e758ea8aeee773e9553f5/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm.py):
 
 ```python
 # Pydantic output classes must be defined at module scope so they survive
@@ -34,7 +34,7 @@ class Entities(BaseModel):
 
 ```
 
-Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm.py`](https://github.com/apache/airflow/blob/providers-common-ai/1.3.0/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm.py):
+Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm.py`](https://github.com/apache/airflow/blob/c88d955d0502b15c579e758ea8aeee773e9553f5/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm.py):
 
 ```python
 @dag(tags=["example"])

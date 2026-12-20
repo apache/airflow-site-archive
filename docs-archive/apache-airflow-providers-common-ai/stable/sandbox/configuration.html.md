@@ -242,7 +242,7 @@ Name the file in `exports` instead, with where it should go. When the run ends, 
 toolset copies it out of the sandbox and then deletes the sandbox. The copy streams
 through the worker, so neither the model's context nor XCom carries the file:
 
-Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_sandbox_toolset.py`](https://github.com/apache/airflow/blob/providers-common-ai/1.3.0/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_sandbox_toolset.py):
+Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_sandbox_toolset.py`](https://github.com/apache/airflow/blob/c88d955d0502b15c579e758ea8aeee773e9553f5/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_sandbox_toolset.py):
 
 ```python
 # Templated per run. Point it at ``s3://`` or ``gs://`` and pass ``export_conn_id``
@@ -325,7 +325,7 @@ with `write_file`, runs the command, and reads the result out with `read_file`
 under a byte limit you choose. The full Dag is `example_sandbox_task_artifact` in
 `example_sandbox_toolset.py`:
 
-Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_sandbox_toolset.py`](https://github.com/apache/airflow/blob/providers-common-ai/1.3.0/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_sandbox_toolset.py):
+Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_sandbox_toolset.py`](https://github.com/apache/airflow/blob/c88d955d0502b15c579e758ea8aeee773e9553f5/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_sandbox_toolset.py):
 
 ```python
     @task
@@ -384,7 +384,7 @@ to:
   run's files;
 - give the sandbox a secret from a connection.
 
-Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_sandbox_toolset.py`](https://github.com/apache/airflow/blob/providers-common-ai/1.3.0/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_sandbox_toolset.py):
+Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_sandbox_toolset.py`](https://github.com/apache/airflow/blob/c88d955d0502b15c579e758ea8aeee773e9553f5/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_sandbox_toolset.py):
 
 ```python
         @task

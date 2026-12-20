@@ -25,7 +25,7 @@ already knows, with no model, use
 [Call one MCP tool: MCPToolOperator](../operators/mcp.html.md)) or the hook's `call_tool` and `get_client` methods
 described [below](#howto-hook-mcp-direct).
 
-Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_mcp.py`](https://github.com/apache/airflow/blob/providers-common-ai/1.3.0/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_mcp.py):
+Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_mcp.py`](https://github.com/apache/airflow/blob/c88d955d0502b15c579e758ea8aeee773e9553f5/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_mcp.py):
 
 ```python
 @dag(tags=["example"])

@@ -115,7 +115,7 @@ the key name happens to match a fixed set of sensitive-looking names
 The example below covers the first case -- the Splunk credential is already
 managed as its own Airflow connection:
 
-Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_mcp.py`](https://github.com/apache/airflow/blob/providers-common-ai/1.3.0/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_mcp.py):
+Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_mcp.py`](https://github.com/apache/airflow/blob/c88d955d0502b15c579e758ea8aeee773e9553f5/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_mcp.py):
 
 ```python
 def _mint_splunk_env() -> dict[str, str]:
@@ -168,7 +168,7 @@ AgentOperator(
 with `.filtered()`. The function you pass receives the run context and each tool's
 definition, and the model is offered only the tools it returns `True` for:
 
-Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_mcp.py`](https://github.com/apache/airflow/blob/providers-common-ai/1.3.0/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_mcp.py):
+Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_mcp.py`](https://github.com/apache/airflow/blob/c88d955d0502b15c579e758ea8aeee773e9553f5/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_mcp.py):
 
 ```python
 READ_ONLY_WEATHER_TOOLS = {"get_forecast", "get_alerts"}
@@ -269,7 +269,7 @@ yourself.
 
 **A real example.** `example_mcp.py` drives setup from a connection:
 
-Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_mcp.py`](https://github.com/apache/airflow/blob/providers-common-ai/1.3.0/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_mcp.py):
+Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_mcp.py`](https://github.com/apache/airflow/blob/c88d955d0502b15c579e758ea8aeee773e9553f5/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_mcp.py):
 
 ```python
 @dag(tags=["example"])
@@ -290,7 +290,7 @@ def example_mcp_toolset():
 
 and puts several servers on one agent, prefixed so their tool names stay apart:
 
-Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_mcp.py`](https://github.com/apache/airflow/blob/providers-common-ai/1.3.0/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_mcp.py):
+Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_mcp.py`](https://github.com/apache/airflow/blob/c88d955d0502b15c579e758ea8aeee773e9553f5/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_mcp.py):
 
 ```python
 @dag(tags=["example"])

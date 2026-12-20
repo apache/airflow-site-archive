@@ -19,7 +19,7 @@ the prompt, and optionally attaches images or PDFs as multimodal inputs.
 
 Analyze a text-like file or prefix with one prompt:
 
-Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm_file_analysis.py`](https://github.com/apache/airflow/blob/providers-common-ai/1.3.0/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm_file_analysis.py):
+Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm_file_analysis.py`](https://github.com/apache/airflow/blob/c88d955d0502b15c579e758ea8aeee773e9553f5/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm_file_analysis.py):
 
 ```python
 @dag(tags=["example"])
@@ -41,7 +41,7 @@ Use a directory or object-storage prefix when you want the operator to analyze
 multiple files in one request. `max_files` bounds how many resolved files are
 included in the request, while the size and text limits keep the request safe:
 
-Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm_file_analysis.py`](https://github.com/apache/airflow/blob/providers-common-ai/1.3.0/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm_file_analysis.py):
+Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm_file_analysis.py`](https://github.com/apache/airflow/blob/c88d955d0502b15c579e758ea8aeee773e9553f5/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm_file_analysis.py):
 
 ```python
 @dag(tags=["example"])
@@ -75,7 +75,7 @@ def example_llm_file_analysis_prefix():
 Set `multi_modal=True` for PNG/JPG/PDF inputs so they are sent as binary
 attachments to a vision-capable model:
 
-Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm_file_analysis.py`](https://github.com/apache/airflow/blob/providers-common-ai/1.3.0/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm_file_analysis.py):
+Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm_file_analysis.py`](https://github.com/apache/airflow/blob/c88d955d0502b15c579e758ea8aeee773e9553f5/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm_file_analysis.py):
 
 ```python
 @dag(tags=["example"])
@@ -110,7 +110,7 @@ consumers still need the class `qualname` added to
 `[core] allowed_deserialization_classes` (see the `LLMOperator` guide for
 details).
 
-Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm_file_analysis.py`](https://github.com/apache/airflow/blob/providers-common-ai/1.3.0/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm_file_analysis.py):
+Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm_file_analysis.py`](https://github.com/apache/airflow/blob/c88d955d0502b15c579e758ea8aeee773e9553f5/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm_file_analysis.py):
 
 ```python
 # Pydantic output classes must be defined at module scope so they can be
@@ -125,7 +125,7 @@ class FileAnalysisSummary(BaseModel):
 
 ```
 
-Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm_file_analysis.py`](https://github.com/apache/airflow/blob/providers-common-ai/1.3.0/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm_file_analysis.py):
+Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm_file_analysis.py`](https://github.com/apache/airflow/blob/c88d955d0502b15c579e758ea8aeee773e9553f5/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm_file_analysis.py):
 
 ```python
 @dag(tags=["example"])
@@ -152,7 +152,7 @@ def example_llm_file_analysis_structured():
 The `@task.llm_file_analysis` decorator wraps the operator. The function
 returns the prompt string; file settings are passed to the decorator:
 
-Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm_file_analysis.py`](https://github.com/apache/airflow/blob/providers-common-ai/1.3.0/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm_file_analysis.py):
+Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm_file_analysis.py`](https://github.com/apache/airflow/blob/c88d955d0502b15c579e758ea8aeee773e9553f5/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm_file_analysis.py):
 
 ```python
 @dag(tags=["example"])
@@ -177,7 +177,7 @@ Set `require_approval=True` to pause the task after the analysis and wait
 for a human reviewer to approve the output before it is returned.
 When `allow_modifications=True`, the reviewer can also edit the output:
 
-Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm_file_analysis.py`](https://github.com/apache/airflow/blob/providers-common-ai/1.3.0/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm_file_analysis.py):
+Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm_file_analysis.py`](https://github.com/apache/airflow/blob/c88d955d0502b15c579e758ea8aeee773e9553f5/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm_file_analysis.py):
 
 ```python
 @dag(tags=["example"])

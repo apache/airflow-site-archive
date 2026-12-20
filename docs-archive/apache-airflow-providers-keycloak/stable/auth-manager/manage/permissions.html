@@ -18,7 +18,7 @@
             <link rel="stylesheet" type="text/css" href="../../_static/_gen/css/main-custom.min.css?v=63a05bb6" />
             <link rel="stylesheet" type="text/css" href="../../_static/css/pagefind.css" />
             <link rel="stylesheet" type="text/css" href="../../_static/graphviz.css?v=4ae1632d" />
-            <link rel="stylesheet" type="text/css" href="../../_static/sphinx-design.min.css?v=95c83b7e" />
+            <link rel="stylesheet" type="text/css" href="../../_static/sphinx-design.min.css?v=6a604523" />
             <link rel="stylesheet" type="text/css" href="../../_static/custom.css?v=b9dc6846" />
             <link rel="index" title="Index" href="../../genindex.html" />
             <link rel="search" title="Search" href="../../search.html" />
@@ -369,7 +369,7 @@
 <div id="docs-version-selector" class="docs-version-selector sidebar__version-selector">
     <a class="dropdown-toggle" href="#" id="versionDropdown" role="button" data-bs-toggle="dropdown" aria-haspopup="true"
        aria-expanded="false">
-        <span class="version-label">Version: </span><span class="version">0.14.0</span>
+        <span class="version-label">Version: </span><span class="version">0.15.0</span>
     </a>
     <div class="dropdown-menu" aria-labelledby="versionDropdown">
         <div class="version-filter-wrapper">
@@ -485,7 +485,7 @@
 <div id="docs-version-selector" class="docs-version-selector sidebar__version-selector">
     <a class="dropdown-toggle" href="#" id="versionDropdown" role="button" data-bs-toggle="dropdown" aria-haspopup="true"
        aria-expanded="false">
-        <span class="version-label">Version: </span><span class="version">0.14.0</span>
+        <span class="version-label">Version: </span><span class="version">0.15.0</span>
     </a>
     <div class="dropdown-menu" aria-labelledby="versionDropdown">
         <div class="version-filter-wrapper">
@@ -682,11 +682,20 @@ They can create the permissions and needed resources easily.</p>
 <li><p><code class="docutils literal notranslate"><span class="pre">--teams</span></code>: Comma-separated list of team names to create team-scoped resources and permissions.</p></li>
 </ul>
 <p>Please check the <a class="reference external" href="/cli-ref.html">Keycloak auth manager CLI</a> documentation for more information about accepted parameters.</p>
-<p>These permissions only work when the decision strategy of the client is <code class="docutils literal notranslate"><span class="pre">Affirmative</span></code>, which the CLI does not set
-(see <a class="reference internal" href="../setup/env.html"><span class="doc">Setup a Keycloak environment</span></a>). They overlap: <code class="docutils literal notranslate"><span class="pre">ReadOnly</span></code> covers every role, and <code class="docutils literal notranslate"><span class="pre">User</span></code>, <code class="docutils literal notranslate"><span class="pre">Op</span></code> and
-<code class="docutils literal notranslate"><span class="pre">Admin</span></code> cover some of the same resources for fewer roles. With <code class="docutils literal notranslate"><span class="pre">Affirmative</span></code>, a request is allowed as soon as
-one permission grants it. With <code class="docutils literal notranslate"><span class="pre">Unanimous</span></code>, the Keycloak default, every permission on the resource must grant
-it, so every user is denied, <code class="docutils literal notranslate"><span class="pre">Admin</span></code> included.</p>
+<div class="admonition warning">
+<p class="admonition-title">Warning</p>
+<p><code class="docutils literal notranslate"><span class="pre">create-all</span></code>, <code class="docutils literal notranslate"><span class="pre">create-permissions</span></code>, and <code class="docutils literal notranslate"><span class="pre">create-team</span></code> configure the
+Keycloak client’s resource-server decision strategy as <code class="docutils literal notranslate"><span class="pre">AFFIRMATIVE</span></code>,
+in both non-team and multi-team mode. This allows an applicable permission
+that permits access to authorize a request even when another applicable
+permission denies it.</p>
+<p>This setting applies to the entire client, including existing custom
+permissions. Authorization rules that rely on the <code class="docutils literal notranslate"><span class="pre">UNANIMOUS</span></code> strategy
+to combine a permit with a restrictive denial can therefore behave
+differently. Review existing custom permissions before running these
+commands against an existing client. Use <code class="docutils literal notranslate"><span class="pre">--dry-run</span></code> to preview the
+strategy change without applying it.</p>
+</div>
 <section id="one-go-creation-of-permissions">
 <h3>One-go creation of permissions<a class="headerlink" href="#one-go-creation-of-permissions" title="Link to this heading">¶</a></h3>
 <p>There is a single command do all the magic for you.</p>
@@ -722,13 +731,89 @@ only the client role does not get the permissions of that role.</p>
 <div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>airflow<span class="w"> </span>keycloak-auth-manager<span class="w"> </span>create-permissions<span class="w"> </span>--teams<span class="w"> </span>team-a,team-b
 </pre></div>
 </div>
-<p>This will create</p>
-<ul class="simple">
-<li><p>read-only permissions (per-team when <code class="docutils literal notranslate"><span class="pre">--teams</span></code> is provided)</p></li>
-<li><p>admin permissions (global)</p></li>
-<li><p>user permissions (per-team when <code class="docutils literal notranslate"><span class="pre">--teams</span></code> is provided)</p></li>
-<li><p>operations permissions (per-team when <code class="docutils literal notranslate"><span class="pre">--teams</span></code> is provided)</p></li>
-</ul>
+<p>Without <code class="docutils literal notranslate"><span class="pre">--teams</span></code>, the CLI creates resource-specific permissions for non-team installations.
+It generates a <code class="docutils literal notranslate"><span class="pre">&lt;Resource&gt;Read</span></code> permission with <code class="docutils literal notranslate"><span class="pre">GET</span></code> and <code class="docutils literal notranslate"><span class="pre">LIST</span></code> scopes for each resource
+except the generic <code class="docutils literal notranslate"><span class="pre">Menu</span></code> resource, and a <code class="docutils literal notranslate"><span class="pre">&lt;Resource&gt;Write</span></code> permission with <code class="docutils literal notranslate"><span class="pre">POST</span></code>, <code class="docutils literal notranslate"><span class="pre">PUT</span></code>,
+and <code class="docutils literal notranslate"><span class="pre">DELETE</span></code> scopes for each of them except the <code class="docutils literal notranslate"><span class="pre">View</span></code>, <code class="docutils literal notranslate"><span class="pre">OpView</span></code> and <code class="docutils literal notranslate"><span class="pre">AdminView</span></code> views,
+which are only checked with <code class="docutils literal notranslate"><span class="pre">GET</span></code>. It also creates <code class="docutils literal notranslate"><span class="pre">DefaultMenuAccess</span></code> and <code class="docutils literal notranslate"><span class="pre">OpMenuAccess</span></code>
+for individual menu resources with the <code class="docutils literal notranslate"><span class="pre">MENU</span></code> scope.</p>
+<p>The generated non-team grants are:</p>
+<table class="docutils align-default" id="id1">
+<caption><span class="caption-text">Non-team role grants</span><a class="headerlink" href="#id1" title="Link to this table">¶</a></caption>
+<colgroup>
+<col style="width: 40.0%" />
+<col style="width: 30.0%" />
+<col style="width: 30.0%" />
+</colgroup>
+<thead>
+<tr class="row-odd"><th class="head"><p>Resources</p></th>
+<th class="head"><p>Read roles</p></th>
+<th class="head"><p>Write roles</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">Dag</span></code>, <code class="docutils literal notranslate"><span class="pre">Asset</span></code></p></td>
+<td><p>Viewer, User, Op, Admin, SuperAdmin</p></td>
+<td><p>User, Op, Admin, SuperAdmin</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">Backfill</span></code>, <code class="docutils literal notranslate"><span class="pre">Pool</span></code></p></td>
+<td><p>Viewer, User, Op, Admin, SuperAdmin</p></td>
+<td><p>Op, Admin, SuperAdmin</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">Connection</span></code>, <code class="docutils literal notranslate"><span class="pre">Variable</span></code></p></td>
+<td><p>Op, Admin, SuperAdmin</p></td>
+<td><p>Op, Admin, SuperAdmin</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">Configuration</span></code></p></td>
+<td><p>Op, Admin, SuperAdmin</p></td>
+<td><p>Admin, SuperAdmin</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">AssetAlias</span></code>, <code class="docutils literal notranslate"><span class="pre">Custom</span></code>, <code class="docutils literal notranslate"><span class="pre">Team</span></code></p></td>
+<td><p>Viewer, User, Op, Admin, SuperAdmin</p></td>
+<td><p>Admin, SuperAdmin</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">View</span></code></p></td>
+<td><p>Viewer, User, Op, Admin, SuperAdmin</p></td>
+<td><p>None</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">OpView</span></code></p></td>
+<td><p>Op, Admin, SuperAdmin</p></td>
+<td><p>None</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">AdminView</span></code></p></td>
+<td><p>Admin, SuperAdmin</p></td>
+<td><p>None</p></td>
+</tr>
+</tbody>
+</table>
+<p>Higher roles are explicitly attached to the appropriate permissions; composite roles are not
+required. <code class="docutils literal notranslate"><span class="pre">OpMenuAccess</span></code> grants the <code class="docutils literal notranslate"><span class="pre">Config</span></code>, <code class="docutils literal notranslate"><span class="pre">Connections</span></code> and <code class="docutils literal notranslate"><span class="pre">Variables</span></code> menu items, and from
+Airflow 3.4.1 <code class="docutils literal notranslate"><span class="pre">Dag</span> <span class="pre">Bundles</span></code>, to Op, Admin and SuperAdmin. <code class="docutils literal notranslate"><span class="pre">DefaultMenuAccess</span></code> grants the other menu items
+to all five default roles. Which permission gets <code class="docutils literal notranslate"><span class="pre">Dag</span> <span class="pre">Bundles</span></code> depends on the Airflow version the command
+runs with, so run it with the Airflow version of the API server, and re-run it after upgrading Airflow from
+3.4.0.
+These are Keycloak scope grants. Airflow endpoint checks and configuration exposure settings
+can impose additional restrictions, and not every resource has an endpoint for every scope.</p>
+<p>Views over records beyond the Dags a caller can read – audit log entries not tied to a Dag, import errors
+for files with no registered Dag and reparsing such files – are checked against the <code class="docutils literal notranslate"><span class="pre">AdminView</span></code> resource.
+From Airflow 3.4.1, the Dag bundles view is checked against the <code class="docutils literal notranslate"><span class="pre">OpView</span></code> resource. The other views are
+checked against the <code class="docutils literal notranslate"><span class="pre">View</span></code> resource.</p>
+<p>With <code class="docutils literal notranslate"><span class="pre">--teams</span></code>, the CLI instead creates team-specific <code class="docutils literal notranslate"><span class="pre">ReadOnly-&lt;team&gt;</span></code>, <code class="docutils literal notranslate"><span class="pre">User-&lt;team&gt;</span></code>,
+<code class="docutils literal notranslate"><span class="pre">Op-&lt;team&gt;</span></code>, and <code class="docutils literal notranslate"><span class="pre">Admin-&lt;team&gt;</span></code> permissions, together with global list, view, and menu
+permissions. Use <code class="docutils literal notranslate"><span class="pre">create-team</span></code> as described below to configure each team’s group and policy
+attachments.</p>
+<div class="admonition note">
+<p class="admonition-title">Note</p>
+<p>In non-team mode, the commands detach the <code class="docutils literal notranslate"><span class="pre">Allow-&lt;role&gt;</span></code> policies from the <code class="docutils literal notranslate"><span class="pre">ReadOnly</span></code>
+permission created by earlier versions, a scope permission on no resource that granted
+<code class="docutils literal notranslate"><span class="pre">GET</span></code>, <code class="docutils literal notranslate"><span class="pre">LIST</span></code> and <code class="docutils literal notranslate"><span class="pre">MENU</span></code> on every resource, and delete it when no other policy is
+attached to it. Otherwise they keep it and print a warning, as the remaining policies still
+grant that access. A <code class="docutils literal notranslate"><span class="pre">ReadOnly</span></code> permission of another shape is left unchanged, with a
+warning. Other policy attachments, and the old <code class="docutils literal notranslate"><span class="pre">User</span></code>, <code class="docutils literal notranslate"><span class="pre">Op</span></code> and <code class="docutils literal notranslate"><span class="pre">Admin</span></code> permissions, are
+left unchanged. Upgrading the provider alone does not migrate the client’s authorization
+configuration: re-run <code class="docutils literal notranslate"><span class="pre">create-all</span></code>, or <code class="docutils literal notranslate"><span class="pre">create-resources</span></code> then <code class="docutils literal notranslate"><span class="pre">create-permissions</span></code>, as
+the permissions need the new <code class="docutils literal notranslate"><span class="pre">OpView</span></code> resource.</p>
+</div>
 </section>
 <section id="managing-teams-with-keycloak">
 <h3>Managing teams with Keycloak<a class="headerlink" href="#managing-teams-with-keycloak" title="Link to this heading">¶</a></h3>
@@ -755,6 +840,12 @@ Views over records beyond the Dags a caller can read – audit log entries not t
 import errors for files with no registered Dag, reparsing such files, and Dag bundles (from Airflow 3.4.1) – are checked against the
 <code class="docutils literal notranslate"><span class="pre">AdminView</span></code> resource, which the CLI grants to <code class="docutils literal notranslate"><span class="pre">SuperAdmin</span></code> only. The other views are checked against
 the <code class="docutils literal notranslate"><span class="pre">View</span></code> resource, which every team role can read.</p>
+<div class="admonition note">
+<p class="admonition-title">Note</p>
+<p>These commands do not migrate an existing non-team Keycloak client to multi-team mode.
+Provision a separate client for multi-team configuration. Reusing a non-team client can
+leave its existing grants active alongside the team-specific permissions.</p>
+</div>
 </section>
 <section id="granting-access-to-individual-resources">
 <h3>Granting access to individual resources<a class="headerlink" href="#granting-access-to-individual-resources" title="Link to this heading">¶</a></h3>
@@ -801,9 +892,12 @@ Its value is one of the <code class="docutils literal notranslate"><span class="
 <td><p>View, for example <code class="docutils literal notranslate"><span class="pre">CLUSTER_ACTIVITY</span></code> or <code class="docutils literal notranslate"><span class="pre">DOCS</span></code></p></td>
 </tr>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">AdminView</span></code></p></td>
-<td><p>View in multi-team mode, e.g. <code class="docutils literal notranslate"><span class="pre">AUDIT_LOGS_ALL</span></code></p></td>
+<td><p>View, for example <code class="docutils literal notranslate"><span class="pre">AUDIT_LOGS_ALL</span></code></p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">Custom</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">OpView</span></code></p></td>
+<td><p>View without multi-team mode, i.e. <code class="docutils literal notranslate"><span class="pre">DAG_BUNDLES</span></code></p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">Custom</span></code></p></td>
 <td><p>Name of the custom view</p></td>
 </tr>
 </tbody>
@@ -1183,13 +1277,13 @@ a policy would then be evaluated for one resource only and its answer applied to
     <script src="../../_static/_gen/external/js/jquery-3.4.1.min.js" integrity="sha256-CSXorXvZcTkaix6Yvo6HppcZGetbYMGWSFlBw8HfCJo=" crossorigin="anonymous"></script>
     <script src="../../_static/_gen/external/js/popper-2.11.8.min.js"></script>
     <script src="../../_static/_gen/external/js/bootstrap-5.3.3.min.js"></script>
-        <script src="../../_static/documentation_options.js?v=9e420a66"></script>
+        <script src="../../_static/documentation_options.js?v=ef97403f"></script>
         <script src="../../_static/doctools.js?v=fd6eb6e6"></script>
         <script src="../../_static/sphinx_highlight.js?v=6ffebe34"></script>
         <script src="../../_static/clipboard.min.js?v=a7894cd8"></script>
         <script src="../../_static/copybutton.js?v=f281be69"></script>
         <script src="../../_static/js/globaltoc.js?v=32f50df6"></script>
         <script src="../../_static/js/search.js"></script>
-        <script src="../../_static/design-tabs.js?v=f930bc37"></script>
+        <script data-sd-tabs-storage-prefix="sphinx-design-tab-id-" src="../../_static/design-tabs.js?v=fcb327ea"></script>
 </body>
 </html>

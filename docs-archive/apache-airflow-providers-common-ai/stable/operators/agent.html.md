@@ -21,7 +21,7 @@ tool-call loop where the LLM decides which tools to call and when to stop.
 The most common pattern: give an agent access to a database so it can answer
 questions by writing and executing SQL.
 
-Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_agent.py`](https://github.com/apache/airflow/blob/providers-common-ai/1.3.0/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_agent.py):
+Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_agent.py`](https://github.com/apache/airflow/blob/c88d955d0502b15c579e758ea8aeee773e9553f5/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_agent.py):
 
 ```python
 if SQLToolset is not None:
@@ -71,7 +71,7 @@ The `SQLToolset` provides four tools to the agent:
 Wrap any Airflow Hook's methods as agent tools using `HookToolset`. Only
 methods you explicitly list are exposed; there is no auto-discovery.
 
-Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_agent.py`](https://github.com/apache/airflow/blob/providers-common-ai/1.3.0/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_agent.py):
+Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_agent.py`](https://github.com/apache/airflow/blob/c88d955d0502b15c579e758ea8aeee773e9553f5/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_agent.py):
 
 ```python
 @dag(tags=["example"])
@@ -102,7 +102,7 @@ def example_agent_operator_hook():
 The `@task.agent` decorator wraps `AgentOperator`. The function returns
 the prompt string; all other parameters are passed to the operator.
 
-Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_agent.py`](https://github.com/apache/airflow/blob/providers-common-ai/1.3.0/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_agent.py):
+Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_agent.py`](https://github.com/apache/airflow/blob/c88d955d0502b15c579e758ea8aeee773e9553f5/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_agent.py):
 
 ```python
 if SQLToolset is not None:
@@ -159,7 +159,7 @@ model is pushed as a `dict` instead.
 [Structured output and XCom](../structured_output.html.md) explains the XCom deserialization rules, the cross-Dag gap and
 `serialize_output`.
 
-Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_agent.py`](https://github.com/apache/airflow/blob/providers-common-ai/1.3.0/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_agent.py):
+Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_agent.py`](https://github.com/apache/airflow/blob/c88d955d0502b15c579e758ea8aeee773e9553f5/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_agent.py):
 
 ```python
 # Pydantic output classes must be defined at module scope so downstream
@@ -174,7 +174,7 @@ class Analysis(BaseModel):
 
 ```
 
-Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_agent.py`](https://github.com/apache/airflow/blob/providers-common-ai/1.3.0/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_agent.py):
+Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_agent.py`](https://github.com/apache/airflow/blob/c88d955d0502b15c579e758ea8aeee773e9553f5/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_agent.py):
 
 ```python
 if SQLToolset is not None:
@@ -199,7 +199,7 @@ if SQLToolset is not None:
 The agent's output is pushed to XCom like any other operator, so downstream
 tasks can consume it.
 
-Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_agent.py`](https://github.com/apache/airflow/blob/providers-common-ai/1.3.0/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_agent.py):
+Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_agent.py`](https://github.com/apache/airflow/blob/c88d955d0502b15c579e758ea8aeee773e9553f5/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_agent.py):
 
 ```python
 if SQLToolset is not None:
@@ -234,7 +234,7 @@ can be a Jinja expression that reads a value an earlier task already
 computed -- for example, tailoring the agent's instructions to a
 classification produced upstream.
 
-Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_agent.py`](https://github.com/apache/airflow/blob/providers-common-ai/1.3.0/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_agent.py):
+Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_agent.py`](https://github.com/apache/airflow/blob/c88d955d0502b15c579e758ea8aeee773e9553f5/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_agent.py):
 
 ```python
 @dag(tags=["example"])

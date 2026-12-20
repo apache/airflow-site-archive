@@ -55,7 +55,7 @@ def check_report_plain():
 This is the same job with `AgentOperator`. Its `system_prompt` is passed to the agent
 as Pydantic AI `instructions`:
 
-Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_why_common_ai.py`](https://github.com/apache/airflow/blob/providers-common-ai/1.3.0/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_why_common_ai.py):
+Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_why_common_ai.py`](https://github.com/apache/airflow/blob/c88d955d0502b15c579e758ea8aeee773e9553f5/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_why_common_ai.py):
 
 ```python
 from airflow.providers.common.ai.operators.agent import AgentOperator

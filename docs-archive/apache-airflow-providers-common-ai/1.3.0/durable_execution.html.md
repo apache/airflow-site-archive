@@ -22,7 +22,7 @@ no `retry_policy` either) has nothing to replay, so it runs as before. To decide
 An agent task needs nothing extra. This one retries up to three times, so on Airflow 3.3
 and later a retry replays what the failed attempt completed:
 
-Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_agent_durable.py`](https://github.com/apache/airflow/blob/providers-common-ai/1.3.0/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_agent_durable.py):
+Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_agent_durable.py`](https://github.com/apache/airflow/blob/c88d955d0502b15c579e758ea8aeee773e9553f5/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_agent_durable.py):
 
 ```python
 if SQLToolset is not None:
@@ -51,7 +51,7 @@ if SQLToolset is not None:
 
 The same holds for `@task.agent`:
 
-Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_agent_durable.py`](https://github.com/apache/airflow/blob/providers-common-ai/1.3.0/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_agent_durable.py):
+Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_agent_durable.py`](https://github.com/apache/airflow/blob/c88d955d0502b15c579e758ea8aeee773e9553f5/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_agent_durable.py):
 
 ```python
 if SQLToolset is not None:
@@ -101,7 +101,7 @@ durable execution was turned on, `on by default` or `durable=True`
 A pydantic-ai agent you build yourself in a plain `@task` takes the capability
 directly:
 
-Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_agent_durable.py`](https://github.com/apache/airflow/blob/providers-common-ai/1.3.0/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_agent_durable.py):
+Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_agent_durable.py`](https://github.com/apache/airflow/blob/c88d955d0502b15c579e758ea8aeee773e9553f5/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_agent_durable.py):
 
 ```python
 if SQLToolset is not None:
@@ -137,7 +137,7 @@ holds. When only some tools are like that, keep durable execution and
 [run those tools on every attempt](#durable-tool-opt-out). When the whole task is,
 pass `durable=False`:
 
-Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_agent_durable.py`](https://github.com/apache/airflow/blob/providers-common-ai/1.3.0/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_agent_durable.py):
+Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_agent_durable.py`](https://github.com/apache/airflow/blob/c88d955d0502b15c579e758ea8aeee773e9553f5/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_agent_durable.py):
 
 ```python
 def reserve_slot(day: str) -> str:
@@ -251,7 +251,7 @@ in the ids you leave out of a `FunctionToolset` and of a function that builds a 
 for each run passed in `toolsets` or `agent_params["toolsets"]`, and of a
 `FunctionToolset` held directly by a `Toolset` capability, so this agent needs none:
 
-Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_agent_durable.py`](https://github.com/apache/airflow/blob/providers-common-ai/1.3.0/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_agent_durable.py):
+Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_agent_durable.py`](https://github.com/apache/airflow/blob/c88d955d0502b15c579e758ea8aeee773e9553f5/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_agent_durable.py):
 
 ```python
 def get_order(order_id: int) -> dict[str, str]:
@@ -758,7 +758,7 @@ the attempt, such as a file in a temporary directory. Give such a tool the metad
 `{"airflow": False}`. For a tool in a toolset you do not build yourself, such as
 `SQLToolset`, select it by name with pydantic-ai's `SetToolMetadata` capability:
 
-Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_agent_durable.py`](https://github.com/apache/airflow/blob/providers-common-ai/1.3.0/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_agent_durable.py):
+Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_agent_durable.py`](https://github.com/apache/airflow/blob/c88d955d0502b15c579e758ea8aeee773e9553f5/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_agent_durable.py):
 
 ```python
 def today() -> str:

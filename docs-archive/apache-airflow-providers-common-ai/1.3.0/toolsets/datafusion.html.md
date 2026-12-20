@@ -57,7 +57,7 @@ With `allow_writes=False` (the default), the tables you register are the only on
 the agent can query; there is no separate allow-list. This agent can query two tables,
 cannot write, and gets bounded results:
 
-Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_datafusion_toolset.py`](https://github.com/apache/airflow/blob/providers-common-ai/1.3.0/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_datafusion_toolset.py):
+Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_datafusion_toolset.py`](https://github.com/apache/airflow/blob/c88d955d0502b15c579e758ea8aeee773e9553f5/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_datafusion_toolset.py):
 
 ```python
     @dag(tags=["example"])

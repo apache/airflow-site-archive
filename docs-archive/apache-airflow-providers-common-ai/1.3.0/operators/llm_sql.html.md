@@ -23,7 +23,7 @@ pip install "apache-airflow-providers-common-ai[sql]"
 
 Provide a natural language `prompt` and the operator generates a SQL query:
 
-Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm_sql.py`](https://github.com/apache/airflow/blob/providers-common-ai/1.3.0/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm_sql.py):
+Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm_sql.py`](https://github.com/apache/airflow/blob/c88d955d0502b15c579e758ea8aeee773e9553f5/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm_sql.py):
 
 ```python
     @dag(tags=["example"])
@@ -48,7 +48,7 @@ Use `db_conn_id` and `table_names` to automatically include database schema
 in the LLM's context. This produces more accurate queries because the LLM knows
 the actual column names and types:
 
-Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm_sql.py`](https://github.com/apache/airflow/blob/providers-common-ai/1.3.0/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm_sql.py):
+Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm_sql.py`](https://github.com/apache/airflow/blob/c88d955d0502b15c579e758ea8aeee773e9553f5/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm_sql.py):
 
 ```python
     @dag(tags=["example"])
@@ -80,7 +80,7 @@ the schema context.
 > `datafusion` below 52 because the DataFusion 52 crate is not supported with
 > `iceberg-core`.
 
-Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm_sql.py`](https://github.com/apache/airflow/blob/providers-common-ai/1.3.0/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm_sql.py):
+Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm_sql.py`](https://github.com/apache/airflow/blob/c88d955d0502b15c579e758ea8aeee773e9553f5/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm_sql.py):
 
 ```python
     @dag(tags=["example"])
@@ -140,7 +140,7 @@ The `@task.llm_sql` decorator lets you write a function that returns the
 prompt. The decorator handles LLM connection, schema introspection, SQL generation,
 and safety validation:
 
-Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm_sql.py`](https://github.com/apache/airflow/blob/providers-common-ai/1.3.0/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm_sql.py):
+Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm_sql.py`](https://github.com/apache/airflow/blob/c88d955d0502b15c579e758ea8aeee773e9553f5/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm_sql.py):
 
 ```python
     @dag(tags=["example"])
@@ -164,7 +164,7 @@ multimodal inputs -- see
 
 Generate SQL for multiple prompts in parallel using `expand()`:
 
-Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm_sql.py`](https://github.com/apache/airflow/blob/providers-common-ai/1.3.0/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm_sql.py):
+Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm_sql.py`](https://github.com/apache/airflow/blob/c88d955d0502b15c579e758ea8aeee773e9553f5/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm_sql.py):
 
 ```python
     @dag(tags=["example"])
@@ -200,7 +200,7 @@ modified query is re-validated against the same safety rules automatically.
 `approval_timeout` and `on_approval_timeout` behave as on
 [LLMOperator](llm.html.md#howto-operator-llm):
 
-Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm_sql.py`](https://github.com/apache/airflow/blob/providers-common-ai/1.3.0/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm_sql.py):
+Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm_sql.py`](https://github.com/apache/airflow/blob/c88d955d0502b15c579e758ea8aeee773e9553f5/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm_sql.py):
 
 ```python
     @dag(tags=["example"])

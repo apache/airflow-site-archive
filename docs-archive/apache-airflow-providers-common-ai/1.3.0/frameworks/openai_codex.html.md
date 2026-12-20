@@ -23,7 +23,7 @@ for you, with durable replay and human review; see [Agent frameworks](index.html
 This task answers a question about a database. The client's API key comes from an
 Airflow connection:
 
-Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_openai_codex.py`](https://github.com/apache/airflow/blob/providers-common-ai/1.3.0/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_openai_codex.py):
+Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_openai_codex.py`](https://github.com/apache/airflow/blob/c88d955d0502b15c579e758ea8aeee773e9553f5/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_openai_codex.py):
 
 ```python
 @dag(tags=["example"])

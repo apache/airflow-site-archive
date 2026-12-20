@@ -19,7 +19,7 @@ same worker process don't race on shared model state.
 
 ## Basic usage
 
-Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llamaindex_hook.py`](https://github.com/apache/airflow/blob/providers-common-ai/1.3.0/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llamaindex_hook.py):
+Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llamaindex_hook.py`](https://github.com/apache/airflow/blob/c88d955d0502b15c579e758ea8aeee773e9553f5/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llamaindex_hook.py):
 
 ```python
 @dag(schedule=None, tags=["example"])
@@ -62,7 +62,7 @@ operator's `embed_model` parameter accepts either:
 * a pre-built `BaseEmbedding` instance -- bypass the hook entirely. Use
   this for Cohere, Bedrock, Vertex, HuggingFace, etc.:
 
-Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llamaindex_hook.py`](https://github.com/apache/airflow/blob/providers-common-ai/1.3.0/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llamaindex_hook.py):
+Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llamaindex_hook.py`](https://github.com/apache/airflow/blob/c88d955d0502b15c579e758ea8aeee773e9553f5/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llamaindex_hook.py):
 
 ```python
 @dag(schedule=None, tags=["example"])
@@ -107,7 +107,7 @@ def example_llamaindex_byo_embed_model():
 [`ObjectStoragePath`](https://airflow.apache.org/docs/task-sdk/stable/api.html#airflow.sdk.ObjectStoragePath). Pass `persist_conn_id` to
 point at the Airflow connection that holds the cloud credentials:
 
-Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llamaindex_hook.py`](https://github.com/apache/airflow/blob/providers-common-ai/1.3.0/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llamaindex_hook.py):
+Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llamaindex_hook.py`](https://github.com/apache/airflow/blob/c88d955d0502b15c579e758ea8aeee773e9553f5/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llamaindex_hook.py):
 
 ```python
 @dag(schedule=None, tags=["example"])

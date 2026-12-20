@@ -19,7 +19,7 @@ output. No text parsing or manual validation is needed.
 Connect the operator to downstream tasks. The LLM chooses which branch to
 execute based on the prompt:
 
-Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm_branch.py`](https://github.com/apache/airflow/blob/providers-common-ai/1.3.0/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm_branch.py):
+Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm_branch.py`](https://github.com/apache/airflow/blob/c88d955d0502b15c579e758ea8aeee773e9553f5/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm_branch.py):
 
 ```python
 @dag(tags=["example"])
@@ -64,7 +64,7 @@ travel in the output schema next to the option they describe, so the model
 reads each option together with its meaning rather than matching prose in the
 system prompt back to a task ID by name:
 
-Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm_branch.py`](https://github.com/apache/airflow/blob/providers-common-ai/1.3.0/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm_branch.py):
+Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm_branch.py`](https://github.com/apache/airflow/blob/c88d955d0502b15c579e758ea8aeee773e9553f5/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm_branch.py):
 
 ```python
 @dag(tags=["example"])
@@ -143,7 +143,7 @@ given.
 Set `allow_multiple_branches=True` to let the LLM select more than one
 downstream task. All selected branches run; unselected branches are skipped:
 
-Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm_branch.py`](https://github.com/apache/airflow/blob/providers-common-ai/1.3.0/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm_branch.py):
+Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm_branch.py`](https://github.com/apache/airflow/blob/c88d955d0502b15c579e758ea8aeee773e9553f5/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm_branch.py):
 
 ```python
 @dag(tags=["example"])
@@ -178,7 +178,7 @@ def example_llm_branch_multi():
 The `@task.llm_branch` decorator wraps `LLMBranchOperator`. The function
 returns the prompt string; all other parameters are passed to the operator:
 
-Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm_branch.py`](https://github.com/apache/airflow/blob/providers-common-ai/1.3.0/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm_branch.py):
+Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm_branch.py`](https://github.com/apache/airflow/blob/c88d955d0502b15c579e758ea8aeee773e9553f5/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm_branch.py):
 
 ```python
 @dag(tags=["example"])
@@ -217,7 +217,7 @@ multimodal inputs -- see
 
 With multiple branches:
 
-Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm_branch.py`](https://github.com/apache/airflow/blob/providers-common-ai/1.3.0/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm_branch.py):
+Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm_branch.py`](https://github.com/apache/airflow/blob/c88d955d0502b15c579e758ea8aeee773e9553f5/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm_branch.py):
 
 ```python
 @dag(tags=["example"])
@@ -262,7 +262,7 @@ IDs, or a multi-select of them with `allow_multiple_branches=True`. The
 reviewed branch(es) are validated
 against the downstream task IDs before branching:
 
-Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm_branch.py`](https://github.com/apache/airflow/blob/providers-common-ai/1.3.0/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm_branch.py):
+Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm_branch.py`](https://github.com/apache/airflow/blob/c88d955d0502b15c579e758ea8aeee773e9553f5/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm_branch.py):
 
 ```python
 @dag(tags=["example"])
@@ -334,7 +334,7 @@ the bar for its own branch, so a branch whose wrong pick costs more can demand
 more certainty; every other branch takes the policy's bar, so a new downstream
 task never slips past the gate by accident:
 
-Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm_branch.py`](https://github.com/apache/airflow/blob/providers-common-ai/1.3.0/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm_branch.py):
+Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm_branch.py`](https://github.com/apache/airflow/blob/c88d955d0502b15c579e758ea8aeee773e9553f5/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm_branch.py):
 
 ```python
 @dag(tags=["example"])

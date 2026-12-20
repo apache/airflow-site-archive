@@ -25,7 +25,7 @@ the session, run the agent, store the updated transcript. The example keys a
 JSON file in object storage by `session_id` (use `s3://` / `gs://` in a
 deployment); the first run starts from an empty `"[]"`.
 
-Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_agent.py`](https://github.com/apache/airflow/blob/providers-common-ai/1.3.0/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_agent.py):
+Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_agent.py`](https://github.com/apache/airflow/blob/c88d955d0502b15c579e758ea8aeee773e9553f5/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_agent.py):
 
 ```python
 @dag(tags=["example"], params={"session_id": "demo-session"})

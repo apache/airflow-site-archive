@@ -21,7 +21,7 @@ LangChain, or any other AI framework.
 `.txt`, `.md`, `.csv`, `.json`, and `.jsonl` are handled with zero
 extra dependencies:
 
-Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_document_loader.py`](https://github.com/apache/airflow/blob/providers-common-ai/1.3.0/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_document_loader.py):
+Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_document_loader.py`](https://github.com/apache/airflow/blob/c88d955d0502b15c579e758ea8aeee773e9553f5/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_document_loader.py):
 
 ```python
 @dag(schedule=None, tags=["example"])
@@ -120,7 +120,7 @@ Point `source_path` at a directory or pass a glob pattern (`**` enables
 recursive matching). Combine with `file_extensions` to scope which files
 are processed:
 
-Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_document_loader.py`](https://github.com/apache/airflow/blob/providers-common-ai/1.3.0/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_document_loader.py):
+Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_document_loader.py`](https://github.com/apache/airflow/blob/c88d955d0502b15c579e758ea8aeee773e9553f5/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_document_loader.py):
 
 ```python
 @dag(schedule=None, tags=["example"])
@@ -164,7 +164,7 @@ with `file_type`. `source_bytes` is not a template field because Jinja
 would render `bytes` as their `repr` text, which would break binary
 parsing:
 
-Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_document_loader.py`](https://github.com/apache/airflow/blob/providers-common-ai/1.3.0/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_document_loader.py):
+Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_document_loader.py`](https://github.com/apache/airflow/blob/c88d955d0502b15c579e758ea8aeee773e9553f5/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_document_loader.py):
 
 ```python
 @dag(schedule=None, tags=["example"])
@@ -198,7 +198,7 @@ For arrays of records where one field is the body and the rest are metadata
 (article ingestion, ticket exports, ...), set `json_text_field` to the key
 that holds the text. Every other key on the same item lands in `metadata`:
 
-Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_document_loader.py`](https://github.com/apache/airflow/blob/providers-common-ai/1.3.0/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_document_loader.py):
+Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_document_loader.py`](https://github.com/apache/airflow/blob/c88d955d0502b15c579e758ea8aeee773e9553f5/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_document_loader.py):
 
 ```python
 @dag(schedule=None, tags=["example"])
@@ -286,7 +286,7 @@ single object, a directory, or a glob pattern such as
 `s3://bucket/logs/**/*.json`. Wildcards must not appear in the scheme or
 bucket segment.
 
-Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_document_loader.py`](https://github.com/apache/airflow/blob/providers-common-ai/1.3.0/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_document_loader.py):
+Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_document_loader.py`](https://github.com/apache/airflow/blob/c88d955d0502b15c579e758ea8aeee773e9553f5/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_document_loader.py):
 
 ```python
 @dag(schedule=None, tags=["example"])

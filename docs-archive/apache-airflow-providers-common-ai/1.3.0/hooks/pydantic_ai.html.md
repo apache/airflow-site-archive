@@ -16,7 +16,7 @@ The hook manages API credentials from an Airflow connection and creates pydantic
 
 Use the hook in a `@task` function to call an LLM:
 
-Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_pydantic_ai_hook.py`](https://github.com/apache/airflow/blob/providers-common-ai/1.3.0/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_pydantic_ai_hook.py):
+Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_pydantic_ai_hook.py`](https://github.com/apache/airflow/blob/c88d955d0502b15c579e758ea8aeee773e9553f5/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_pydantic_ai_hook.py):
 
 ```python
 @dag(schedule=None, tags=["example"])
@@ -55,7 +55,7 @@ hook = PydanticAIHook(llm_conn_id="my_llm", model_id="anthropic:claude-sonnet-5"
 Pydantic-ai's structured output works naturally through the hook.
 Define a Pydantic model for the expected output shape, then pass it as `output_type`:
 
-Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_pydantic_ai_hook.py`](https://github.com/apache/airflow/blob/providers-common-ai/1.3.0/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_pydantic_ai_hook.py):
+Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_pydantic_ai_hook.py`](https://github.com/apache/airflow/blob/c88d955d0502b15c579e758ea8aeee773e9553f5/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_pydantic_ai_hook.py):
 
 ```python
 @dag(schedule=None, tags=["example"])
@@ -97,7 +97,7 @@ model_settings:
 retries: 2
 ```
 
-Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_pydantic_ai_hook.py`](https://github.com/apache/airflow/blob/providers-common-ai/1.3.0/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_pydantic_ai_hook.py):
+Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_pydantic_ai_hook.py`](https://github.com/apache/airflow/blob/c88d955d0502b15c579e758ea8aeee773e9553f5/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_pydantic_ai_hook.py):
 
 ```python
 @dag(schedule=None, tags=["example"])
