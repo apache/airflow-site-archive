@@ -4,6 +4,7 @@
 
 * [airflow.providers.common.ai.batch](batch/index.html.md)
 * [airflow.providers.common.ai.decorators](decorators/index.html.md)
+* [airflow.providers.common.ai.document_parsers](document_parsers/index.html.md)
 * [airflow.providers.common.ai.durable](durable/index.html.md)
 * [airflow.providers.common.ai.example_dags](example_dags/index.html.md)
 * [airflow.providers.common.ai.exceptions](exceptions/index.html.md)

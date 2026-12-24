@@ -20,7 +20,7 @@
             <link rel="stylesheet" type="text/css" href="_static/_gen/css/main-custom.min.css?v=63a05bb6" />
             <link rel="stylesheet" type="text/css" href="_static/css/pagefind.css" />
             <link rel="stylesheet" type="text/css" href="_static/graphviz.css?v=4ae1632d" />
-            <link rel="stylesheet" type="text/css" href="_static/sphinx-design.min.css?v=95c83b7e" />
+            <link rel="stylesheet" type="text/css" href="_static/sphinx-design.min.css?v=6a604523" />
             <link rel="stylesheet" type="text/css" href="_static/custom.css?v=b9dc6846" />
             <link rel="index" title="Index" href="genindex.html" />
             <link rel="search" title="Search" href="search.html" />
@@ -722,6 +722,10 @@ no <code class="docutils literal notranslate"><span class="pre">retry_policy</sp
 <code class="docutils literal notranslate"><span class="pre">LLMBatchOperator</span></code> re-attaches to its running batch instead (<a class="reference internal" href="operators/llm_batch.html#llm-batch-reattach"><span class="std std-ref">Retries re-attach instead of re-submitting</span></a>). To resume a Strands Agents agent on a retry, see
 <a class="reference internal" href="frameworks/strands.html#howto-frameworks-strands-durable"><span class="std std-ref">Durable execution with Strands</span></a>; for an OpenAI Agents SDK agent, see
 <a class="reference internal" href="frameworks/openai_agents.html#howto-frameworks-openai-agents-durable"><span class="std std-ref">Durable execution</span></a>.</p>
+<p><code class="docutils literal notranslate"><span class="pre">LlamaIndexEmbeddingOperator</span></code> can resume too, but only with <code class="docutils literal notranslate"><span class="pre">durable=True</span></code>: a retry
+reuses the batches of vectors an earlier attempt finished instead of embedding them again
+(<a class="reference internal" href="operators/llamaindex_embedding.html#howto-operator-llamaindex-embedding"><span class="std std-ref">Embed documents: LlamaIndexEmbeddingOperator</span></a>). It is off by default, since embedding again
+has no side effect to avoid, and the kept batches are large.</p>
 <section id="when-it-is-on">
 <h2>When it is on<a class="headerlink" href="#when-it-is-on" title="Link to this heading">¶</a></h2>
 <p>An agent task needs nothing extra. This one retries up to three times, so on Airflow 3.3
@@ -882,6 +886,10 @@ takes them. It also turns off <code class="docutils literal notranslate"><span c
 <code class="docutils literal notranslate"><span class="pre">KubernetesPodOperator</span></code>, Spark, Databricks and Glue operators, which then submit a new job
 on every retry instead of reconnecting to the running one. Set <code class="docutils literal notranslate"><span class="pre">durable=False</span></code> on each
 agent task to leave those alone.</p>
+<p><code class="docutils literal notranslate"><span class="pre">default_args={&quot;durable&quot;:</span> <span class="pre">True}</span></code> turns on durable embedding for every
+<code class="docutils literal notranslate"><span class="pre">LlamaIndexEmbeddingOperator</span></code> in the Dag as well. Where there is nowhere to keep its
+batches, such as before Airflow 3.3 with no <code class="docutils literal notranslate"><span class="pre">[common.ai]</span> <span class="pre">durable_cache_path</span></code>, that task
+says so in its log and embeds without them instead of failing.</p>
 </section>
 <section id="when-the-default-cannot-apply">
 <span id="durable-not-journaled"></span><h2>When the default cannot apply<a class="headerlink" href="#when-the-default-cannot-apply" title="Link to this heading">¶</a></h2>
@@ -1035,8 +1043,9 @@ default.</p>
 <p>On <strong>Airflow 3.3 and later</strong> the journal is kept in the
 <a class="reference external" href="/docs/apache-airflow/stable/core-concepts/task-state-store.html" title="(in apache-airflow v3.5.0)"><span class="xref std std-doc">task state store</span></a>, scoped to the
 task instance. No configuration is needed. Each entry is a row in the Airflow metadata
-database; for agents with large model responses or tool results, set
-<code class="docutils literal notranslate"><span class="pre">[workers]</span> <span class="pre">state_store_backend</span></code> to offload the values to external storage instead.
+database; for agents with large model responses or tool results, and for durable
+embedding, set <code class="docutils literal notranslate"><span class="pre">[workers]</span> <span class="pre">state_store_backend</span></code> to offload the values to external storage
+instead.
 Without it, a step larger than <code class="docutils literal notranslate"><span class="pre">[state_store]</span> <span class="pre">max_value_storage_bytes</span></code> (64 KB by
 default) is still written to the database, and the task log warns that it exceeds the
 limit.</p>
@@ -1050,6 +1059,10 @@ is stored as <code class="docutils literal notranslate"><span class="pre">***</s
 <li><p>the run id the retries keep, the list of agent runs the task started, and a note per run
 of where an attempt failed.</p></li>
 </ul>
+<p>For <code class="docutils literal notranslate"><span class="pre">LlamaIndexEmbeddingOperator</span></code> with <code class="docutils literal notranslate"><span class="pre">durable=True</span></code>, it holds each finished batch of
+vectors under <code class="docutils literal notranslate"><span class="pre">__commonai_durable__embed_batch_0</span></code>, <code class="docutils literal notranslate"><span class="pre">__commonai_durable__embed_batch_1</span></code>
+and so on, and the most batches any attempt planned under
+<code class="docutils literal notranslate"><span class="pre">__commonai_durable__embed_batch_count</span></code>.</p>
 <p>With tool approval or HITL review, the reviewers’ answers sit beside it under
 <code class="docutils literal notranslate"><span class="pre">common_ai_tool_approval_answers</span></code> and <code class="docutils literal notranslate"><span class="pre">common_ai_hitl_review_answers</span></code>
 (<a class="reference internal" href="#durable-approvals"><span class="std std-ref">Tool approval and HITL review</span></a>).</p>
@@ -1068,7 +1081,8 @@ __commonai_durable__runs
 <p><code class="docutils literal notranslate"><span class="pre">GET</span> <span class="pre">.../state-store/{key}</span></code> returns one entry’s value. The entries have no expiry
 (<code class="docutils literal notranslate"><span class="pre">expires_at</span></code> is empty), and they are deleted:</p>
 <ul class="simple">
-<li><p>when the agent run succeeds; with <code class="docutils literal notranslate"><span class="pre">enable_hitl_review</span></code>, when the reviewer approves;</p></li>
+<li><p>when the agent run succeeds; with <code class="docutils literal notranslate"><span class="pre">enable_hitl_review</span></code>, when the reviewer approves;
+for durable embedding, when the task succeeds;</p></li>
 <li><p>on Airflow 3.4 and later, when the task instance is cleared without keeping its task
 state (<a class="reference internal" href="#durable-clear"><span class="std std-ref">Clearing a task</span></a>);</p></li>
 <li><p>with their Dag run, for example when <code class="docutils literal notranslate"><span class="pre">airflow</span> <span class="pre">db</span> <span class="pre">clean</span></code> purges it;</p></li>
@@ -1148,11 +1162,20 @@ when the journal does not exist. This is treated as a storage read failure, so e
 the first task attempt fails. Read failures stop the attempt to avoid repeating
 completed LLM calls or tool operations when an existing journal cannot be read.
 They raise the original storage error, so Airflow retries them according to the
-task’s configured retry policy.</p>
+task’s configured retry policy. Durable embedding is the exception, since embedding
+again is always safe: <code class="docutils literal notranslate"><span class="pre">LlamaIndexEmbeddingOperator</span></code> logs a warning and embeds
+without keeping any batch, so without <code class="docutils literal notranslate"><span class="pre">s3:ListBucket</span></code> every attempt runs as if
+<code class="docutils literal notranslate"><span class="pre">durable=False</span></code>.</p>
 <p>A corrupt journal also fails the task attempt and is left unchanged, but Airflow does
 not retry it. The <code class="docutils literal notranslate"><span class="pre">path</span></code> field on the <code class="docutils literal notranslate"><span class="pre">Durable:</span> <span class="pre">journal</span> <span class="pre">is</span> <span class="pre">corrupt</span></code> task-log warning
 names the file to inspect and restore before running the task again. Deleting it allows
-completed LLM calls and tool operations to run again.</p>
+completed LLM calls and tool operations to run again. Durable embedding does not fail
+here either: after that warning, the task logs that it could not read the kept
+batches, embeds every batch without keeping any, and leaves the file as it is.</p>
+<p>The journal file of a task that fails on its last retry stays until that task instance
+later succeeds, for example after a clear: deleting its Dag run and the REST API reach
+only the task state store of Airflow 3.3 and later. Remove old files under
+<code class="docutils literal notranslate"><span class="pre">durable_cache_path</span></code> yourself.</p>
 </section>
 <section id="how-a-retry-replays">
 <span id="durable-replay"></span><h2>How a retry replays<a class="headerlink" href="#how-a-retry-replays" title="Link to this heading">¶</a></h2>
@@ -1846,6 +1869,6 @@ without <code class="docutils literal notranslate"><span class="pre">AirflowDura
         <script src="_static/copybutton.js?v=f281be69"></script>
         <script src="_static/js/globaltoc.js?v=32f50df6"></script>
         <script src="_static/js/search.js"></script>
-        <script src="_static/design-tabs.js?v=f930bc37"></script>
+        <script data-sd-tabs-storage-prefix="sphinx-design-tab-id-" src="_static/design-tabs.js?v=fcb327ea"></script>
 </body>
 </html>

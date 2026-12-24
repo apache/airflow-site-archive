@@ -17,7 +17,7 @@
             <link rel="stylesheet" type="text/css" href="../../../../../../_static/_gen/css/main-custom.min.css?v=63a05bb6" />
             <link rel="stylesheet" type="text/css" href="../../../../../../_static/css/pagefind.css" />
             <link rel="stylesheet" type="text/css" href="../../../../../../_static/graphviz.css?v=4ae1632d" />
-            <link rel="stylesheet" type="text/css" href="../../../../../../_static/sphinx-design.min.css?v=95c83b7e" />
+            <link rel="stylesheet" type="text/css" href="../../../../../../_static/sphinx-design.min.css?v=6a604523" />
             <link rel="stylesheet" type="text/css" href="../../../../../../_static/custom.css?v=b9dc6846" />
             <link rel="index" title="Index" href="../../../../../../genindex.html" />
             <link rel="search" title="Search" href="../../../../../../search.html" />
@@ -730,6 +730,7 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
 <span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">TYPE_CHECKING</span><span class="p">,</span> <span class="n">Any</span>
 
 <span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span><span class="p">,</span> <span class="n">PydanticUserError</span><span class="p">,</span> <span class="n">TypeAdapter</span><span class="p">,</span> <span class="n">ValidationError</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pydantic_core</span><span class="w"> </span><span class="kn">import</span> <span class="n">to_json</span>
 
 <span class="kn">from</span><span class="w"> </span><span class="nn">airflow.providers.common.ai.exceptions</span><span class="w"> </span><span class="kn">import</span> <span class="n">LLMBatchOutputTypeError</span>
 
@@ -914,6 +915,10 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
 
 <span class="sd">    When ``spec.is_structured`` is ``False`` (``output_type is str``), the</span>
 <span class="sd">    text passes through unchanged with no validation at all.</span>
+
+<span class="sd">    Structured output is validated as JSON whichever ``kind`` it arrived as, because a</span>
+<span class="sd">    model response is a JSON document: a strict ``output_type`` takes a ``date`` or</span>
+<span class="sd">    ``UUID`` from a JSON string, and would reject that same string as a Python value.</span>
 <span class="sd">    """</span>
     <span class="k">if</span> <span class="ow">not</span> <span class="n">spec</span><span class="o">.</span><span class="n">is_structured</span><span class="p">:</span>
         <span class="k">if</span> <span class="n">extracted</span><span class="o">.</span><span class="n">kind</span> <span class="o">==</span> <span class="s2">"absent"</span> <span class="ow">or</span> <span class="n">extracted</span><span class="o">.</span><span class="n">text</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
@@ -940,12 +945,15 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
             <span class="k">if</span> <span class="ow">not</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">value</span><span class="p">,</span> <span class="nb">dict</span><span class="p">)</span> <span class="ow">or</span> <span class="s2">"response"</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">value</span><span class="p">:</span>
                 <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">"expected an object with a 'response' key"</span><span class="p">)</span>
             <span class="n">value</span> <span class="o">=</span> <span class="n">value</span><span class="p">[</span><span class="s2">"response"</span><span class="p">]</span>
-        <span class="n">validated</span> <span class="o">=</span> <span class="n">spec</span><span class="o">.</span><span class="n">type_adapter</span><span class="o">.</span><span class="n">validate_python</span><span class="p">(</span><span class="n">value</span><span class="p">)</span>
+        <span class="n">validated</span> <span class="o">=</span> <span class="n">spec</span><span class="o">.</span><span class="n">type_adapter</span><span class="o">.</span><span class="n">validate_json</span><span class="p">(</span><span class="n">to_json</span><span class="p">(</span><span class="n">value</span><span class="p">))</span>
+        <span class="c1"># A field or model serializer on ``output_type`` can raise for a value that validated;</span>
+        <span class="c1"># pydantic reports that as a ``ValueError``, which fails this item only.</span>
+        <span class="n">dumped</span> <span class="o">=</span> <span class="n">spec</span><span class="o">.</span><span class="n">type_adapter</span><span class="o">.</span><span class="n">dump_python</span><span class="p">(</span><span class="n">validated</span><span class="p">,</span> <span class="n">mode</span><span class="o">=</span><span class="s2">"json"</span><span class="p">)</span>
     <span class="k">except</span> <span class="p">(</span><span class="n">ValidationError</span><span class="p">,</span> <span class="n">json</span><span class="o">.</span><span class="n">JSONDecodeError</span><span class="p">,</span> <span class="ne">ValueError</span><span class="p">,</span> <span class="ne">TypeError</span><span class="p">)</span> <span class="k">as</span> <span class="n">e</span><span class="p">:</span>
         <span class="n">raw_text</span> <span class="o">=</span> <span class="n">extracted</span><span class="o">.</span><span class="n">text</span> <span class="k">if</span> <span class="n">extracted</span><span class="o">.</span><span class="n">kind</span> <span class="o">==</span> <span class="s2">"json_text"</span> <span class="k">else</span> <span class="n">_dump_raw_value</span><span class="p">(</span><span class="n">extracted</span><span class="o">.</span><span class="n">value</span><span class="p">)</span>
         <span class="k">return</span> <span class="n">ValidationOutcome</span><span class="p">(</span><span class="n">ok</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">raw_text</span><span class="o">=</span><span class="n">raw_text</span><span class="p">,</span> <span class="n">error_message</span><span class="o">=</span><span class="n">_truncate_error</span><span class="p">(</span><span class="nb">str</span><span class="p">(</span><span class="n">e</span><span class="p">)))</span>
 
-    <span class="k">return</span> <span class="n">ValidationOutcome</span><span class="p">(</span><span class="n">ok</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">value</span><span class="o">=</span><span class="n">spec</span><span class="o">.</span><span class="n">type_adapter</span><span class="o">.</span><span class="n">dump_python</span><span class="p">(</span><span class="n">validated</span><span class="p">,</span> <span class="n">mode</span><span class="o">=</span><span class="s2">"json"</span><span class="p">))</span></div>
+    <span class="k">return</span> <span class="n">ValidationOutcome</span><span class="p">(</span><span class="n">ok</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">value</span><span class="o">=</span><span class="n">dumped</span><span class="p">)</span></div>
 
 
 
@@ -1221,6 +1229,6 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
         <script src="../../../../../../_static/copybutton.js?v=f281be69"></script>
         <script src="../../../../../../_static/js/globaltoc.js?v=32f50df6"></script>
         <script src="../../../../../../_static/js/search.js"></script>
-        <script src="../../../../../../_static/design-tabs.js?v=f930bc37"></script>
+        <script data-sd-tabs-storage-prefix="sphinx-design-tab-id-" src="../../../../../../_static/design-tabs.js?v=fcb327ea"></script>
 </body>
 </html>

@@ -45,7 +45,8 @@ checklist.
 | [ObjectStorageToolset](toolsets/object_storage.html.md) | Lists and reads files under one object storage path. | None |
 | [MCPToolset](toolsets/mcp.html.md) | Gives the agent the tools of an MCP server. | `mcp` |
 | [DataFusionToolset](toolsets/datafusion.html.md) | Runs SQL over Parquet, CSV and Avro files and Iceberg tables, in the worker. | `sql`, plus `apache-airflow-providers-common-sql[datafusion]`, and its<br/>`apache.iceberg` extra for Iceberg |
-| [AgentSkillsToolset](toolsets/skills.html.md) | Loads `SKILL.md` instruction bundles when the model asks for one. | `skills`; on Airflow 2, install `pydantic-ai-skills>=1.2.0,<2` |
+| [AgentSkillsToolset](toolsets/skills.html.md) (deprecated) | Loads `SKILL.md` instruction bundles when the model asks for one. Use `AgentSkills`. | `skills`; on Airflow 2, install `pydantic-ai-skills>=1.2.0,<2` |
+| [AgentSkills](toolsets/skills.html.md#agent-skills-capability) | The capability form of the same Agent Skills, built on `pydantic-ai-harness`'s `Skills`,<br/>with resource and script tools. | `skills`; on Airflow 2, install `pydantic-ai-harness[skills]>=0.66.0`, since the Git provider<br/>the extra pulls in needs Airflow 3 |
 | [SandboxToolset](sandbox/index.html.md) | Gives the agent a shell and a filesystem in an isolated sandbox: a hosted<br/>service, a server you run, or a microVM on your machine for local development. | `modal`, `islo`, `opensandbox`, `openshell` or `boat`, by<br/>[backend](sandbox/backends/index.html.md); none for `sbx` |
 | [ManagedAgentToolset](toolsets/managed_agent.html.md) | Sends a prompt to an agent on Bedrock AgentCore or Vertex AI Agent Engine. | The Amazon or Google provider's `common.ai` extra |
 | [Progressive tool disclosure](toolsets/progressive_disclosure.html.md) | Hides a toolset's tools from the model until it searches for them, with<br/>`.defer_loading()` on any toolset. | None |

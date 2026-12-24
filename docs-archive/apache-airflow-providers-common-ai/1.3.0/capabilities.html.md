@@ -12,7 +12,7 @@ catalog, see the pydantic-ai documentation and the
 
 Pass capabilities to `AgentOperator` or `@task.agent` with `capabilities=`:
 
-Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_agent_capabilities.py`](https://github.com/apache/airflow/blob/providers-common-ai/1.3.0/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_agent_capabilities.py):
+Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_agent_capabilities.py`](https://github.com/apache/airflow/blob/ac8ec9a44fe4c2d3653edf588c1702f8309d55dc/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_agent_capabilities.py):
 
 ```python
 @dag(tags=["example"])
@@ -30,7 +30,7 @@ def example_agent_capabilities_thinking():
 
 Capabilities and toolsets work together: the agent gets the tools from both.
 
-Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_agent_capabilities.py`](https://github.com/apache/airflow/blob/providers-common-ai/1.3.0/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_agent_capabilities.py):
+Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_agent_capabilities.py`](https://github.com/apache/airflow/blob/ac8ec9a44fe4c2d3653edf588c1702f8309d55dc/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_agent_capabilities.py):
 
 ```python
 if SQLToolset is not None:
@@ -73,7 +73,7 @@ prompt before the agent run starts.
 > provider.
 > See [Stable and experimental features](stability.html.md#howto-stability).
 
-Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_agent_capabilities.py`](https://github.com/apache/airflow/blob/providers-common-ai/1.3.0/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_agent_capabilities.py):
+Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_agent_capabilities.py`](https://github.com/apache/airflow/blob/ac8ec9a44fe4c2d3653edf588c1702f8309d55dc/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_agent_capabilities.py):
 
 ```python
 
@@ -100,8 +100,9 @@ if InputGuard is not None:
 ## Toolsets as capabilities
 
 pydantic-ai's `Toolset` capability holds a toolset, so any toolset from this provider can be
-passed that way. The connection IDs of `SQLToolset`, `MCPToolset` and `HookToolset` are
-templated inside a `Toolset` capability the same way as in `toolsets=`:
+passed that way. The connection IDs of `SQLToolset`, `MCPToolset` and `HookToolset`, and
+`SQLToolset.hook_params`, are templated inside a `Toolset` capability the same way as in
+`toolsets=`:
 
 ```python
 from pydantic_ai.capabilities import Toolset
@@ -115,7 +116,7 @@ AgentOperator(
 ```
 
 A `Toolset` capability built from a function is resolved when the run starts, so its
-connection IDs are not templated.
+connection IDs and `hook_params` are not templated.
 
 Tool results from any capability whose tools run in the worker are masked like those
 from `toolsets=`. When `enable_tool_logging=True` (the default), `AgentOperator`

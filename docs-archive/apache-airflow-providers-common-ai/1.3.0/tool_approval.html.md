@@ -16,7 +16,7 @@ Mark those tools with pydantic-ai's approval API. `AgentOperator` and
 `@task.agent` then pause the task in front of a marked call and ask on the
 **Required Actions** page:
 
-Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_agent_tool_approval.py`](https://github.com/apache/airflow/blob/providers-common-ai/1.3.0/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_agent_tool_approval.py):
+Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_agent_tool_approval.py`](https://github.com/apache/airflow/blob/ac8ec9a44fe4c2d3653edf588c1702f8309d55dc/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_agent_tool_approval.py):
 
 ```python
 def lookup_order(order_id: int) -> str:
@@ -193,7 +193,7 @@ earns its call on the question a rule cannot answer, whether the call fits the
 request: the right order, an amount the customer's problem supports, an action
 somebody asked for.
 
-Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_agent_tool_judge.py`](https://github.com/apache/airflow/blob/providers-common-ai/1.3.0/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_agent_tool_judge.py):
+Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_agent_tool_judge.py`](https://github.com/apache/airflow/blob/ac8ec9a44fe4c2d3653edf588c1702f8309d55dc/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_agent_tool_judge.py):
 
 ```python
 ORDERS = {7: 42.00}
@@ -389,12 +389,14 @@ fails the task. An exception the handler does not catch, such as a missing
   when it pauses again; a later try deletes one left behind by a try that ended
   while waiting. With a `tool_approval_timeout`, it also expires a day after the
   timeout.
-- If a templated connection id (see [Templated connection IDs](toolsets/sql.html.md#sql-toolset-templated-connection)) renders
+- If a templated connection id (see [Templated connection IDs](toolsets/sql.html.md#sql-toolset-templated-connection)) or a
+  templated `SQLToolset.hook_params` (see [A database other than the connection's default](toolsets/sql.html.md#sql-toolset-hook-params)) renders
   differently when the task resumes, the task fails rather than run an approved
-  call against a connection the reviewer did not see. Under durable execution, a retry
+  call against a connection or database the reviewer did not see. Under durable execution, a retry
   that renders it differently does not apply the earlier answers and asks again. The check compares toolset
   ids, which name the connection for `SQLToolset`, `MCPToolset` and
-  `HookToolset`; it does not notice an edit to the connection itself.
+  `HookToolset`, and for `SQLToolset` also carry a digest of `hook_params`; it
+  does not notice an edit to the connection itself.
 - Without durable execution, each resumed run gets its own pydantic-ai `run_id`,
   `<task-instance id>-resumed-<n>` when it resumes from pause `n`; with it, the resumed
   run keeps the durable run's id. The `run_id` XCom holds the last one, and the `usage`

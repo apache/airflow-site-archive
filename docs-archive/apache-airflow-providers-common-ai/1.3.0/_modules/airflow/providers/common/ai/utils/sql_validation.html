@@ -17,7 +17,7 @@
             <link rel="stylesheet" type="text/css" href="../../../../../../_static/_gen/css/main-custom.min.css?v=63a05bb6" />
             <link rel="stylesheet" type="text/css" href="../../../../../../_static/css/pagefind.css" />
             <link rel="stylesheet" type="text/css" href="../../../../../../_static/graphviz.css?v=4ae1632d" />
-            <link rel="stylesheet" type="text/css" href="../../../../../../_static/sphinx-design.min.css?v=95c83b7e" />
+            <link rel="stylesheet" type="text/css" href="../../../../../../_static/sphinx-design.min.css?v=6a604523" />
             <link rel="stylesheet" type="text/css" href="../../../../../../_static/custom.css?v=b9dc6846" />
             <link rel="index" title="Index" href="../../../../../../genindex.html" />
             <link rel="search" title="Search" href="../../../../../../search.html" />
@@ -720,7 +720,9 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
 <span class="kn">import</span><span class="w"> </span><span class="nn">sqlglot</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">sqlglot</span><span class="w"> </span><span class="kn">import</span> <span class="n">exp</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">sqlglot.dialects</span><span class="w"> </span><span class="kn">import</span> <span class="n">Dialects</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">sqlglot.errors</span><span class="w"> </span><span class="kn">import</span> <span class="n">ErrorLevel</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">sqlglot.dialects.dialect</span><span class="w"> </span><span class="kn">import</span> <span class="n">Dialect</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">sqlglot.errors</span><span class="w"> </span><span class="kn">import</span> <span class="n">ErrorLevel</span><span class="p">,</span> <span class="n">TokenError</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">sqlglot.tokens</span><span class="w"> </span><span class="kn">import</span> <span class="n">Token</span><span class="p">,</span> <span class="n">TokenType</span>
 
 <span class="c1"># Dialect names sqlglot recognizes. Used to drop unknown dialect names so a bad</span>
 <span class="c1"># value never breaks parsing (sqlglot raises on an unknown dialect).</span>
@@ -1139,6 +1141,7 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
     <span class="n">dialect</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
     <span class="n">allow_multiple_statements</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span>
     <span class="n">allow_read_only_metadata</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span>
+    <span class="n">dialect_readings</span><span class="p">:</span> <span class="nb">tuple</span><span class="p">[</span><span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span><span class="p">,</span> <span class="o">...</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
 <span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">[</span><span class="n">exp</span><span class="o">.</span><span class="n">Expr</span><span class="p">]:</span>
 <span class="w">    </span><span class="sd">"""</span>
 <span class="sd">    Parse SQL and verify all statements are in the allowed types list.</span>
@@ -1146,6 +1149,12 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
 <span class="sd">    By default, only a single SELECT-family statement is allowed. Multi-statement</span>
 <span class="sd">    SQL (separated by semicolons) is rejected unless ``allow_multiple_statements=True``,</span>
 <span class="sd">    because multi-statement inputs can hide dangerous operations after a benign SELECT.</span>
+
+<span class="sd">    SQL that contains a comment or a Unicode-escaped identifier or string such as</span>
+<span class="sd">    ``U&amp;"..."`` is rejected: callers execute ``sql`` itself rather than the parsed</span>
+<span class="sd">    statements, so the checks only hold while the engine and sqlglot read the same</span>
+<span class="sd">    statement. Without a ``dialect``, the SQL is also read as MySQL and PostgreSQL would</span>
+<span class="sd">    read it, unless ``dialect_readings`` names the readings to use instead.</span>
 
 <span class="sd">    Returns parsed statements on success, raises :class:`SQLSafetyError` on violation.</span>
 
@@ -1163,9 +1172,14 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
 <span class="sd">        (``DESCRIBE``/``SHOW``) on top of the default read-only allow-list. Ignored</span>
 <span class="sd">        when ``allowed_types`` is supplied. Note ``SHOW`` only parses to a metadata</span>
 <span class="sd">        statement when a ``dialect`` that supports it is given. Default ``False``.</span>
+<span class="sd">    :param dialect_readings: Dialects to use when checking for comments and Unicode</span>
+<span class="sd">        escapes if no ``dialect`` is given. By default, these checks use sqlglot's</span>
+<span class="sd">        default dialect (``None``), MySQL, and PostgreSQL.</span>
+<span class="sd">        Pass :data:`DATAFUSION_DIALECT_READINGS` for DataFusion.</span>
 <span class="sd">    :return: List of parsed sqlglot Expression objects.</span>
 <span class="sd">    :raises SQLSafetyError: If the SQL is empty, contains disallowed statement types,</span>
-<span class="sd">        or has multiple statements when not permitted.</span>
+<span class="sd">        contains a comment or a Unicode escape, or has multiple statements when not</span>
+<span class="sd">        permitted.</span>
 <span class="sd">    """</span>
     <span class="k">if</span> <span class="n">allowed_types</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
         <span class="n">types</span><span class="p">:</span> <span class="nb">tuple</span><span class="p">[</span><span class="nb">type</span><span class="p">[</span><span class="n">exp</span><span class="o">.</span><span class="n">Expr</span><span class="p">],</span> <span class="o">...</span><span class="p">]</span> <span class="o">=</span> <span class="n">DEFAULT_ALLOWED_TYPES</span>
@@ -1186,6 +1200,7 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
     <span class="p">)</span>
 
     <span class="n">parsed</span> <span class="o">=</span> <span class="n">parse_sql</span><span class="p">(</span><span class="n">sql</span><span class="p">,</span> <span class="n">dialect</span><span class="o">=</span><span class="n">dialect</span><span class="p">,</span> <span class="n">allow_multiple_statements</span><span class="o">=</span><span class="n">allow_multiple_statements</span><span class="p">)</span>
+    <span class="n">_reject_comments_and_unicode_escapes</span><span class="p">(</span><span class="n">sql</span><span class="p">,</span> <span class="n">dialect</span><span class="o">=</span><span class="n">dialect</span><span class="p">,</span> <span class="n">dialect_readings</span><span class="o">=</span><span class="n">dialect_readings</span><span class="p">)</span>
 
     <span class="k">for</span> <span class="n">stmt</span> <span class="ow">in</span> <span class="n">parsed</span><span class="p">:</span>
         <span class="k">if</span> <span class="ow">not</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">stmt</span><span class="p">,</span> <span class="n">types</span><span class="p">):</span>
@@ -1201,6 +1216,149 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
 
     <span class="k">return</span> <span class="n">parsed</span></div>
 
+
+
+<span class="c1"># Tokenizers that also read SQL given without a dialect. The default tokenizer treats a</span>
+<span class="c1"># backslash in a string as a plain character and has no ``$$`` quoting, so text that is</span>
+<span class="c1"># inside a string for it can be a comment for MySQL (``'\''``) or PostgreSQL (``$$``).</span>
+<span class="n">_UNKNOWN_DIALECT_READINGS</span><span class="p">:</span> <span class="nb">tuple</span><span class="p">[</span><span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span><span class="p">,</span> <span class="o">...</span><span class="p">]</span> <span class="o">=</span> <span class="p">(</span><span class="kc">None</span><span class="p">,</span> <span class="s2">"mysql"</span><span class="p">,</span> <span class="s2">"postgres"</span><span class="p">)</span>
+
+<span class="c1">#: Readings for SQL that DataFusion runs. DataFusion reads a backslash in a string as a plain</span>
+<span class="c1">#: character, as sqlglot's default tokenizer does, so the MySQL reading would refuse valid</span>
+<span class="c1">#: SQL such as ``SELECT 'C:\' AS p``; it accepts PostgreSQL's ``$$...$$`` and ``E'...'``.</span>
+<div class="viewcode-block" id="DATAFUSION_DIALECT_READINGS">
+<a class="viewcode-back" href="../../../../../../_api/airflow/providers/common/ai/utils/sql_validation/index.html#airflow.providers.common.ai.utils.sql_validation.DATAFUSION_DIALECT_READINGS">[docs]</a>
+<span class="n">DATAFUSION_DIALECT_READINGS</span><span class="p">:</span> <span class="nb">tuple</span><span class="p">[</span><span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span><span class="p">,</span> <span class="o">...</span><span class="p">]</span> <span class="o">=</span> <span class="p">(</span><span class="kc">None</span><span class="p">,</span> <span class="s2">"postgres"</span><span class="p">)</span></div>
+
+
+<span class="c1"># How deep command bodies are read: ``EXPLAIN EXECUTE p`` is a command whose body is itself</span>
+<span class="c1"># a command. Each level is tokenized again, so without a limit ``EXPLAIN EXPLAIN ... SELECT``</span>
+<span class="c1"># costs time quadratic in its length.</span>
+<span class="n">_MAX_COMMAND_NESTING</span> <span class="o">=</span> <span class="mi">2</span>
+
+<span class="c1"># Source text that opens a Unicode-escaped identifier or string (compared casefolded).</span>
+<span class="n">_UNICODE_ESCAPE_PREFIXES</span><span class="p">:</span> <span class="nb">frozenset</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="nb">frozenset</span><span class="p">({</span><span class="s1">'u&amp;"'</span><span class="p">,</span> <span class="s2">"u&amp;'"</span><span class="p">})</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_reject_comments_and_unicode_escapes</span><span class="p">(</span>
+    <span class="n">sql</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
+    <span class="o">*</span><span class="p">,</span>
+    <span class="n">dialect</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">dialect_readings</span><span class="p">:</span> <span class="nb">tuple</span><span class="p">[</span><span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span><span class="p">,</span> <span class="o">...</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+<span class="w">    </span><span class="sa">r</span><span class="sd">"""</span>
+<span class="sd">    Reject SQL that contains a comment or a Unicode-escaped identifier or string.</span>
+
+<span class="sd">    The checks in this module see the statement sqlglot parsed, while callers send the</span>
+<span class="sd">    original text to the engine, so the two have to read the same statement:</span>
+
+<span class="sd">    * A comment, including a ``/*+ ... */`` hint, is inert in the parsed statement, but</span>
+<span class="sd">      engines do not all agree with sqlglot on what a comment is or where it ends (MySQL</span>
+<span class="sd">      runs the body of ``/*! ... */``; a carriage return ends a ``--`` comment for sqlglot</span>
+<span class="sd">      but not for every engine).</span>
+<span class="sd">    * PostgreSQL decodes ``U&amp;"..."`` and ``U&amp;'...'``, so ``U&amp;"n\0065xtval"`` names</span>
+<span class="sd">      ``nextval``. Whether sqlglot decodes it, keeps the escape sequence as the name, or</span>
+<span class="sd">      reads ``U &amp; "..."`` as a bitwise AND depends on the sqlglot release and the dialect,</span>
+<span class="sd">      so the escape is refused rather than trusted. The prefix only counts when ``U&amp;`` and</span>
+<span class="sd">      the opening quote touch, as PostgreSQL requires.</span>
+
+<span class="sd">    This reads sqlglot's tokens rather than the AST, because the parser drops comments it</span>
+<span class="sd">    has no node for and turns ``/*+ ... */`` into a hint. It also reads the body of a</span>
+<span class="sd">    statement sqlglot keeps as raw text (``exp.Command``, e.g. ``EXPLAIN SELECT ...`` in</span>
+<span class="sd">    most dialects). A ``--``, ``/*`` or ``U&amp;`` inside a string literal or a quoted</span>
+<span class="sd">    identifier is part of it and passes.</span>
+
+<span class="sd">    Without a ``dialect`` the engine is unknown, so the SQL is also read as MySQL and</span>
+<span class="sd">    PostgreSQL would read it (or with ``dialect_readings``), and rejected if any reading</span>
+<span class="sd">    finds a comment or an escape or cannot tokenize it.</span>
+
+<span class="sd">    :param sql: SQL string to check. It must tokenize (run :func:`parse_sql` first).</span>
+<span class="sd">    :param dialect: SQL dialect used to parse the statement (``postgres``, ``mysql``, etc.).</span>
+<span class="sd">    :param dialect_readings: Dialects to check when ``dialect`` is ``None``.</span>
+<span class="sd">    :raises SQLSafetyError: If the SQL contains a comment or a Unicode escape.</span>
+<span class="sd">    """</span>
+    <span class="k">if</span> <span class="n">dialect</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="n">readings</span><span class="p">:</span> <span class="nb">tuple</span><span class="p">[</span><span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span><span class="p">,</span> <span class="o">...</span><span class="p">]</span> <span class="o">=</span> <span class="p">(</span><span class="n">dialect</span><span class="p">,)</span>
+    <span class="k">else</span><span class="p">:</span>
+        <span class="n">readings</span> <span class="o">=</span> <span class="n">_UNKNOWN_DIALECT_READINGS</span> <span class="k">if</span> <span class="n">dialect_readings</span> <span class="ow">is</span> <span class="kc">None</span> <span class="k">else</span> <span class="n">dialect_readings</span>
+    <span class="k">for</span> <span class="n">reading</span> <span class="ow">in</span> <span class="n">readings</span><span class="p">:</span>
+        <span class="k">try</span><span class="p">:</span>
+            <span class="n">runs</span> <span class="o">=</span> <span class="n">_token_runs</span><span class="p">(</span><span class="n">sql</span><span class="p">,</span> <span class="n">reading</span><span class="p">)</span>
+        <span class="k">except</span> <span class="n">SQLSafetyError</span> <span class="k">as</span> <span class="n">e</span><span class="p">:</span>
+            <span class="k">if</span> <span class="n">reading</span> <span class="o">==</span> <span class="n">dialect</span><span class="p">:</span>
+                <span class="k">raise</span>
+            <span class="k">raise</span> <span class="n">SQLSafetyError</span><span class="p">(</span>
+                <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">e</span><span class="si">}</span><span class="s2">. The SQL was given without a dialect, so it is also read as </span><span class="si">{</span><span class="n">reading</span><span class="si">}</span><span class="s2"> would "</span>
+                <span class="s2">"read it, and that reading could not split it into tokens (for example a string "</span>
+                <span class="s2">"that ends in a backslash, which MySQL reads as an escaped quote). Set the "</span>
+                <span class="s2">"connection's dialect, or write the SQL so that every reading agrees."</span>
+            <span class="p">)</span> <span class="kn">from</span><span class="w"> </span><span class="nn">e</span>
+        <span class="k">for</span> <span class="n">text</span><span class="p">,</span> <span class="n">tokens</span> <span class="ow">in</span> <span class="n">runs</span><span class="p">:</span>
+            <span class="k">if</span> <span class="nb">any</span><span class="p">(</span><span class="n">token</span><span class="o">.</span><span class="n">comments</span> <span class="k">for</span> <span class="n">token</span> <span class="ow">in</span> <span class="n">tokens</span><span class="p">):</span>
+                <span class="k">raise</span> <span class="n">SQLSafetyError</span><span class="p">(</span>
+                    <span class="s2">"SQL comments (including /*+ ... */ optimizer hints) are not allowed. "</span>
+                    <span class="s2">"Remove them and try again."</span>
+                <span class="p">)</span>
+            <span class="c1"># How the prefix is tokenized depends on the dialect and the sqlglot release</span>
+            <span class="c1"># (one UNICODE_STRING token, an IDENTIFIER whose text is already decoded, or</span>
+            <span class="c1"># ``U``, ``&amp;`` and a quoted token), so this reads the source text each token</span>
+            <span class="c1"># was cut from.</span>
+            <span class="k">if</span> <span class="nb">any</span><span class="p">(</span>
+                <span class="n">token</span><span class="o">.</span><span class="n">token_type</span> <span class="o">==</span> <span class="n">TokenType</span><span class="o">.</span><span class="n">UNICODE_STRING</span>
+                <span class="ow">or</span> <span class="n">text</span><span class="p">[</span><span class="n">token</span><span class="o">.</span><span class="n">start</span> <span class="p">:</span> <span class="n">token</span><span class="o">.</span><span class="n">start</span> <span class="o">+</span> <span class="mi">3</span><span class="p">]</span><span class="o">.</span><span class="n">casefold</span><span class="p">()</span> <span class="ow">in</span> <span class="n">_UNICODE_ESCAPE_PREFIXES</span>
+                <span class="k">for</span> <span class="n">token</span> <span class="ow">in</span> <span class="n">tokens</span>
+            <span class="p">):</span>
+                <span class="k">raise</span> <span class="n">SQLSafetyError</span><span class="p">(</span>
+                    <span class="s2">"Unicode-escaped identifiers and strings (U&amp;</span><span class="se">\"</span><span class="s2">...</span><span class="se">\"</span><span class="s2">, U&amp;'...') are not allowed. "</span>
+                    <span class="s2">"Write the name or text directly."</span>
+                <span class="p">)</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_token_runs</span><span class="p">(</span><span class="n">sql</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">dialect</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">[</span><span class="nb">tuple</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">list</span><span class="p">[</span><span class="n">Token</span><span class="p">]]]:</span>
+<span class="w">    </span><span class="sd">"""</span>
+<span class="sd">    Tokenize ``sql``, and separately tokenize the body of each command statement in it.</span>
+
+<span class="sd">    For a statement that starts with a command keyword sqlglot has no grammar for (such as</span>
+<span class="sd">    ``EXPLAIN`` in most dialects), the tokenizer scans the rest of the statement and then</span>
+<span class="sd">    replaces it with one ``STRING`` token holding the raw text, which the parser turns</span>
+<span class="sd">    into an ``exp.Command``. Comments and quoted tokens in that text are not in the token</span>
+<span class="sd">    list, so the body is tokenized again here. Each run is a ``(text, tokens)`` pair: the</span>
+<span class="sd">    text that was tokenized and its tokens, whose positions are relative to that text.</span>
+
+<span class="sd">    :param sql: SQL string to tokenize.</span>
+<span class="sd">    :param dialect: SQL dialect used to parse the statement (``postgres``, ``mysql``, etc.).</span>
+<span class="sd">    :raises SQLSafetyError: If a command body does not tokenize, or commands are nested more</span>
+<span class="sd">        than ``_MAX_COMMAND_NESTING`` levels deep.</span>
+<span class="sd">    """</span>
+    <span class="n">tokenizer_class</span> <span class="o">=</span> <span class="n">Dialect</span><span class="o">.</span><span class="n">get_or_raise</span><span class="p">(</span><span class="n">dialect</span><span class="p">)</span><span class="o">.</span><span class="n">tokenizer_class</span>
+    <span class="n">commands</span> <span class="o">=</span> <span class="n">tokenizer_class</span><span class="o">.</span><span class="n">COMMANDS</span>
+    <span class="n">command_prefixes</span> <span class="o">=</span> <span class="n">tokenizer_class</span><span class="o">.</span><span class="n">COMMAND_PREFIX_TOKENS</span>
+
+    <span class="n">runs</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="nb">tuple</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">list</span><span class="p">[</span><span class="n">Token</span><span class="p">]]]</span> <span class="o">=</span> <span class="p">[]</span>
+    <span class="n">pending</span> <span class="o">=</span> <span class="p">[(</span><span class="n">sql</span><span class="p">,</span> <span class="mi">0</span><span class="p">)]</span>
+    <span class="k">while</span> <span class="n">pending</span><span class="p">:</span>
+        <span class="n">text</span><span class="p">,</span> <span class="n">depth</span> <span class="o">=</span> <span class="n">pending</span><span class="o">.</span><span class="n">pop</span><span class="p">()</span>
+        <span class="k">try</span><span class="p">:</span>
+            <span class="n">tokens</span> <span class="o">=</span> <span class="n">sqlglot</span><span class="o">.</span><span class="n">tokenize</span><span class="p">(</span><span class="n">text</span><span class="p">,</span> <span class="n">read</span><span class="o">=</span><span class="n">dialect</span><span class="p">)</span>
+        <span class="k">except</span> <span class="n">TokenError</span> <span class="k">as</span> <span class="n">e</span><span class="p">:</span>
+            <span class="k">raise</span> <span class="n">SQLSafetyError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"SQL could not be tokenized: </span><span class="si">{</span><span class="n">e</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span> <span class="kn">from</span><span class="w"> </span><span class="nn">e</span>
+        <span class="n">runs</span><span class="o">.</span><span class="n">append</span><span class="p">((</span><span class="n">text</span><span class="p">,</span> <span class="n">tokens</span><span class="p">))</span>
+        <span class="c1"># Mirror the tokenizer's rule: a command token at the start of the text or right</span>
+        <span class="c1"># after ``;`` / ``BEGIN`` is followed by its body as a single STRING token.</span>
+        <span class="k">for</span> <span class="n">index</span><span class="p">,</span> <span class="n">token</span> <span class="ow">in</span> <span class="nb">enumerate</span><span class="p">(</span><span class="n">tokens</span><span class="p">[:</span><span class="o">-</span><span class="mi">1</span><span class="p">]):</span>
+            <span class="n">body</span> <span class="o">=</span> <span class="n">tokens</span><span class="p">[</span><span class="n">index</span> <span class="o">+</span> <span class="mi">1</span><span class="p">]</span>
+            <span class="k">if</span> <span class="p">(</span>
+                <span class="n">token</span><span class="o">.</span><span class="n">token_type</span> <span class="ow">in</span> <span class="n">commands</span>
+                <span class="ow">and</span> <span class="p">(</span><span class="n">index</span> <span class="o">==</span> <span class="mi">0</span> <span class="ow">or</span> <span class="n">tokens</span><span class="p">[</span><span class="n">index</span> <span class="o">-</span> <span class="mi">1</span><span class="p">]</span><span class="o">.</span><span class="n">token_type</span> <span class="ow">in</span> <span class="n">command_prefixes</span><span class="p">)</span>
+                <span class="ow">and</span> <span class="n">body</span><span class="o">.</span><span class="n">token_type</span> <span class="o">==</span> <span class="n">TokenType</span><span class="o">.</span><span class="n">STRING</span>
+            <span class="p">):</span>
+                <span class="k">if</span> <span class="n">depth</span> <span class="o">==</span> <span class="n">_MAX_COMMAND_NESTING</span><span class="p">:</span>
+                    <span class="k">raise</span> <span class="n">SQLSafetyError</span><span class="p">(</span>
+                        <span class="sa">f</span><span class="s2">"Commands nested more than </span><span class="si">{</span><span class="n">_MAX_COMMAND_NESTING</span><span class="si">}</span><span class="s2"> levels deep "</span>
+                        <span class="s2">"(such as EXPLAIN EXPLAIN EXPLAIN ...) are not allowed."</span>
+                    <span class="p">)</span>
+                <span class="n">pending</span><span class="o">.</span><span class="n">append</span><span class="p">((</span><span class="n">body</span><span class="o">.</span><span class="n">text</span><span class="p">,</span> <span class="n">depth</span> <span class="o">+</span> <span class="mi">1</span><span class="p">))</span>
+    <span class="k">return</span> <span class="n">runs</span>
 
 
 <span class="k">def</span><span class="w"> </span><span class="nf">_check_for_data_modifying_nodes</span><span class="p">(</span><span class="n">statements</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="n">exp</span><span class="o">.</span><span class="n">Expr</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
@@ -1487,6 +1645,6 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
         <script src="../../../../../../_static/copybutton.js?v=f281be69"></script>
         <script src="../../../../../../_static/js/globaltoc.js?v=32f50df6"></script>
         <script src="../../../../../../_static/js/search.js"></script>
-        <script src="../../../../../../_static/design-tabs.js?v=f930bc37"></script>
+        <script data-sd-tabs-storage-prefix="sphinx-design-tab-id-" src="../../../../../../_static/design-tabs.js?v=fcb327ea"></script>
 </body>
 </html>

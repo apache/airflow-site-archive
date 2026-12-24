@@ -15,14 +15,16 @@ is supported -- configure via the `tickers` Dag parameter.
 `example_llamaindex_10k_index` (weekly schedule):
 
 ```text
-fetch_filings (@task, live from SEC EDGAR)
-    -> build_index (LlamaIndexEmbeddingOperator, mapped x N companies)
+download_filings (@task, each company's latest 10-K from SEC EDGAR, saved as a file)
+    -> load_filings  (DocumentLoaderOperator, mapped x N filings)
+    -> check_filings (@task, checked against the 10-K spec, cut into its items)
+    -> build_index   (LlamaIndexEmbeddingOperator, mapped x N companies)
 ```
 
 `example_llamaindex_10k_analysis` (manual trigger):
 
 ```text
-analyst_input     (HITLEntryOperator)
+analyst_input     (HITLEntryOperator; Airflow 3.1+)
     -> get_question        (@task)
     -> get_tickers         (@task)
     -> decompose_question  (@task.llm, structured output)
@@ -32,7 +34,7 @@ analyst_input     (HITLEntryOperator)
     -> collect_results      (@task)
     -> synthesize_report    (LLMOperator, UsageLimits + structured output)
     -> format_report        (@task, readable text for reviewer)
-    -> review_report        (ApprovalOperator)
+    -> review_report        (ApprovalOperator; Airflow 3.1+)
 ```
 
 **What this makes visible that a notebook hides:**
@@ -43,14 +45,26 @@ analyst_input     (HITLEntryOperator)
   is unavailable, only that instance retries.
 * The synthesis step's token budget (`UsageLimits`) and output schema
   (`AnalysisReport`) are auditable in XCom.
-* An analyst reviews the report before it reaches the investment committee.
+* On Airflow 3.1+, an analyst enters the question and reviews the report
+  before it reaches the investment committee. Before 3.1, the question and
+  tickers come from the Dag params and the report is left in XCom.
+* Each filing is saved under the `filings_path` Dag param and parsed by
+  `DocumentLoaderOperator`. A filing already saved is not downloaded again,
+  and one that cannot be parsed is skipped and listed in the loader's
+  `skipped_files` XCom.
+* Each filing is checked against `filings_10k.spec.yaml` before it is
+  embedded. A filing without the required metadata or items is held back,
+  with the reasons in the task log and in `check_filings`' `held_back`
+  XCom, and its company keeps its last good index, instead of having the
+  filing's cover pages indexed.
 
 Before running:
 
 1. Create an LLM connection `pydanticai_default` for synthesis and
    decomposition, and `llamaindex_default` for embedding and retrieval.
-2. Update `EDGAR_USER_AGENT` with your name and email (SEC requires a
-   descriptive User-Agent header on all EDGAR API requests).
+2. Set the `EDGAR_USER_AGENT` environment variable to your name and email, or
+   replace its default below (SEC requires a descriptive User-Agent header on all
+   EDGAR API requests).
 3. Run `example_llamaindex_10k_index` once to fetch filings and build
    the vector indexes.
 4. Trigger `example_llamaindex_10k_analysis` to run the query pipeline.
@@ -69,9 +83,13 @@ Before running:
 
 ### airflow.providers.common.ai.example_dags.example_llamaindex_10k.INDEX_BASE_DIR *= '/opt/airflow/data/indexes/10k'*
 
+### airflow.providers.common.ai.example_dags.example_llamaindex_10k.FILINGS_PATH *= '/opt/airflow/data/filings/10k'*
+
 ### airflow.providers.common.ai.example_dags.example_llamaindex_10k.DEFAULT_TICKERS *= 'AAPL,MSFT,UBER,LYFT,AMZN'*
 
-### airflow.providers.common.ai.example_dags.example_llamaindex_10k.EDGAR_USER_AGENT *= 'Apache Airflow Example dev@airflow.apache.org'*
+### airflow.providers.common.ai.example_dags.example_llamaindex_10k.SPEC
+
+### airflow.providers.common.ai.example_dags.example_llamaindex_10k.EDGAR_USER_AGENT
 
 ### *class* airflow.providers.common.ai.example_dags.example_llamaindex_10k.SubQuestion(/, \*\*data)
 
@@ -121,8 +139,10 @@ gets its own persisted index via Dynamic Task Mapping.
 Task graph:
 
 ```default
-fetch_filings (@task, live from SEC EDGAR)
-    -> build_index (LlamaIndexEmbeddingOperator x N companies)
+download_filings (@task, each company's latest 10-K from SEC EDGAR, saved as a file)
+    -> load_filings  (DocumentLoaderOperator x N filings)
+    -> check_filings (@task, checked against the 10-K spec, cut into its items)
+    -> build_index   (LlamaIndexEmbeddingOperator x N companies)
 ```
 
 ### airflow.providers.common.ai.example_dags.example_llamaindex_10k.example_llamaindex_10k_analysis()
@@ -135,10 +155,13 @@ retrieves from the appropriate company's vector index in parallel via
 Dynamic Task Mapping, and the results are synthesized into a structured
 report for human review.
 
+On Airflow 3.1+ the analyst enters the question and approves the report in the UI.
+Before 3.1 the question comes from the Dag params and the report is left in XCom.
+
 Task graph:
 
 ```default
-analyst_input     (HITLEntryOperator, tickers + question)
+analyst_input     (HITLEntryOperator, tickers + question; Airflow 3.1+)
     -> get_question        (@task)
     -> get_tickers         (@task)
     -> decompose_question  (@task.llm, structured output)
@@ -148,5 +171,5 @@ analyst_input     (HITLEntryOperator, tickers + question)
     -> collect_results      (@task)
     -> synthesize_report    (LLMOperator, UsageLimits + AnalysisReport)
     -> format_report        (@task, readable text for reviewer)
-    -> review_report        (ApprovalOperator)
+    -> review_report        (ApprovalOperator; Airflow 3.1+)
 ```

@@ -54,7 +54,7 @@ and
 accept a pre-built `BaseEmbedding` / `LLM` instance and bypass the
 hook:
 
-Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llamaindex_hook.py`](https://github.com/apache/airflow/blob/providers-common-ai/1.3.0/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llamaindex_hook.py):
+Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llamaindex_hook.py`](https://github.com/apache/airflow/blob/ac8ec9a44fe4c2d3653edf588c1702f8309d55dc/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llamaindex_hook.py):
 
 ```python
 @dag(schedule=None, tags=["example"])
@@ -136,9 +136,3 @@ That extra installs `llama-index-core`, `llama-index-embeddings-openai`,
 and `llama-index-llms-openai` -- enough to back the hook's default
 OpenAI return values. For other LlamaIndex vendor packages, install
 their integration package separately.
-
-`llama-index-llms-openai` caps `openai` below 3, while this provider's `openai` extra
-needs `openai` 3, so the two extras cannot be installed in one environment. For the same
-reason the `llamaindex` extra fails to install with a constraints file that pins
-`openai` 3 or later: build the worker image without the constraints file for this step,
-or with a copy of it that pins `openai` below 3.

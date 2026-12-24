@@ -20,7 +20,7 @@
             <link rel="stylesheet" type="text/css" href="../_static/_gen/css/main-custom.min.css?v=63a05bb6" />
             <link rel="stylesheet" type="text/css" href="../_static/css/pagefind.css" />
             <link rel="stylesheet" type="text/css" href="../_static/graphviz.css?v=4ae1632d" />
-            <link rel="stylesheet" type="text/css" href="../_static/sphinx-design.min.css?v=95c83b7e" />
+            <link rel="stylesheet" type="text/css" href="../_static/sphinx-design.min.css?v=6a604523" />
             <link rel="stylesheet" type="text/css" href="../_static/custom.css?v=b9dc6846" />
             <link rel="index" title="Index" href="../genindex.html" />
             <link rel="search" title="Search" href="../search.html" />
@@ -728,7 +728,10 @@ same worker process don’t race on shared model state.</p>
 <p class="example-header example-header--with-button"><span class="example-title">airflow/providers/common/ai/example_dags/example_llamaindex_hook.py</span><a class="example-header-button viewcode-button reference internal" href="../_modules/airflow/providers/common/ai/example_dags/example_llamaindex_hook.html"><span class="viewcode-link">[source]</span></a></p>
 <div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="nd">@dag</span><span class="p">(</span><span class="n">schedule</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">tags</span><span class="o">=</span><span class="p">[</span><span class="s2">"example"</span><span class="p">])</span>
 <span class="k">def</span><span class="w"> </span><span class="nf">example_llamaindex_embed</span><span class="p">():</span>
-<span class="w">    </span><span class="sd">"""Chunk + embed a directory of documents and persist the index locally."""</span>
+<span class="w">    </span><span class="sd">"""Chunk + embed a directory of documents and persist the index locally.</span>
+
+<span class="sd">    With ``durable=True``, a retry reuses the batches an earlier attempt finished.</span>
+<span class="sd">    """</span>
 
     <span class="n">load</span> <span class="o">=</span> <span class="n">DocumentLoaderOperator</span><span class="p">(</span>
         <span class="n">task_id</span><span class="o">=</span><span class="s2">"load"</span><span class="p">,</span>
@@ -744,6 +747,9 @@ same worker process don’t race on shared model state.</p>
         <span class="n">chunk_size</span><span class="o">=</span><span class="mi">512</span><span class="p">,</span>
         <span class="n">chunk_overlap</span><span class="o">=</span><span class="mi">50</span><span class="p">,</span>
         <span class="n">persist_dir</span><span class="o">=</span><span class="s2">"/opt/airflow/data/library_index"</span><span class="p">,</span>
+        <span class="n">durable</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
+        <span class="n">durable_batch_size</span><span class="o">=</span><span class="mi">100</span><span class="p">,</span>
+        <span class="n">retries</span><span class="o">=</span><span class="mi">3</span><span class="p">,</span>
     <span class="p">)</span>
 
     <span class="n">load</span> <span class="o">&gt;&gt;</span> <span class="n">embed</span>
@@ -841,6 +847,159 @@ point at the Airflow connection that holds the cloud credentials:</p>
 </div>
 </div>
 </section>
+<section id="metadata-in-the-embedded-text">
+<h2>Metadata in the embedded text<a class="headerlink" href="#metadata-in-the-embedded-text" title="Link to this heading">¶</a></h2>
+<p>LlamaIndex embeds each chunk with its document’s metadata, one <code class="docutils literal notranslate"><span class="pre">key:</span> <span class="pre">value</span></code> line per key
+before the chunk’s text, so a key such as <code class="docutils literal notranslate"><span class="pre">file_name</span></code> or <code class="docutils literal notranslate"><span class="pre">page_number</span></code> can help a query
+find the chunk. By default the operator leaves out <code class="docutils literal notranslate"><span class="pre">content_sha256</span></code>, <code class="docutils literal notranslate"><span class="pre">file_size</span></code> and
+<code class="docutils literal notranslate"><span class="pre">has_text</span></code>, which <code class="docutils literal notranslate"><span class="pre">DocumentLoaderOperator</span></code> adds for bookkeeping: a 64-character hash in every
+chunk would add noise to its vector and take room from its text. It also leaves out
+<code class="docutils literal notranslate"><span class="pre">document_id</span></code> (see <a class="reference internal" href="#replacing-a-document-s-chunks">Replacing a document’s chunks</a>). <code class="docutils literal notranslate"><span class="pre">excluded_metadata_keys</span></code>
+replaces that list: pass <code class="docutils literal notranslate"><span class="pre">[]</span></code> to embed every key, for example when <code class="docutils literal notranslate"><span class="pre">file_size</span></code> is a real
+field of your documents, or add a key such as a long <code class="docutils literal notranslate"><span class="pre">file_path</span></code> by naming the defaults with
+it: <code class="docutils literal notranslate"><span class="pre">[&quot;content_sha256&quot;,</span> <span class="pre">&quot;file_size&quot;,</span> <span class="pre">&quot;has_text&quot;,</span> <span class="pre">&quot;document_id&quot;,</span> <span class="pre">&quot;file_path&quot;]</span></code>.</p>
+<p>Left-out keys stay in each chunk’s <code class="docutils literal notranslate"><span class="pre">metadata</span></code> in the output, so they can still filter
+results or tell a changed file from an unchanged one. They are also left out of the metadata
+text an LLM reads from a persisted index, since the splitter sizes each chunk by the longer of
+the two texts, so a query engine’s LLM cannot cite them. Leaving out <code class="docutils literal notranslate"><span class="pre">file_path</span></code> shortens every
+chunk’s embedded text, and also keeps the path out of the LLM’s citations.</p>
+</section>
+<section id="adding-the-chunks-to-a-vector-store">
+<h2>Adding the chunks to a vector store<a class="headerlink" href="#adding-the-chunks-to-a-vector-store" title="Link to this heading">¶</a></h2>
+<p>With <code class="docutils literal notranslate"><span class="pre">vector_store</span></code>, the operator adds the chunks and their vectors to a LlamaIndex vector
+store, such as Postgres with pgvector, instead of saving an index as files. <code class="docutils literal notranslate"><span class="pre">vector_store</span></code> is
+a function that takes no arguments and returns the store. The operator calls it when the task
+runs, so the connection is read then, not each time the Dag file is parsed. Install the store’s
+package, such as <code class="docutils literal notranslate"><span class="pre">llama-index-vector-stores-postgres</span></code>:</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">import</span><span class="w"> </span><span class="nn">hashlib</span>
+
+<span class="kn">from</span><span class="w"> </span><span class="nn">airflow.sdk</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseHook</span><span class="p">,</span> <span class="n">task</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">filings_store</span><span class="p">():</span>
+    <span class="kn">from</span><span class="w"> </span><span class="nn">llama_index.vector_stores.postgres</span><span class="w"> </span><span class="kn">import</span> <span class="n">PGVectorStore</span>
+
+    <span class="n">conn</span> <span class="o">=</span> <span class="n">BaseHook</span><span class="o">.</span><span class="n">get_connection</span><span class="p">(</span><span class="s2">"pgvector_default"</span><span class="p">)</span>
+    <span class="k">return</span> <span class="n">PGVectorStore</span><span class="o">.</span><span class="n">from_params</span><span class="p">(</span>
+        <span class="n">host</span><span class="o">=</span><span class="n">conn</span><span class="o">.</span><span class="n">host</span><span class="p">,</span>
+        <span class="n">port</span><span class="o">=</span><span class="nb">str</span><span class="p">(</span><span class="n">conn</span><span class="o">.</span><span class="n">port</span> <span class="ow">or</span> <span class="mi">5432</span><span class="p">),</span>
+        <span class="n">database</span><span class="o">=</span><span class="n">conn</span><span class="o">.</span><span class="n">schema</span><span class="p">,</span>
+        <span class="n">user</span><span class="o">=</span><span class="n">conn</span><span class="o">.</span><span class="n">login</span><span class="p">,</span>
+        <span class="n">password</span><span class="o">=</span><span class="n">conn</span><span class="o">.</span><span class="n">password</span><span class="p">,</span>
+        <span class="n">table_name</span><span class="o">=</span><span class="s2">"filings"</span><span class="p">,</span>
+        <span class="n">embed_dim</span><span class="o">=</span><span class="mi">1536</span><span class="p">,</span>
+    <span class="p">)</span>
+
+
+<span class="nd">@task</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">with_document_ids</span><span class="p">(</span><span class="n">documents</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="nb">dict</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">[</span><span class="nb">dict</span><span class="p">]:</span>
+    <span class="c1"># One ID per file, which its pages share, so a re-run replaces the file's chunks.</span>
+    <span class="k">for</span> <span class="n">document</span> <span class="ow">in</span> <span class="n">documents</span><span class="p">:</span>
+        <span class="n">path</span> <span class="o">=</span> <span class="n">document</span><span class="p">[</span><span class="s2">"metadata"</span><span class="p">][</span><span class="s2">"file_path"</span><span class="p">]</span>
+        <span class="n">document</span><span class="p">[</span><span class="s2">"metadata"</span><span class="p">][</span><span class="s2">"document_id"</span><span class="p">]</span> <span class="o">=</span> <span class="n">hashlib</span><span class="o">.</span><span class="n">sha256</span><span class="p">(</span><span class="n">path</span><span class="o">.</span><span class="n">encode</span><span class="p">())</span><span class="o">.</span><span class="n">hexdigest</span><span class="p">()</span>
+    <span class="k">return</span> <span class="n">documents</span>
+
+
+<span class="n">embed</span> <span class="o">=</span> <span class="n">LlamaIndexEmbeddingOperator</span><span class="p">(</span>
+    <span class="n">task_id</span><span class="o">=</span><span class="s2">"embed"</span><span class="p">,</span>
+    <span class="n">documents</span><span class="o">=</span><span class="n">with_document_ids</span><span class="p">(</span><span class="n">loader</span><span class="o">.</span><span class="n">output</span><span class="p">),</span>
+    <span class="n">embed_model</span><span class="o">=</span><span class="s2">"text-embedding-3-small"</span><span class="p">,</span>
+    <span class="n">vector_store</span><span class="o">=</span><span class="n">filings_store</span><span class="p">,</span>
+<span class="p">)</span>
+</pre></div>
+</div>
+<p><code class="docutils literal notranslate"><span class="pre">DocumentLoaderOperator</span></code> doesn’t set a <code class="docutils literal notranslate"><span class="pre">document_id</span></code>, so <code class="docutils literal notranslate"><span class="pre">with_document_ids</span></code> gives each
+document a hash of its file’s path as one. A hash works for any path, while a path can contain
+characters an ID can’t (see <a class="reference internal" href="#replacing-a-document-s-chunks">Replacing a document’s chunks</a>). Without a <code class="docutils literal notranslate"><span class="pre">document_id</span></code>, every
+run adds another copy of each chunk.</p>
+<p><code class="docutils literal notranslate"><span class="pre">LlamaIndexRetrievalOperator</span></code> searches the same store when it is given the same function. The
+operator’s output then leaves out the vectors (see <a class="reference internal" href="#output">Output</a>). The store must keep each chunk’s
+text, as the database stores do. LlamaIndex’s in-memory
+<code class="docutils literal notranslate"><span class="pre">SimpleVectorStore</span></code> does not, so it is refused. <code class="docutils literal notranslate"><span class="pre">vector_store</span></code> and <code class="docutils literal notranslate"><span class="pre">persist_dir</span></code> cannot be
+used together.</p>
+<section id="replacing-a-document-s-chunks">
+<h3>Replacing a document’s chunks<a class="headerlink" href="#replacing-a-document-s-chunks" title="Link to this heading">¶</a></h3>
+<p>A <code class="docutils literal notranslate"><span class="pre">document_id</span></code> in a document’s metadata names the source the document came from, such as a
+file’s path; the pages of one file share it. Every chunk of the document is stored under it as
+LlamaIndex’s <code class="docutils literal notranslate"><span class="pre">ref_doc_id</span></code>, and by default it is left out of the embedded text. The operator
+adds the new chunks first, then deletes the chunks the store held before under each
+<code class="docutils literal notranslate"><span class="pre">document_id</span></code> in the run, so:</p>
+<ul class="simple">
+<li><p>a re-run, or a changed document, replaces the document’s chunks instead of adding a second
+copy;</p></li>
+<li><p>a retry after a failure stores each chunk once. With <code class="docutils literal notranslate"><span class="pre">durable=True</span></code>, the retry also reuses
+the vectors the failed attempt kept, which are deleted only once every chunk is in the store;</p></li>
+<li><p>a <code class="docutils literal notranslate"><span class="pre">document_id</span></code> the run does not include keeps its chunks. One the run does include loses
+every chunk it held, so a run must include all the documents that share an ID, such as all
+the pages of a file.</p></li>
+</ul>
+<p>A document without a <code class="docutils literal notranslate"><span class="pre">document_id</span></code> gets a new random ID, so its chunks are added again on
+every run, and a retry can store some of them twice.</p>
+<p>Keep the documents that share an ID in one task instance, and one writer to the store at a time.
+If the pages of a file land in two mapped task instances, such as with <code class="docutils literal notranslate"><span class="pre">.expand(documents=...)</span></code>
+over pages, the instance that runs last replaces the other’s chunks, and two that overlap can
+leave both sets. Two overlapping runs of a Dag do the same. Map by
+file, so each instance gets whole files, and keep writers from overlapping: set
+<code class="docutils literal notranslate"><span class="pre">max_active_runs=1</span></code> on the Dag, or give every task that writes to the store a pool with one
+slot, which also covers other Dags that write to it. Chunks are only replaced by ID, so two Dags
+that use the same <code class="docutils literal notranslate"><span class="pre">document_id</span></code> for different documents replace each other’s chunks.</p>
+<p>The add and the delete are separate steps, and a failure never leaves a document without
+chunks. If the add fails, each document keeps its old chunks, with any new ones added before the
+failure beside them; if the delete fails, the store holds both. A retry, or the next run, finds
+both under the document’s ID, adds the chunks again and deletes the rest. The task log names the
+documents.</p>
+<p>Replacing needs a store that can list and delete chunks by ID (<code class="docutils literal notranslate"><span class="pre">get_nodes</span></code> and
+<code class="docutils literal notranslate"><span class="pre">delete_nodes</span></code>), as <code class="docutils literal notranslate"><span class="pre">PGVectorStore</span></code> can. A <code class="docutils literal notranslate"><span class="pre">document_id</span></code> can’t contain a quote, a
+backslash, or a colon that starts a word (as in <code class="docutils literal notranslate"><span class="pre">doc</span> <span class="pre">:1</span></code>; <code class="docutils literal notranslate"><span class="pre">s3://</span></code> and <code class="docutils literal notranslate"><span class="pre">urn:sec:1</span></code> are
+fine), since some stores write it into their query text as it is when they list its chunks.
+A store that can’t replace chunks, or such an ID, fails the task without retrying, before
+anything is embedded. Opening the store does not always connect to it: <code class="docutils literal notranslate"><span class="pre">PGVectorStore</span></code> connects when it is first used, after the chunks are
+embedded, so a wrong password or a missing <code class="docutils literal notranslate"><span class="pre">vector</span></code> extension shows up then; with
+<code class="docutils literal notranslate"><span class="pre">durable=True</span></code>, a retry reuses the vectors.</p>
+</section>
+</section>
+<section id="resuming-after-a-failure">
+<h2>Resuming after a failure<a class="headerlink" href="#resuming-after-a-failure" title="Link to this heading">¶</a></h2>
+<p>With <code class="docutils literal notranslate"><span class="pre">durable=True</span></code>, the operator embeds in batches of <code class="docutils literal notranslate"><span class="pre">durable_batch_size</span></code> and
+keeps each finished batch, so a retry embeds only what an earlier attempt did not
+finish. The example under <a class="reference internal" href="#basic-usage">Basic usage</a> turns it on with <code class="docutils literal notranslate"><span class="pre">durable=True</span></code>,
+<code class="docutils literal notranslate"><span class="pre">durable_batch_size=100</span></code> and <code class="docutils literal notranslate"><span class="pre">retries=3</span></code>. A retry says in the task log how many
+batches it reused:</p>
+<div class="highlight-text notranslate"><div class="highlight"><pre><span></span>Durable: reused 2 of 3 batches from an earlier attempt
+</pre></div>
+</div>
+<p>A kept batch is reused only for the exact same chunk texts and the same
+embedding model: its class, <code class="docutils literal notranslate"><span class="pre">model_name</span></code>, <code class="docutils literal notranslate"><span class="pre">dimensions</span></code>, <code class="docutils literal notranslate"><span class="pre">api_base</span></code>,
+<code class="docutils literal notranslate"><span class="pre">api_version</span></code> and <code class="docutils literal notranslate"><span class="pre">additional_kwargs</span></code>. Other settings of a pre-built model are not
+compared, but kept vectors of a different size from the ones the retry embeds are
+embedded again. The kept batches are deleted once the task succeeds.</p>
+<p>On Airflow 3.3+ they are kept in the task state store; before that, in a file under
+<code class="docutils literal notranslate"><span class="pre">[common.ai]</span> <span class="pre">durable_cache_path</span></code> (<a class="reference internal" href="../durable_execution.html#durable-journal-storage"><span class="std std-ref">Where the journal is kept</span></a>). When there is
+nowhere to keep them, such as before Airflow 3.3 with no <code class="docutils literal notranslate"><span class="pre">durable_cache_path</span></code>, the
+task log says so and the task embeds every batch, as it does with <code class="docutils literal notranslate"><span class="pre">durable=False</span></code>.
+So <code class="docutils literal notranslate"><span class="pre">default_args={&quot;durable&quot;:</span> <span class="pre">True}</span></code>, which also reaches resumable operators such as
+<code class="docutils literal notranslate"><span class="pre">KubernetesPodOperator</span></code>, never fails an embedding task. Nor do kept batches that
+cannot be read, since embedding again is always safe: the task logs a warning and
+embeds the rest without keeping them. That covers a corrupt journal file, which is
+left as it is, and S3 without <code class="docutils literal notranslate"><span class="pre">s3:ListBucket</span></code> before Airflow 3.3, where every read
+fails, so every attempt embeds all its batches and keeps none. On Airflow 3.3+ an error
+response from the task state store is handled the same way, and the task then deletes
+only the batches at its own positions when it succeeds.</p>
+<p>Kept batches are large. A batch of 100 <code class="docutils literal notranslate"><span class="pre">text-embedding-3-small</span></code> vectors (1,536
+values each) takes about 1.6 MB, about 25 times the task state store’s default
+<code class="docutils literal notranslate"><span class="pre">[state_store]</span> <span class="pre">max_value_storage_bytes</span></code> of 64 KB. A larger value is still written to
+the metadata database, with a warning in the task log, unless
+<code class="docutils literal notranslate"><span class="pre">[workers]</span> <span class="pre">state_store_backend</span></code> offloads it to external storage, so set that before
+turning on <code class="docutils literal notranslate"><span class="pre">durable</span></code> for a large corpus. The kept batches have no expiry. On Airflow
+3.3+, a task that fails on its last retry keeps them until its Dag run is deleted, or
+until someone deletes them through the REST API (<a class="reference internal" href="../durable_execution.html#durable-journal-storage"><span class="std std-ref">Where the journal is kept</span></a>).
+Before 3.3 they stay in the task’s journal file under <code class="docutils literal notranslate"><span class="pre">durable_cache_path</span></code>, which
+neither of those reaches, so remove old files there yourself.</p>
+<p>Before Airflow 3.3, every kept batch rewrites the whole journal file, so the bytes
+written grow with the square of the number of batches: 100 batches of about 1.6 MB
+write about 8 GB in all. A larger <code class="docutils literal notranslate"><span class="pre">durable_batch_size</span></code> means fewer rewrites, at the
+cost of more work redone on a retry.</p>
+</section>
 <section id="parameters">
 <h2>Parameters<a class="headerlink" href="#parameters" title="Link to this heading">¶</a></h2>
 <table class="docutils align-default">
@@ -890,11 +1049,36 @@ trusted values.</p></td>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">chunk_overlap</span></code></p></td>
 <td><p>Overlap between chunks (default 50).</p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">persist_dir</span></code></p></td>
-<td><p>Local path or storage URI to persist the LlamaIndex index. Templated.</p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">excluded_metadata_keys</span></code></p></td>
+<td><p>Metadata keys left out of the embedded text, and of the metadata text an LLM
+reads from a persisted index, so it cannot cite them. Defaults to
+<code class="docutils literal notranslate"><span class="pre">content_sha256</span></code>, <code class="docutils literal notranslate"><span class="pre">file_size</span></code>, <code class="docutils literal notranslate"><span class="pre">has_text</span></code> and <code class="docutils literal notranslate"><span class="pre">document_id</span></code>; a list
+replaces the default, and <code class="docutils literal notranslate"><span class="pre">[]</span></code> embeds every key. See
+<a class="reference internal" href="#metadata-in-the-embedded-text">Metadata in the embedded text</a>.</p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">persist_conn_id</span></code></p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">persist_dir</span></code></p></td>
+<td><p>Local path or storage URI to persist the LlamaIndex index. Templated. Not
+with <code class="docutils literal notranslate"><span class="pre">vector_store</span></code>.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">persist_conn_id</span></code></p></td>
 <td><p>Cloud credentials connection ID for <code class="docutils literal notranslate"><span class="pre">persist_dir</span></code> URIs. Templated.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">vector_store</span></code></p></td>
+<td><p>A function that takes no arguments and returns the LlamaIndex vector store
+to add the chunks to. Called when the task runs. The chunks of a document
+with a <code class="docutils literal notranslate"><span class="pre">document_id</span></code> replace the ones the store holds under that ID. See
+<a class="reference internal" href="#adding-the-chunks-to-a-vector-store">Adding the chunks to a vector store</a>.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">durable</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">True</span></code>: a retry reuses the batches an earlier attempt finished. <code class="docutils literal notranslate"><span class="pre">False</span></code>
+(default): off. See <a class="reference internal" href="#resuming-after-a-failure">Resuming after a failure</a>.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">durable_batch_size</span></code></p></td>
+<td><p>Chunks embedded and kept per batch when <code class="docutils literal notranslate"><span class="pre">durable</span></code> is on (default 100).</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">return_vectors</span></code></p></td>
+<td><p>Whether each chunk in the output carries its <code class="docutils literal notranslate"><span class="pre">vector</span></code>. By default it does
+unless <code class="docutils literal notranslate"><span class="pre">vector_store</span></code> is given. See <a class="reference internal" href="#output">Output</a>.</p></td>
 </tr>
 </tbody>
 </table>
@@ -920,7 +1104,12 @@ for valid <code class="docutils literal notranslate"><span class="pre">embedding
 </div>
 <p><code class="docutils literal notranslate"><span class="pre">vector</span></code> is computed over the chunk’s metadata-enriched content
 (LlamaIndex’s <code class="docutils literal notranslate"><span class="pre">MetadataMode.EMBED</span></code>, the same content <code class="docutils literal notranslate"><span class="pre">VectorStoreIndex</span></code>
-embeds), while <code class="docutils literal notranslate"><span class="pre">text</span></code> is the raw chunk text without metadata.</p>
+embeds), without the keys left out of it, while <code class="docutils literal notranslate"><span class="pre">text</span></code> is the raw chunk text
+without metadata. <code class="docutils literal notranslate"><span class="pre">metadata</span></code> has every key, including those left out.</p>
+<p>With <code class="docutils literal notranslate"><span class="pre">vector_store</span></code>, the chunks have no <code class="docutils literal notranslate"><span class="pre">vector</span></code> unless <code class="docutils literal notranslate"><span class="pre">return_vectors=True</span></code>:
+the store already holds the vectors, and each one is over 30 KB of JSON at 1,536
+dimensions, so a few thousand chunks would put tens of megabytes into XCom.
+<code class="docutils literal notranslate"><span class="pre">return_vectors=False</span></code> leaves them out without a store too.</p>
 </section>
 </section>
 
@@ -1003,6 +1192,12 @@ embeds), while <code class="docutils literal notranslate"><span class="pre">text
 <li><a class="reference internal" href="#basic-usage">Basic usage</a></li>
 <li><a class="reference internal" href="#bring-your-own-embedding-model">Bring-your-own embedding model</a></li>
 <li><a class="reference internal" href="#persisting-to-cloud-storage">Persisting to cloud storage</a></li>
+<li><a class="reference internal" href="#metadata-in-the-embedded-text">Metadata in the embedded text</a></li>
+<li><a class="reference internal" href="#adding-the-chunks-to-a-vector-store">Adding the chunks to a vector store</a><ul>
+<li><a class="reference internal" href="#replacing-a-document-s-chunks">Replacing a document’s chunks</a></li>
+</ul>
+</li>
+<li><a class="reference internal" href="#resuming-after-a-failure">Resuming after a failure</a></li>
 <li><a class="reference internal" href="#parameters">Parameters</a></li>
 <li><a class="reference internal" href="#output">Output</a></li>
 </ul>
@@ -1231,6 +1426,6 @@ embeds), while <code class="docutils literal notranslate"><span class="pre">text
         <script src="../_static/copybutton.js?v=f281be69"></script>
         <script src="../_static/js/globaltoc.js?v=32f50df6"></script>
         <script src="../_static/js/search.js"></script>
-        <script src="../_static/design-tabs.js?v=f930bc37"></script>
+        <script data-sd-tabs-storage-prefix="sphinx-design-tab-id-" src="../_static/design-tabs.js?v=fcb327ea"></script>
 </body>
 </html>

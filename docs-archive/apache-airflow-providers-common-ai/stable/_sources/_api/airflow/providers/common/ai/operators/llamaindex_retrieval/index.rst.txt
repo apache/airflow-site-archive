@@ -5,7 +5,7 @@ airflow.providers.common.ai.operators.llamaindex_retrieval
 
 .. autoapi-nested-parse::
 
-   Operator for semantic retrieval via a persisted LlamaIndex index.
+   Operator for semantic retrieval from a LlamaIndex vector store or persisted index.
 
 
 
@@ -20,26 +20,26 @@ Classes
 Module Contents
 ---------------
 
-.. py:class:: LlamaIndexRetrievalOperator(*, query, index_persist_dir, persist_conn_id = None, embed_model = None, llm_conn_id = None, embed_conn_id = None, embedding_kwargs = None, top_k = 5, **kwargs)
+.. py:class:: LlamaIndexRetrievalOperator(*, query, index_persist_dir = None, persist_conn_id = None, vector_store = None, embed_model = None, llm_conn_id = None, embed_conn_id = None, embedding_kwargs = None, top_k = 5, **kwargs)
 
    Bases: :py:obj:`airflow.providers.common.compat.sdk.BaseOperator`
 
 
-   Retrieve relevant document chunks from a persisted LlamaIndex index.
+   Retrieve relevant document chunks from a LlamaIndex vector store or persisted index.
 
    .. note::
 
        Experimental: this can change or be removed in a minor release of this provider.
        See :ref:`howto/stability`.
 
-   Loads a previously persisted vector store index (from
-   ``LlamaIndexEmbeddingOperator(persist_dir=...)``) and performs similarity search
-   against the provided query. Output is a list of chunks with text,
+   Searches a LlamaIndex vector store, such as Postgres with pgvector (``vector_store``),
+   or loads a previously persisted index (from
+   ``LlamaIndexEmbeddingOperator(persist_dir=...)``, ``index_persist_dir``), and runs a
+   similarity search against the provided query. Output is a list of chunks with text,
    score, metadata, and node id, ready for downstream synthesis via
    :class:`~airflow.providers.common.ai.operators.llm.LLMOperator`.
 
-   Passes the embedding model **directly** to
-   ``load_index_from_storage(..., embed_model=...)`` -- no LlamaIndex
+   Passes the embedding model **directly** to the index -- no LlamaIndex
    ``Settings`` mutation, so concurrent tasks in the same worker don't
    race on shared state.
 
@@ -47,9 +47,14 @@ Module Contents
    :param index_persist_dir: Local path or storage URI (``s3://``,
        ``gs://``, ...) pointing at the persisted LlamaIndex index.
        Resolved via :class:`~airflow.sdk.ObjectStoragePath` when a URI
-       scheme is present.
+       scheme is present. Pass this or ``vector_store``.
    :param persist_conn_id: Airflow connection ID for cloud-storage
        credentials when ``index_persist_dir`` is a URI.
+   :param vector_store: A function that takes no arguments and returns the LlamaIndex
+       vector store to search, such as a ``PGVectorStore``: the store
+       ``LlamaIndexEmbeddingOperator`` added the chunks to. The operator calls it when
+       the task runs, so a connection read inside it is read then, not when the Dag file
+       is parsed. Pass this or ``index_persist_dir``.
    :param embed_model: Either:
 
        * a string model name (e.g. ``"text-embedding-3-small"``) -- the
@@ -86,9 +91,16 @@ Module Contents
 
 
    .. py:attribute:: index_persist_dir
+      :value: None
+
 
 
    .. py:attribute:: persist_conn_id
+      :value: None
+
+
+
+   .. py:attribute:: vector_store
       :value: None
 
 

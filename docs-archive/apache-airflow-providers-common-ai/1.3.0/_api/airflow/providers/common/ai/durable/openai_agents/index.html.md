@@ -10,7 +10,7 @@ Replay an OpenAI Agents SDK agent's completed model and tool calls when Airflow 
 
 ## Module Contents
 
-### *async* airflow.providers.common.ai.durable.openai_agents.run_durably(starting_agent, input, \*, run_config=None, \*\*kwargs)
+### *async* airflow.providers.common.ai.durable.openai_agents.run_durably(starting_agent, input, \*, run_config=None, tool_approval_timeout=None, on_tool_approval_timeout='fail', tool_approval_assigned_users=None, \*\*kwargs)
 
 Run an agent like `Runner.run`, so that a retry of the task replays what already completed.
 
@@ -67,11 +67,21 @@ Outside a task there is no journal, and this is `Runner.run`.
   * **starting_agent** (*agents.Agent* *[**Any* *]*) -- The agent to run.
   * **input** ([*str*](https://docs.python.org/3/builtins/stdtypes.html#str) *|* [*list*](https://docs.python.org/3/builtins/stdtypes.html#list) *[**agents.items.TResponseInputItem* *]*) -- The prompt, as for `Runner.run`.
   * **run_config** (*agents.RunConfig* *|* *None*) -- As for `Runner.run`.
+  * **tool_approval_timeout** ([*datetime.timedelta*](https://docs.python.org/3/library/datetime.html#datetime.timedelta) *|* *None*) -- How long each approval request waits for a decision.
+    `None` (default) waits indefinitely. Must be positive.
+  * **on_tool_approval_timeout** (*Literal* *[* *'fail'* *,*  *'deny'* *]*) -- What a timed-out request does: `"fail"` (default)
+    fails the task, `"deny"` rejects the call so the agent carries on without it, and
+    needs a `tool_approval_timeout`. There is no approve-on-timeout.
+  * **tool_approval_assigned_users** (*airflow.sdk.execution_time.hitl.HITLUser* *|* [*collections.abc.Iterable*](https://docs.python.org/3/library/collections.abc.html#collections.abc.Iterable) *[**airflow.sdk.execution_time.hitl.HITLUser* *]*  *|* *None*) -- Users allowed to decide, as `{"id": ..., "name": ...}`
+    dicts. `None` (default) leaves it to anyone who can act on the task's Required Actions.
   * **kwargs** (*Any*) -- Passed to `Runner.run`, such as `max_turns` or `context`.
 * **Raises:**
   * [**ValueError**](https://docs.python.org/3/builtins/exceptions.html#ValueError) -- When `previous_response_id`, `conversation_id` or
     `auto_previous_response_id` is passed: a replayed call never reaches the
-    conversation OpenAI keeps for them.
+    conversation OpenAI keeps for them. Also when `on_tool_approval_timeout` is
+    unknown, or `"deny"` without a positive `tool_approval_timeout`.
+  * [**TypeError**](https://docs.python.org/3/builtins/exceptions.html#TypeError) -- When `tool_approval_assigned_users` is not a user dict or an
+    iterable of them.
   * [**UnsupportedToolDeferralError**](../../exceptions/index.html.md#airflow.providers.common.ai.exceptions.UnsupportedToolDeferralError) -- When the run stops for a tool call that needs
     approval and cannot pause for it: before Airflow 3.4 or without a standard provider
     that has `request_input()`, with a `session`, or for a call by an agent whose

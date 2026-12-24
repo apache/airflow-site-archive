@@ -230,7 +230,7 @@ costs one more attempt, while a wrong `permanent` costs the task every retry it
 had left, so the category that ends the task deserves the higher bar.
 `decision_default` is the decision-model connection from [Decision models](decision_models.html.md).
 
-Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm_retry_policy.py`](https://github.com/apache/airflow/blob/providers-common-ai/1.3.0/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm_retry_policy.py):
+Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm_retry_policy.py`](https://github.com/apache/airflow/blob/ac8ec9a44fe4c2d3653edf588c1702f8309d55dc/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm_retry_policy.py):
 
 ```python
     # A decision model answers the same question with how sure it is, and jev-1.13.0 does it
@@ -300,7 +300,7 @@ has never seen a category for. `fallback_policy` puts one behind the other.
 `snowflake_policy` is the classifier policy from the previous section; the
 chain reuses its category table with a stricter bar on `permanent`:
 
-Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm_retry_policy.py`](https://github.com/apache/airflow/blob/providers-common-ai/1.3.0/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm_retry_policy.py):
+Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm_retry_policy.py`](https://github.com/apache/airflow/blob/ac8ec9a44fe4c2d3653edf588c1702f8309d55dc/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm_retry_policy.py):
 
 ```python
     # The three layers chained. The decision model answers the clear cases cheaply. When it is
@@ -400,6 +400,112 @@ when the attempt kept a durable journal, how many steps the failed attempt repla
 recorded (`replayed_steps` and `recorded_steps` on the error, which only the operator
 path sets). A retry still counts as an attempt against `retries`: a policy can choose a
 longer delay or a different category from that detail, but cannot make a retry free.
+
+<a id="retry-policy-spent-usage-budget"></a>
+
+## Do not retry a spent usage budget
+
+An agent task with `usage_limits` fails with
+`pydantic_ai.exceptions.UsageLimitExceeded` when a limit trips, and with `retries` set
+it retries like any other failure. On Airflow 3.3 and later the limits are counted across
+all attempts of the task instance ([the cross-attempt usage budget](operators/agent.html.md#agent-usage-budget)),
+so the retry starts from what the first attempt spent. The request, input-token, total-token and cost limits are
+checked before each model request. With `total_tokens_limit=5` and a first attempt that
+used 66 tokens, each retry makes no model call and fails at once with:
+
+```text
+The next request would exceed the total_tokens_limit of 5 (total_tokens=66).
+```
+
+Each retry waits out `retry_delay` for a failure it cannot avoid. A spent
+`output_tokens_limit` is checked after a response instead, so each of its retries also
+pays for one more model request before it fails.
+
+A rule that fails the task on `UsageLimitExceeded` skips those retries. The exception is
+named as a dotted path, so the Dag file needs no `pydantic_ai` import:
+
+Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_agent_usage_budget_retry.py`](https://github.com/apache/airflow/blob/ac8ec9a44fe4c2d3653edf588c1702f8309d55dc/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_agent_usage_budget_retry.py):
+
+```python
+    from airflow.providers.common.compat.sdk import ExceptionRetryPolicy, RetryAction, RetryRule
+
+    # A spent budget fails the same way on every attempt, so a retry only delays the failure.
+    spent_budget_policy = ExceptionRetryPolicy(
+        rules=[
+            RetryRule(
+                exception="pydantic_ai.exceptions.UsageLimitExceeded",
+                action=RetryAction.FAIL,
+                reason="Usage budget spent; a retry would fail the same way.",
+            )
+        ]
+    )
+
+    @dag(tags=["example", "retry_policy", "agent"])
+    def example_agent_usage_budget_retry():
+        @task.agent(
+            llm_conn_id="pydanticai_default",
+            system_prompt="Answer in one sentence.",
+            usage_limits={"total_tokens_limit": 20_000, "cost_limit": "0.50"},
+            retries=3,
+            retry_delay=timedelta(minutes=1),
+            retry_policy=spent_budget_policy,
+        )
+        def summarize():
+            return "Summarize why a retry cannot succeed once a budget is spent."
+
+        summarize()
+
+    example_agent_usage_budget_retry()
+```
+
+The task ends `failed` on its first try. On Airflow 3.4 and later the rule's `reason`
+is stored as the task's `retry_reason`. Retry policies need Airflow 3.3.
+
+The rule matches every `UsageLimitExceeded`, including two that do not mean the budget
+is spent: a response that asks for more tool calls than `tool_calls_limit` has left, and
+a single request over `per_request_input_tokens_limit`. A retry can get past either, so
+leave the rule out if you set those limits and want the retries. Leave it out as well with
+`usage_limits=None` or before Airflow 3.3, where each attempt has its own budget.
+
+To keep a `ClassifierRetryPolicy` or `LLMRetryPolicy` for every other failure, put the
+rule ahead of it in a `ChainRetryPolicy`, which asks its policies in order and takes the
+first decision that is not DEFAULT:
+
+Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_agent_usage_budget_retry_chain.py`](https://github.com/apache/airflow/blob/ac8ec9a44fe4c2d3653edf588c1702f8309d55dc/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_agent_usage_budget_retry_chain.py):
+
+```python
+    from airflow.providers.common.ai.policies.retry import ClassifierRetryPolicy
+    from airflow.providers.common.compat.sdk import (
+        ChainRetryPolicy,
+        ExceptionRetryPolicy,
+        RetryAction,
+        RetryRule,
+    )
+
+    spent_budget_policy = ExceptionRetryPolicy(
+        rules=[
+            RetryRule(
+                exception="pydantic_ai.exceptions.UsageLimitExceeded",
+                action=RetryAction.FAIL,
+                reason="Usage budget spent; a retry would fail the same way.",
+            )
+        ]
+    )
+
+    # The first policy that decides wins, so the budget rule runs before the model is asked.
+    chained_policy = ChainRetryPolicy(
+        [
+            spent_budget_policy,
+            ClassifierRetryPolicy(llm_conn_id="pydanticai_default"),
+        ]
+    )
+```
+
+`ChainRetryPolicy` is in `airflow.sdk` from Airflow 3.4;
+`airflow.providers.common.compat.sdk` has it on 3.3 as well. `fallback_rules` on the
+classifier cannot replace the chain. They run only when the model call
+fails or the classifier is unsure, so a `UsageLimitExceeded` the model has classified
+never reaches them.
 
 ## What the model can and cannot do
 

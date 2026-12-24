@@ -4,7 +4,7 @@ Example DAGs demonstrating Agent Skills with `AgentOperator`.
 
 [Agent Skills](https://agentskills.io) are `SKILL.md` bundles the model
 discovers and loads on demand (progressive disclosure). They are passed to the
-agent as an `AgentSkillsToolset` in the operator's `toolsets=` list. Skill
+agent as an `AgentSkills` capability in the operator's `capabilities=` list. Skill
 sources are resolved when the task runs, on the worker (not while the DAG
 processor parses the file), so a Git token resolved from an Airflow connection
 is never baked into the serialized DAG.

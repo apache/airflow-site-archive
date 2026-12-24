@@ -17,7 +17,7 @@
             <link rel="stylesheet" type="text/css" href="../../../../../../_static/_gen/css/main-custom.min.css?v=63a05bb6" />
             <link rel="stylesheet" type="text/css" href="../../../../../../_static/css/pagefind.css" />
             <link rel="stylesheet" type="text/css" href="../../../../../../_static/graphviz.css?v=4ae1632d" />
-            <link rel="stylesheet" type="text/css" href="../../../../../../_static/sphinx-design.min.css?v=95c83b7e" />
+            <link rel="stylesheet" type="text/css" href="../../../../../../_static/sphinx-design.min.css?v=6a604523" />
             <link rel="stylesheet" type="text/css" href="../../../../../../_static/custom.css?v=b9dc6846" />
             <link rel="index" title="Index" href="../../../../../../genindex.html" />
             <link rel="search" title="Search" href="../../../../../../search.html" />
@@ -728,15 +728,17 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
 
 <span class="sd">.. code-block:: text</span>
 
-<span class="sd">    fetch_filings (@task, live from SEC EDGAR)</span>
-<span class="sd">        -&gt; build_index (@task, mapped x N companies)</span>
+<span class="sd">    download_filings (@task, each company's latest 10-K from SEC EDGAR, saved as a file)</span>
+<span class="sd">        -&gt; load_filings  (DocumentLoaderOperator, mapped x N filings)</span>
+<span class="sd">        -&gt; check_filings (@task, checked against the 10-K spec, cut into its items)</span>
+<span class="sd">        -&gt; build_index   (@task, mapped x N companies)</span>
 <span class="sd">            Uses LangChainHook + RecursiveCharacterTextSplitter + FAISS</span>
 
 <span class="sd">``example_langchain_10k_analysis`` (manual trigger):</span>
 
 <span class="sd">.. code-block:: text</span>
 
-<span class="sd">    analyst_input     (HITLEntryOperator)</span>
+<span class="sd">    analyst_input     (HITLEntryOperator; Airflow 3.1+)</span>
 <span class="sd">        -&gt; get_question        (@task)</span>
 <span class="sd">        -&gt; get_tickers         (@task)</span>
 <span class="sd">        -&gt; decompose_question  (@task.llm, structured output)</span>
@@ -746,7 +748,7 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
 <span class="sd">        -&gt; collect_results      (@task)</span>
 <span class="sd">        -&gt; synthesize_report    (LLMOperator, UsageLimits + structured output)</span>
 <span class="sd">        -&gt; format_report        (@task, readable text for reviewer)</span>
-<span class="sd">        -&gt; review_report        (ApprovalOperator)</span>
+<span class="sd">        -&gt; review_report        (ApprovalOperator; Airflow 3.1+)</span>
 
 <span class="sd">**What this makes visible that a notebook hides:**</span>
 
@@ -756,7 +758,18 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
 <span class="sd">  is unavailable, only that instance retries.</span>
 <span class="sd">* The synthesis step's token budget (``UsageLimits``) and output schema</span>
 <span class="sd">  (``AnalysisReport``) are auditable in XCom.</span>
-<span class="sd">* An analyst reviews the report before it reaches the investment committee.</span>
+<span class="sd">* On Airflow 3.1+, an analyst enters the question and reviews the report</span>
+<span class="sd">  before it reaches the investment committee. Before 3.1, the question and</span>
+<span class="sd">  tickers come from the Dag params and the report is left in XCom.</span>
+<span class="sd">* Each filing is saved under the ``filings_path`` Dag param and parsed by</span>
+<span class="sd">  ``DocumentLoaderOperator``. A filing already saved is not downloaded again,</span>
+<span class="sd">  and one that cannot be parsed is skipped and listed in the loader's</span>
+<span class="sd">  ``skipped_files`` XCom.</span>
+<span class="sd">* Each filing is checked against ``filings_10k.spec.yaml`` before it is</span>
+<span class="sd">  embedded. A filing without the required metadata or items is held back,</span>
+<span class="sd">  with the reasons in the task log and in ``check_filings``' ``held_back``</span>
+<span class="sd">  XCom, and its company keeps its last good index, instead of having the</span>
+<span class="sd">  filing's cover pages indexed.</span>
 
 <span class="sd">**LangChain-specific components used:**</span>
 
@@ -783,8 +796,9 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
 
 <span class="sd">2. Create an LLM connection ``pydanticai_default`` for synthesis and</span>
 <span class="sd">   decomposition, and ``langchain_default`` for embedding and retrieval.</span>
-<span class="sd">3. Update ``EDGAR_USER_AGENT`` with your name and email (SEC requires a</span>
-<span class="sd">   descriptive User-Agent header on all EDGAR API requests).</span>
+<span class="sd">3. Set the ``EDGAR_USER_AGENT`` environment variable to your name and email, or</span>
+<span class="sd">   replace its default below (SEC requires a descriptive User-Agent header on all</span>
+<span class="sd">   EDGAR API requests).</span>
 <span class="sd">4. Run ``example_langchain_10k_index`` once to fetch filings and build</span>
 <span class="sd">   the sample indexes.</span>
 <span class="sd">5. Trigger ``example_langchain_10k_analysis`` to run the query pipeline.</span>
@@ -792,20 +806,24 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
 
 <span class="kn">from</span><span class="w"> </span><span class="nn">__future__</span><span class="w"> </span><span class="kn">import</span> <span class="n">annotations</span>
 
-<span class="kn">import</span><span class="w"> </span><span class="nn">json</span>
 <span class="kn">import</span><span class="w"> </span><span class="nn">os</span>
-<span class="kn">import</span><span class="w"> </span><span class="nn">re</span>
-<span class="kn">import</span><span class="w"> </span><span class="nn">urllib.request</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">datetime</span><span class="w"> </span><span class="kn">import</span> <span class="n">timedelta</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Any</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">datetime</span><span class="w"> </span><span class="kn">import</span> <span class="n">datetime</span><span class="p">,</span> <span class="n">timedelta</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pathlib</span><span class="w"> </span><span class="kn">import</span> <span class="n">Path</span>
 
 <span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">pydantic_ai.usage</span><span class="w"> </span><span class="kn">import</span> <span class="n">UsageLimits</span>
 
+<span class="kn">from</span><span class="w"> </span><span class="nn">airflow.providers.common.ai.example_dags.document_spec</span><span class="w"> </span><span class="kn">import</span> <span class="n">DocumentSpec</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">airflow.providers.common.ai.example_dags.sec_edgar</span><span class="w"> </span><span class="kn">import</span> <span class="n">check_filing</span><span class="p">,</span> <span class="n">download_filing</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">airflow.providers.common.ai.operators.document_loader</span><span class="w"> </span><span class="kn">import</span> <span class="n">DocumentLoaderOperator</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">airflow.providers.common.ai.operators.llm</span><span class="w"> </span><span class="kn">import</span> <span class="n">LLMOperator</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">airflow.providers.common.compat.sdk</span><span class="w"> </span><span class="kn">import</span> <span class="n">dag</span><span class="p">,</span> <span class="n">task</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">airflow.providers.standard.operators.hitl</span><span class="w"> </span><span class="kn">import</span> <span class="n">ApprovalOperator</span><span class="p">,</span> <span class="n">HITLEntryOperator</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">airflow.sdk</span><span class="w"> </span><span class="kn">import</span> <span class="n">Param</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">airflow.providers.common.compat.sdk</span><span class="w"> </span><span class="kn">import</span> <span class="n">Param</span><span class="p">,</span> <span class="n">dag</span><span class="p">,</span> <span class="n">task</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">airflow.providers.common.compat.version_compat</span><span class="w"> </span><span class="kn">import</span> <span class="n">AIRFLOW_V_3_1_PLUS</span>
+
+<span class="c1"># Human-in-the-loop operators need Airflow 3.1+. Before that, the question comes from the Dag</span>
+<span class="c1"># params and the report is left in XCom for the analyst to read.</span>
+<span class="k">if</span> <span class="n">AIRFLOW_V_3_1_PLUS</span><span class="p">:</span>
+    <span class="kn">from</span><span class="w"> </span><span class="nn">airflow.providers.standard.operators.hitl</span><span class="w"> </span><span class="kn">import</span> <span class="n">ApprovalOperator</span><span class="p">,</span> <span class="n">HITLEntryOperator</span>
 
 <span class="c1"># ---------------------------------------------------------------------------</span>
 <span class="c1"># Configuration</span>
@@ -827,16 +845,29 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
 <a class="viewcode-back" href="../../../../../../_api/airflow/providers/common/ai/example_dags/example_langchain_10k/index.html#airflow.providers.common.ai.example_dags.example_langchain_10k.INDEX_BASE_DIR">[docs]</a>
 <span class="n">INDEX_BASE_DIR</span> <span class="o">=</span> <span class="s2">"/opt/airflow/data/indexes/10k_langchain"</span></div>
 
+<span class="c1"># Where filings are saved, one file per filing. Use object storage, such as</span>
+<span class="c1"># "s3://aws_default@bucket/filings/10k", when tasks run on more than one machine.</span>
+<div class="viewcode-block" id="FILINGS_PATH">
+<a class="viewcode-back" href="../../../../../../_api/airflow/providers/common/ai/example_dags/example_langchain_10k/index.html#airflow.providers.common.ai.example_dags.example_langchain_10k.FILINGS_PATH">[docs]</a>
+<span class="n">FILINGS_PATH</span> <span class="o">=</span> <span class="s2">"/opt/airflow/data/filings/10k"</span></div>
+
 <div class="viewcode-block" id="DEFAULT_TICKERS">
 <a class="viewcode-back" href="../../../../../../_api/airflow/providers/common/ai/example_dags/example_langchain_10k/index.html#airflow.providers.common.ai.example_dags.example_langchain_10k.DEFAULT_TICKERS">[docs]</a>
 <span class="n">DEFAULT_TICKERS</span> <span class="o">=</span> <span class="s2">"AAPL,MSFT,UBER,LYFT,AMZN"</span></div>
 
 
-<span class="c1"># SEC EDGAR requires a descriptive User-Agent header with a contact email</span>
-<span class="c1"># on every request.  Update this before running in production.</span>
+<span class="c1"># What each filing must contain and carry before it is embedded, and where filings come from:</span>
+<span class="c1"># the latest 10-K or 10-KT on SEC EDGAR. See document_spec.py and sec_edgar.py.</span>
+<div class="viewcode-block" id="SPEC">
+<a class="viewcode-back" href="../../../../../../_api/airflow/providers/common/ai/example_dags/example_langchain_10k/index.html#airflow.providers.common.ai.example_dags.example_langchain_10k.SPEC">[docs]</a>
+<span class="n">SPEC</span> <span class="o">=</span> <span class="n">DocumentSpec</span><span class="o">.</span><span class="n">load</span><span class="p">(</span><span class="n">Path</span><span class="p">(</span><span class="vm">__file__</span><span class="p">)</span><span class="o">.</span><span class="n">parent</span> <span class="o">/</span> <span class="s2">"filings_10k.spec.yaml"</span><span class="p">)</span></div>
+
+
+<span class="c1"># SEC EDGAR requires a User-Agent header with your name and email on every request. Set the</span>
+<span class="c1"># EDGAR_USER_AGENT environment variable, or replace the default here.</span>
 <div class="viewcode-block" id="EDGAR_USER_AGENT">
 <a class="viewcode-back" href="../../../../../../_api/airflow/providers/common/ai/example_dags/example_langchain_10k/index.html#airflow.providers.common.ai.example_dags.example_langchain_10k.EDGAR_USER_AGENT">[docs]</a>
-<span class="n">EDGAR_USER_AGENT</span> <span class="o">=</span> <span class="s2">"Apache Airflow Example dev@airflow.apache.org"</span></div>
+<span class="n">EDGAR_USER_AGENT</span> <span class="o">=</span> <span class="n">os</span><span class="o">.</span><span class="n">environ</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"EDGAR_USER_AGENT"</span><span class="p">,</span> <span class="s2">"Apache Airflow Example dev@airflow.apache.org"</span><span class="p">)</span></div>
 
 
 <span class="c1"># ---------------------------------------------------------------------------</span>
@@ -901,103 +932,6 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
 <span class="c1"># [END 10k_langchain_structured_output]</span>
 
 <span class="c1"># ---------------------------------------------------------------------------</span>
-<span class="c1"># SEC EDGAR helpers</span>
-<span class="c1"># ---------------------------------------------------------------------------</span>
-
-
-<span class="k">def</span><span class="w"> </span><span class="nf">_edgar_get_json</span><span class="p">(</span><span class="n">url</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Any</span><span class="p">:</span>
-<span class="w">    </span><span class="sd">"""GET a JSON endpoint from SEC EDGAR (public, no auth)."""</span>
-    <span class="n">req</span> <span class="o">=</span> <span class="n">urllib</span><span class="o">.</span><span class="n">request</span><span class="o">.</span><span class="n">Request</span><span class="p">(</span>
-        <span class="n">url</span><span class="p">,</span>
-        <span class="n">headers</span><span class="o">=</span><span class="p">{</span><span class="s2">"User-Agent"</span><span class="p">:</span> <span class="n">EDGAR_USER_AGENT</span><span class="p">,</span> <span class="s2">"Accept"</span><span class="p">:</span> <span class="s2">"application/json"</span><span class="p">},</span>
-    <span class="p">)</span>
-    <span class="k">with</span> <span class="n">urllib</span><span class="o">.</span><span class="n">request</span><span class="o">.</span><span class="n">urlopen</span><span class="p">(</span><span class="n">req</span><span class="p">,</span> <span class="n">timeout</span><span class="o">=</span><span class="mi">30</span><span class="p">)</span> <span class="k">as</span> <span class="n">resp</span><span class="p">:</span>
-        <span class="k">return</span> <span class="n">json</span><span class="o">.</span><span class="n">loads</span><span class="p">(</span><span class="n">resp</span><span class="o">.</span><span class="n">read</span><span class="p">())</span>
-
-
-<span class="k">def</span><span class="w"> </span><span class="nf">_edgar_get_text</span><span class="p">(</span><span class="n">url</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
-<span class="w">    </span><span class="sd">"""GET an HTML/text document from SEC EDGAR."""</span>
-    <span class="n">req</span> <span class="o">=</span> <span class="n">urllib</span><span class="o">.</span><span class="n">request</span><span class="o">.</span><span class="n">Request</span><span class="p">(</span><span class="n">url</span><span class="p">,</span> <span class="n">headers</span><span class="o">=</span><span class="p">{</span><span class="s2">"User-Agent"</span><span class="p">:</span> <span class="n">EDGAR_USER_AGENT</span><span class="p">})</span>
-    <span class="k">with</span> <span class="n">urllib</span><span class="o">.</span><span class="n">request</span><span class="o">.</span><span class="n">urlopen</span><span class="p">(</span><span class="n">req</span><span class="p">,</span> <span class="n">timeout</span><span class="o">=</span><span class="mi">60</span><span class="p">)</span> <span class="k">as</span> <span class="n">resp</span><span class="p">:</span>
-        <span class="k">return</span> <span class="n">resp</span><span class="o">.</span><span class="n">read</span><span class="p">()</span><span class="o">.</span><span class="n">decode</span><span class="p">(</span><span class="s2">"utf-8"</span><span class="p">,</span> <span class="n">errors</span><span class="o">=</span><span class="s2">"replace"</span><span class="p">)</span>
-
-
-<span class="k">def</span><span class="w"> </span><span class="nf">_strip_html_tags</span><span class="p">(</span><span class="n">html</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
-<span class="w">    </span><span class="sd">"""Remove HTML tags, returning plain text."""</span>
-    <span class="n">text</span> <span class="o">=</span> <span class="n">re</span><span class="o">.</span><span class="n">sub</span><span class="p">(</span><span class="sa">r</span><span class="s2">"&lt;[^&gt;]+&gt;"</span><span class="p">,</span> <span class="s2">" "</span><span class="p">,</span> <span class="n">html</span><span class="p">)</span>
-    <span class="k">return</span> <span class="n">re</span><span class="o">.</span><span class="n">sub</span><span class="p">(</span><span class="sa">r</span><span class="s2">"\s+"</span><span class="p">,</span> <span class="s2">" "</span><span class="p">,</span> <span class="n">text</span><span class="p">)</span><span class="o">.</span><span class="n">strip</span><span class="p">()</span>
-
-
-<span class="k">def</span><span class="w"> </span><span class="nf">_resolve_ticker</span><span class="p">(</span><span class="n">ticker</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">tuple</span><span class="p">[</span><span class="nb">int</span><span class="p">,</span> <span class="nb">str</span><span class="p">]:</span>
-<span class="w">    </span><span class="sd">"""Look up a company's CIK number and name from its stock ticker.</span>
-
-<span class="sd">    Returns (cik, company_name).</span>
-<span class="sd">    """</span>
-    <span class="n">data</span> <span class="o">=</span> <span class="n">_edgar_get_json</span><span class="p">(</span><span class="s2">"https://www.sec.gov/files/company_tickers.json"</span><span class="p">)</span>
-    <span class="k">for</span> <span class="n">entry</span> <span class="ow">in</span> <span class="n">data</span><span class="o">.</span><span class="n">values</span><span class="p">():</span>
-        <span class="k">if</span> <span class="n">entry</span><span class="p">[</span><span class="s2">"ticker"</span><span class="p">]</span><span class="o">.</span><span class="n">upper</span><span class="p">()</span> <span class="o">==</span> <span class="n">ticker</span><span class="o">.</span><span class="n">upper</span><span class="p">():</span>
-            <span class="k">return</span> <span class="nb">int</span><span class="p">(</span><span class="n">entry</span><span class="p">[</span><span class="s2">"cik_str"</span><span class="p">]),</span> <span class="n">entry</span><span class="p">[</span><span class="s2">"title"</span><span class="p">]</span>
-    <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Ticker </span><span class="si">{</span><span class="n">ticker</span><span class="si">!r}</span><span class="s2"> not found in SEC EDGAR. Check the ticker symbol and try again."</span><span class="p">)</span>
-
-
-<span class="k">def</span><span class="w"> </span><span class="nf">_find_latest_10k</span><span class="p">(</span><span class="n">cik</span><span class="p">:</span> <span class="nb">int</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">tuple</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]:</span>
-<span class="w">    </span><span class="sd">"""Find the latest 10-K filing URL and date for a given CIK.</span>
-
-<span class="sd">    Returns (document_url, filing_date).</span>
-<span class="sd">    """</span>
-    <span class="n">padded</span> <span class="o">=</span> <span class="nb">str</span><span class="p">(</span><span class="n">cik</span><span class="p">)</span><span class="o">.</span><span class="n">zfill</span><span class="p">(</span><span class="mi">10</span><span class="p">)</span>
-    <span class="n">submissions</span> <span class="o">=</span> <span class="n">_edgar_get_json</span><span class="p">(</span><span class="sa">f</span><span class="s2">"https://data.sec.gov/submissions/CIK</span><span class="si">{</span><span class="n">padded</span><span class="si">}</span><span class="s2">.json"</span><span class="p">)</span>
-    <span class="n">recent</span> <span class="o">=</span> <span class="n">submissions</span><span class="p">[</span><span class="s2">"filings"</span><span class="p">][</span><span class="s2">"recent"</span><span class="p">]</span>
-    <span class="k">for</span> <span class="n">i</span><span class="p">,</span> <span class="n">form</span> <span class="ow">in</span> <span class="nb">enumerate</span><span class="p">(</span><span class="n">recent</span><span class="p">[</span><span class="s2">"form"</span><span class="p">]):</span>
-        <span class="k">if</span> <span class="n">form</span> <span class="o">==</span> <span class="s2">"10-K"</span><span class="p">:</span>
-            <span class="n">accession</span> <span class="o">=</span> <span class="n">recent</span><span class="p">[</span><span class="s2">"accessionNumber"</span><span class="p">][</span><span class="n">i</span><span class="p">]</span><span class="o">.</span><span class="n">replace</span><span class="p">(</span><span class="s2">"-"</span><span class="p">,</span> <span class="s2">""</span><span class="p">)</span>
-            <span class="n">primary_doc</span> <span class="o">=</span> <span class="n">recent</span><span class="p">[</span><span class="s2">"primaryDocument"</span><span class="p">][</span><span class="n">i</span><span class="p">]</span>
-            <span class="n">filing_date</span> <span class="o">=</span> <span class="n">recent</span><span class="p">[</span><span class="s2">"filingDate"</span><span class="p">][</span><span class="n">i</span><span class="p">]</span>
-            <span class="n">url</span> <span class="o">=</span> <span class="sa">f</span><span class="s2">"https://www.sec.gov/Archives/edgar/data/</span><span class="si">{</span><span class="n">cik</span><span class="si">}</span><span class="s2">/</span><span class="si">{</span><span class="n">accession</span><span class="si">}</span><span class="s2">/</span><span class="si">{</span><span class="n">primary_doc</span><span class="si">}</span><span class="s2">"</span>
-            <span class="k">return</span> <span class="n">url</span><span class="p">,</span> <span class="n">filing_date</span>
-    <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"No 10-K filing found for CIK </span><span class="si">{</span><span class="n">padded</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
-
-
-<span class="k">def</span><span class="w"> </span><span class="nf">_extract_filing_sections</span><span class="p">(</span><span class="n">full_text</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">ticker</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">company_name</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">filing_date</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">[</span><span class="nb">dict</span><span class="p">]:</span>
-<span class="w">    </span><span class="sd">"""Split 10-K text into section-aware documents for embedding.</span>
-
-<span class="sd">    Attempts to extract Item 1A (Risk Factors) and Item 7 (MD&amp;A).</span>
-<span class="sd">    Falls back to the first 40 000 characters if section markers</span>
-<span class="sd">    are not found.</span>
-<span class="sd">    """</span>
-    <span class="n">metadata_base</span> <span class="o">=</span> <span class="p">{</span><span class="s2">"ticker"</span><span class="p">:</span> <span class="n">ticker</span><span class="p">,</span> <span class="s2">"company"</span><span class="p">:</span> <span class="n">company_name</span><span class="p">,</span> <span class="s2">"filing_date"</span><span class="p">:</span> <span class="n">filing_date</span><span class="p">}</span>
-    <span class="n">sections</span> <span class="o">=</span> <span class="p">[]</span>
-
-    <span class="n">section_patterns</span> <span class="o">=</span> <span class="p">[</span>
-        <span class="p">(</span><span class="s2">"risk_factors"</span><span class="p">,</span> <span class="sa">r</span><span class="s2">"(?i)(item\s+1a\b.{0,40}risk\s+factors.*?)(?=\bitem\s+1b\b|\bitem\s+2\b)"</span><span class="p">),</span>
-        <span class="p">(</span><span class="s2">"mda"</span><span class="p">,</span> <span class="sa">r</span><span class="s2">"(?i)(item\s+7\b.{0,60}management.*?)(?=\bitem\s+7a\b|\bitem\s+8\b)"</span><span class="p">),</span>
-    <span class="p">]</span>
-
-    <span class="k">for</span> <span class="n">section_name</span><span class="p">,</span> <span class="n">pattern</span> <span class="ow">in</span> <span class="n">section_patterns</span><span class="p">:</span>
-        <span class="n">matches</span> <span class="o">=</span> <span class="nb">list</span><span class="p">(</span><span class="n">re</span><span class="o">.</span><span class="n">finditer</span><span class="p">(</span><span class="n">pattern</span><span class="p">,</span> <span class="n">full_text</span><span class="p">,</span> <span class="n">re</span><span class="o">.</span><span class="n">DOTALL</span><span class="p">))</span>
-        <span class="k">if</span> <span class="n">matches</span><span class="p">:</span>
-            <span class="n">best</span> <span class="o">=</span> <span class="nb">max</span><span class="p">(</span><span class="n">matches</span><span class="p">,</span> <span class="n">key</span><span class="o">=</span><span class="k">lambda</span> <span class="n">m</span><span class="p">:</span> <span class="nb">len</span><span class="p">(</span><span class="n">m</span><span class="o">.</span><span class="n">group</span><span class="p">(</span><span class="mi">1</span><span class="p">)))</span>
-            <span class="n">section_text</span> <span class="o">=</span> <span class="n">best</span><span class="o">.</span><span class="n">group</span><span class="p">(</span><span class="mi">1</span><span class="p">)</span><span class="o">.</span><span class="n">strip</span><span class="p">()[:</span><span class="mi">20_000</span><span class="p">]</span>
-            <span class="k">if</span> <span class="nb">len</span><span class="p">(</span><span class="n">section_text</span><span class="p">)</span> <span class="o">&gt;</span> <span class="mi">200</span><span class="p">:</span>
-                <span class="n">sections</span><span class="o">.</span><span class="n">append</span><span class="p">(</span>
-                    <span class="p">{</span>
-                        <span class="s2">"text"</span><span class="p">:</span> <span class="n">section_text</span><span class="p">,</span>
-                        <span class="s2">"metadata"</span><span class="p">:</span> <span class="p">{</span><span class="o">**</span><span class="n">metadata_base</span><span class="p">,</span> <span class="s2">"section"</span><span class="p">:</span> <span class="n">section_name</span><span class="p">},</span>
-                    <span class="p">}</span>
-                <span class="p">)</span>
-
-    <span class="k">if</span> <span class="ow">not</span> <span class="n">sections</span><span class="p">:</span>
-        <span class="n">sections</span><span class="o">.</span><span class="n">append</span><span class="p">(</span>
-            <span class="p">{</span>
-                <span class="s2">"text"</span><span class="p">:</span> <span class="n">full_text</span><span class="p">[:</span><span class="mi">40_000</span><span class="p">],</span>
-                <span class="s2">"metadata"</span><span class="p">:</span> <span class="p">{</span><span class="o">**</span><span class="n">metadata_base</span><span class="p">,</span> <span class="s2">"section"</span><span class="p">:</span> <span class="s2">"full_filing"</span><span class="p">},</span>
-            <span class="p">}</span>
-        <span class="p">)</span>
-
-    <span class="k">return</span> <span class="n">sections</span>
-
-
-<span class="c1"># ---------------------------------------------------------------------------</span>
 <span class="c1"># System prompts</span>
 <span class="c1"># ---------------------------------------------------------------------------</span>
 
@@ -1007,8 +941,8 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
 <span class="s2">You are a financial research assistant. Given a comparison question and a </span><span class="se">\</span>
 <span class="s2">list of companies (identified by stock ticker), decompose it into specific </span><span class="se">\</span>
 <span class="s2">sub-questions, one per company. Each sub-question should target information </span><span class="se">\</span>
-<span class="s2">that would be found in the company's 10-K filing (Risk Factors or MD&amp;A </span><span class="se">\</span>
-<span class="s2">sections). Use the exact ticker symbol in the ``ticker`` field."""</span></div>
+<span class="s2">that would be found in the company's 10-K filing (Business, Risk Factors, </span><span class="se">\</span>
+<span class="s2">MD&amp;A, or the financial statements). Use the exact ticker symbol in the ``ticker`` field."""</span></div>
 
 
 <div class="viewcode-block" id="SYNTHESIS_SYSTEM_PROMPT">
@@ -1037,12 +971,18 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
 <span class="c1"># [START example_langchain_10k_index]</span>
 <span class="nd">@dag</span><span class="p">(</span>
     <span class="n">schedule</span><span class="o">=</span><span class="s2">"@weekly"</span><span class="p">,</span>
+    <span class="n">start_date</span><span class="o">=</span><span class="n">datetime</span><span class="p">(</span><span class="mi">2025</span><span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="mi">1</span><span class="p">),</span>
     <span class="n">catchup</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span>
     <span class="n">params</span><span class="o">=</span><span class="p">{</span>
         <span class="s2">"tickers"</span><span class="p">:</span> <span class="n">Param</span><span class="p">(</span>
             <span class="n">DEFAULT_TICKERS</span><span class="p">,</span>
             <span class="nb">type</span><span class="o">=</span><span class="s2">"string"</span><span class="p">,</span>
             <span class="n">description</span><span class="o">=</span><span class="s2">"Comma-separated stock tickers to fetch and index (e.g. AAPL,MSFT,UBER)"</span><span class="p">,</span>
+        <span class="p">),</span>
+        <span class="s2">"filings_path"</span><span class="p">:</span> <span class="n">Param</span><span class="p">(</span>
+            <span class="n">FILINGS_PATH</span><span class="p">,</span>
+            <span class="nb">type</span><span class="o">=</span><span class="s2">"string"</span><span class="p">,</span>
+            <span class="n">description</span><span class="o">=</span><span class="s2">"Folder or object storage path where filings are saved, one file per filing"</span><span class="p">,</span>
         <span class="p">),</span>
     <span class="p">},</span>
     <span class="n">tags</span><span class="o">=</span><span class="p">[</span><span class="s2">"example"</span><span class="p">,</span> <span class="s2">"langchain"</span><span class="p">,</span> <span class="s2">"10k"</span><span class="p">],</span>
@@ -1058,26 +998,47 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
 
 <span class="sd">    Task graph::</span>
 
-<span class="sd">        fetch_filings (@task, live from SEC EDGAR)</span>
-<span class="sd">            -&gt; build_index (@task x N companies, LangChain FAISS)</span>
+<span class="sd">        download_filings (@task, each company's latest 10-K from SEC EDGAR, saved as a file)</span>
+<span class="sd">            -&gt; load_filings  (DocumentLoaderOperator x N filings)</span>
+<span class="sd">            -&gt; check_filings (@task, checked against the 10-K spec, cut into its items)</span>
+<span class="sd">            -&gt; build_index   (@task x N companies, LangChain FAISS)</span>
 <span class="sd">    """</span>
 
     <span class="nd">@task</span>
-    <span class="k">def</span><span class="w"> </span><span class="nf">fetch_filings</span><span class="p">(</span><span class="n">params</span><span class="p">:</span> <span class="nb">dict</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">[</span><span class="nb">dict</span><span class="p">]:</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">download_filings</span><span class="p">(</span><span class="n">params</span><span class="p">:</span> <span class="nb">dict</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">[</span><span class="nb">dict</span><span class="p">]:</span>
         <span class="n">tickers</span> <span class="o">=</span> <span class="p">[</span><span class="n">t</span><span class="o">.</span><span class="n">strip</span><span class="p">()</span><span class="o">.</span><span class="n">upper</span><span class="p">()</span> <span class="k">for</span> <span class="n">t</span> <span class="ow">in</span> <span class="n">params</span><span class="p">[</span><span class="s2">"tickers"</span><span class="p">]</span><span class="o">.</span><span class="n">split</span><span class="p">(</span><span class="s2">","</span><span class="p">)</span> <span class="k">if</span> <span class="n">t</span><span class="o">.</span><span class="n">strip</span><span class="p">()]</span>
-        <span class="n">result</span> <span class="o">=</span> <span class="p">[]</span>
-        <span class="k">for</span> <span class="n">ticker</span> <span class="ow">in</span> <span class="n">tickers</span><span class="p">:</span>
-            <span class="n">cik</span><span class="p">,</span> <span class="n">company_name</span> <span class="o">=</span> <span class="n">_resolve_ticker</span><span class="p">(</span><span class="n">ticker</span><span class="p">)</span>
-            <span class="n">doc_url</span><span class="p">,</span> <span class="n">filing_date</span> <span class="o">=</span> <span class="n">_find_latest_10k</span><span class="p">(</span><span class="n">cik</span><span class="p">)</span>
-            <span class="n">html</span> <span class="o">=</span> <span class="n">_edgar_get_text</span><span class="p">(</span><span class="n">doc_url</span><span class="p">)</span>
-            <span class="n">plain_text</span> <span class="o">=</span> <span class="n">_strip_html_tags</span><span class="p">(</span><span class="n">html</span><span class="p">)</span>
-            <span class="n">documents</span> <span class="o">=</span> <span class="n">_extract_filing_sections</span><span class="p">(</span><span class="n">plain_text</span><span class="p">,</span> <span class="n">ticker</span><span class="p">,</span> <span class="n">company_name</span><span class="p">,</span> <span class="n">filing_date</span><span class="p">)</span>
-            <span class="n">result</span><span class="o">.</span><span class="n">append</span><span class="p">(</span>
-                <span class="p">{</span>
-                    <span class="s2">"ticker"</span><span class="p">:</span> <span class="n">ticker</span><span class="p">,</span>
-                    <span class="s2">"documents"</span><span class="p">:</span> <span class="n">documents</span><span class="p">,</span>
-                <span class="p">}</span>
-            <span class="p">)</span>
+        <span class="k">return</span> <span class="p">[</span><span class="n">download_filing</span><span class="p">(</span><span class="n">ticker</span><span class="p">,</span> <span class="n">params</span><span class="p">[</span><span class="s2">"filings_path"</span><span class="p">],</span> <span class="n">SPEC</span><span class="p">,</span> <span class="n">EDGAR_USER_AGENT</span><span class="p">)</span> <span class="k">for</span> <span class="n">ticker</span> <span class="ow">in</span> <span class="n">tickers</span><span class="p">]</span>
+
+    <span class="c1"># One task per filing. A file that cannot be parsed is skipped and listed in the</span>
+    <span class="c1"># ``skipped_files`` XCom; a stray byte that is not UTF-8 is replaced rather than failing it.</span>
+    <span class="n">load_filings</span> <span class="o">=</span> <span class="n">DocumentLoaderOperator</span><span class="o">.</span><span class="n">partial</span><span class="p">(</span>
+        <span class="n">task_id</span><span class="o">=</span><span class="s2">"load_filings"</span><span class="p">,</span>
+        <span class="n">encoding_errors</span><span class="o">=</span><span class="s2">"replace"</span><span class="p">,</span>
+        <span class="n">on_file_error</span><span class="o">=</span><span class="s2">"skip"</span><span class="p">,</span>
+    <span class="p">)</span><span class="o">.</span><span class="n">expand_kwargs</span><span class="p">(</span><span class="n">download_filings</span><span class="p">())</span>
+
+    <span class="nd">@task</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">check_filings</span><span class="p">(</span><span class="n">loaded</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="nb">list</span><span class="p">[</span><span class="nb">dict</span><span class="p">]],</span> <span class="n">ti</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">[</span><span class="nb">dict</span><span class="p">]:</span>
+        <span class="n">result</span><span class="p">,</span> <span class="n">held_back</span> <span class="o">=</span> <span class="p">[],</span> <span class="p">[]</span>
+        <span class="k">for</span> <span class="n">documents</span> <span class="ow">in</span> <span class="n">loaded</span><span class="p">:</span>
+            <span class="c1"># A company whose filing was skipped or breaks the spec is left out, so it keeps its</span>
+            <span class="c1"># last good index.</span>
+            <span class="k">if</span> <span class="ow">not</span> <span class="n">documents</span><span class="p">:</span>
+                <span class="k">continue</span>
+            <span class="n">check</span> <span class="o">=</span> <span class="n">check_filing</span><span class="p">(</span><span class="n">documents</span><span class="p">,</span> <span class="n">SPEC</span><span class="p">)</span>
+            <span class="k">if</span> <span class="n">check</span><span class="o">.</span><span class="n">held_back</span><span class="p">:</span>
+                <span class="n">held_back</span> <span class="o">+=</span> <span class="p">[</span>
+                    <span class="p">{</span>
+                        <span class="s2">"ticker"</span><span class="p">:</span> <span class="n">documents</span><span class="p">[</span><span class="mi">0</span><span class="p">][</span><span class="s2">"metadata"</span><span class="p">]</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"ticker"</span><span class="p">),</span>
+                        <span class="s2">"file_name"</span><span class="p">:</span> <span class="n">file_name</span><span class="p">,</span>
+                        <span class="s2">"reasons"</span><span class="p">:</span> <span class="n">reasons</span><span class="p">,</span>
+                    <span class="p">}</span>
+                    <span class="k">for</span> <span class="n">file_name</span><span class="p">,</span> <span class="n">reasons</span> <span class="ow">in</span> <span class="n">check</span><span class="o">.</span><span class="n">held_back</span><span class="o">.</span><span class="n">items</span><span class="p">()</span>
+                <span class="p">]</span>
+            <span class="k">else</span><span class="p">:</span>
+                <span class="n">result</span><span class="o">.</span><span class="n">append</span><span class="p">({</span><span class="s2">"ticker"</span><span class="p">:</span> <span class="n">documents</span><span class="p">[</span><span class="mi">0</span><span class="p">][</span><span class="s2">"metadata"</span><span class="p">][</span><span class="s2">"ticker"</span><span class="p">],</span> <span class="s2">"documents"</span><span class="p">:</span> <span class="n">check</span><span class="o">.</span><span class="n">passed</span><span class="p">})</span>
+        <span class="c1"># Why each filing was held back, to read without opening the task log.</span>
+        <span class="n">ti</span><span class="o">.</span><span class="n">xcom_push</span><span class="p">(</span><span class="n">key</span><span class="o">=</span><span class="s2">"held_back"</span><span class="p">,</span> <span class="n">value</span><span class="o">=</span><span class="n">held_back</span><span class="p">)</span>
         <span class="k">return</span> <span class="n">result</span>
 
     <span class="c1"># [START 10k_langchain_index_dtm]</span>
@@ -1102,7 +1063,7 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
         <span class="n">index</span><span class="o">.</span><span class="n">save_local</span><span class="p">(</span><span class="n">persist_dir</span><span class="p">)</span>
         <span class="k">return</span> <span class="n">persist_dir</span>
 
-    <span class="n">build_index</span><span class="o">.</span><span class="n">expand</span><span class="p">(</span><span class="n">filing</span><span class="o">=</span><span class="n">fetch_filings</span><span class="p">())</span></div>
+    <span class="n">build_index</span><span class="o">.</span><span class="n">expand</span><span class="p">(</span><span class="n">filing</span><span class="o">=</span><span class="n">check_filings</span><span class="p">(</span><span class="n">load_filings</span><span class="o">.</span><span class="n">output</span><span class="p">))</span></div>
 
     <span class="c1"># [END 10k_langchain_index_dtm]</span>
 
@@ -1125,7 +1086,18 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
         <span class="s2">"tickers"</span><span class="p">:</span> <span class="n">Param</span><span class="p">(</span>
             <span class="n">DEFAULT_TICKERS</span><span class="p">,</span>
             <span class="nb">type</span><span class="o">=</span><span class="s2">"string"</span><span class="p">,</span>
-            <span class="n">description</span><span class="o">=</span><span class="s2">"Comma-separated stock tickers (must match indexed companies)"</span><span class="p">,</span>
+            <span class="n">description</span><span class="o">=</span><span class="p">(</span>
+                <span class="s2">"Comma-separated stock tickers (must match indexed companies). Used only before "</span>
+                <span class="s2">"Airflow 3.1; on 3.1+ the analyst enters them in Required Actions."</span>
+            <span class="p">),</span>
+        <span class="p">),</span>
+        <span class="s2">"question"</span><span class="p">:</span> <span class="n">Param</span><span class="p">(</span>
+            <span class="n">DEFAULT_QUESTION</span><span class="p">,</span>
+            <span class="nb">type</span><span class="o">=</span><span class="s2">"string"</span><span class="p">,</span>
+            <span class="n">description</span><span class="o">=</span><span class="p">(</span>
+                <span class="s2">"Financial comparison question. Used only before Airflow 3.1; "</span>
+                <span class="s2">"on 3.1+ the analyst enters it in Required Actions."</span>
+            <span class="p">),</span>
         <span class="p">),</span>
     <span class="p">},</span>
     <span class="n">tags</span><span class="o">=</span><span class="p">[</span><span class="s2">"example"</span><span class="p">,</span> <span class="s2">"langchain"</span><span class="p">,</span> <span class="s2">"10k"</span><span class="p">],</span>
@@ -1142,9 +1114,12 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
 <span class="sd">    Dynamic Task Mapping, and the results are synthesized into a structured</span>
 <span class="sd">    report for human review.</span>
 
+<span class="sd">    On Airflow 3.1+ the analyst enters the question and approves the report in the UI.</span>
+<span class="sd">    Before 3.1 the question comes from the Dag params and the report is left in XCom.</span>
+
 <span class="sd">    Task graph::</span>
 
-<span class="sd">        analyst_input     (HITLEntryOperator, tickers + question)</span>
+<span class="sd">        analyst_input     (HITLEntryOperator, tickers + question; Airflow 3.1+)</span>
 <span class="sd">            -&gt; get_question        (@task)</span>
 <span class="sd">            -&gt; get_tickers         (@task)</span>
 <span class="sd">            -&gt; decompose_question  (@task.llm, structured output)</span>
@@ -1154,43 +1129,50 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
 <span class="sd">            -&gt; collect_results      (@task)</span>
 <span class="sd">            -&gt; synthesize_report    (LLMOperator, UsageLimits + AnalysisReport)</span>
 <span class="sd">            -&gt; format_report        (@task, readable text for reviewer)</span>
-<span class="sd">            -&gt; review_report        (ApprovalOperator)</span>
+<span class="sd">            -&gt; review_report        (ApprovalOperator; Airflow 3.1+)</span>
 <span class="sd">    """</span>
 
     <span class="c1"># ------------------------------------------------------------------</span>
     <span class="c1"># Step 1: Analyst submits the comparison question via HITL.</span>
     <span class="c1"># ------------------------------------------------------------------</span>
     <span class="c1"># [START 10k_langchain_hitl_entry]</span>
-    <span class="n">analyst_input</span> <span class="o">=</span> <span class="n">HITLEntryOperator</span><span class="p">(</span>
-        <span class="n">task_id</span><span class="o">=</span><span class="s2">"analyst_input"</span><span class="p">,</span>
-        <span class="n">subject</span><span class="o">=</span><span class="s2">"Enter a 10-K comparison question"</span><span class="p">,</span>
-        <span class="n">params</span><span class="o">=</span><span class="p">{</span>
-            <span class="s2">"tickers"</span><span class="p">:</span> <span class="n">Param</span><span class="p">(</span>
-                <span class="n">DEFAULT_TICKERS</span><span class="p">,</span>
-                <span class="nb">type</span><span class="o">=</span><span class="s2">"string"</span><span class="p">,</span>
-                <span class="n">description</span><span class="o">=</span><span class="s2">"Comma-separated stock tickers to compare (must match indexed companies)"</span><span class="p">,</span>
-            <span class="p">),</span>
-            <span class="s2">"question"</span><span class="p">:</span> <span class="n">Param</span><span class="p">(</span>
-                <span class="n">DEFAULT_QUESTION</span><span class="p">,</span>
-                <span class="nb">type</span><span class="o">=</span><span class="s2">"string"</span><span class="p">,</span>
-                <span class="n">description</span><span class="o">=</span><span class="s2">"Financial comparison question across the selected companies"</span><span class="p">,</span>
-            <span class="p">),</span>
-        <span class="p">},</span>
-        <span class="n">response_timeout</span><span class="o">=</span><span class="n">timedelta</span><span class="p">(</span><span class="n">hours</span><span class="o">=</span><span class="mi">1</span><span class="p">),</span>
-    <span class="p">)</span>
+    <span class="n">analyst_response</span> <span class="o">=</span> <span class="kc">None</span>
+    <span class="k">if</span> <span class="n">AIRFLOW_V_3_1_PLUS</span><span class="p">:</span>
+        <span class="n">analyst_input</span> <span class="o">=</span> <span class="n">HITLEntryOperator</span><span class="p">(</span>
+            <span class="n">task_id</span><span class="o">=</span><span class="s2">"analyst_input"</span><span class="p">,</span>
+            <span class="n">subject</span><span class="o">=</span><span class="s2">"Enter a 10-K comparison question"</span><span class="p">,</span>
+            <span class="n">params</span><span class="o">=</span><span class="p">{</span>
+                <span class="s2">"tickers"</span><span class="p">:</span> <span class="n">Param</span><span class="p">(</span>
+                    <span class="n">DEFAULT_TICKERS</span><span class="p">,</span>
+                    <span class="nb">type</span><span class="o">=</span><span class="s2">"string"</span><span class="p">,</span>
+                    <span class="n">description</span><span class="o">=</span><span class="s2">"Comma-separated stock tickers to compare (must match indexed companies)"</span><span class="p">,</span>
+                <span class="p">),</span>
+                <span class="s2">"question"</span><span class="p">:</span> <span class="n">Param</span><span class="p">(</span>
+                    <span class="n">DEFAULT_QUESTION</span><span class="p">,</span>
+                    <span class="nb">type</span><span class="o">=</span><span class="s2">"string"</span><span class="p">,</span>
+                    <span class="n">description</span><span class="o">=</span><span class="s2">"Financial comparison question across the selected companies"</span><span class="p">,</span>
+                <span class="p">),</span>
+            <span class="p">},</span>
+            <span class="n">response_timeout</span><span class="o">=</span><span class="n">timedelta</span><span class="p">(</span><span class="n">hours</span><span class="o">=</span><span class="mi">1</span><span class="p">),</span>
+        <span class="p">)</span>
+        <span class="n">analyst_response</span> <span class="o">=</span> <span class="n">analyst_input</span><span class="o">.</span><span class="n">output</span>
     <span class="c1"># [END 10k_langchain_hitl_entry]</span>
 
     <span class="nd">@task</span>
-    <span class="k">def</span><span class="w"> </span><span class="nf">get_question</span><span class="p">(</span><span class="n">hitl_response</span><span class="p">:</span> <span class="nb">dict</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
-        <span class="k">return</span> <span class="n">hitl_response</span><span class="p">[</span><span class="s2">"params_input"</span><span class="p">][</span><span class="s2">"question"</span><span class="p">]</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">get_question</span><span class="p">(</span><span class="n">hitl_response</span><span class="p">:</span> <span class="nb">dict</span> <span class="o">|</span> <span class="kc">None</span><span class="p">,</span> <span class="o">**</span><span class="n">context</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
+        <span class="k">if</span> <span class="n">hitl_response</span><span class="p">:</span>
+            <span class="k">return</span> <span class="n">hitl_response</span><span class="p">[</span><span class="s2">"params_input"</span><span class="p">][</span><span class="s2">"question"</span><span class="p">]</span>
+        <span class="k">return</span> <span class="n">context</span><span class="p">[</span><span class="s2">"params"</span><span class="p">][</span><span class="s2">"question"</span><span class="p">]</span>
 
-    <span class="n">question</span> <span class="o">=</span> <span class="n">get_question</span><span class="p">(</span><span class="n">analyst_input</span><span class="o">.</span><span class="n">output</span><span class="p">)</span>
+    <span class="n">question</span> <span class="o">=</span> <span class="n">get_question</span><span class="p">(</span><span class="n">analyst_response</span><span class="p">)</span>
 
     <span class="nd">@task</span>
-    <span class="k">def</span><span class="w"> </span><span class="nf">get_tickers</span><span class="p">(</span><span class="n">hitl_response</span><span class="p">:</span> <span class="nb">dict</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
-        <span class="k">return</span> <span class="n">hitl_response</span><span class="p">[</span><span class="s2">"params_input"</span><span class="p">][</span><span class="s2">"tickers"</span><span class="p">]</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">get_tickers</span><span class="p">(</span><span class="n">hitl_response</span><span class="p">:</span> <span class="nb">dict</span> <span class="o">|</span> <span class="kc">None</span><span class="p">,</span> <span class="o">**</span><span class="n">context</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
+        <span class="k">if</span> <span class="n">hitl_response</span><span class="p">:</span>
+            <span class="k">return</span> <span class="n">hitl_response</span><span class="p">[</span><span class="s2">"params_input"</span><span class="p">][</span><span class="s2">"tickers"</span><span class="p">]</span>
+        <span class="k">return</span> <span class="n">context</span><span class="p">[</span><span class="s2">"params"</span><span class="p">][</span><span class="s2">"tickers"</span><span class="p">]</span>
 
-    <span class="n">tickers</span> <span class="o">=</span> <span class="n">get_tickers</span><span class="p">(</span><span class="n">analyst_input</span><span class="o">.</span><span class="n">output</span><span class="p">)</span>
+    <span class="n">tickers</span> <span class="o">=</span> <span class="n">get_tickers</span><span class="p">(</span><span class="n">analyst_response</span><span class="p">)</span>
 
     <span class="c1"># ------------------------------------------------------------------</span>
     <span class="c1"># Step 2: LLM decomposes the question into company-specific</span>
@@ -1353,12 +1335,13 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
     <span class="c1"># investment committee.</span>
     <span class="c1"># ------------------------------------------------------------------</span>
     <span class="c1"># [START 10k_langchain_hitl_approval]</span>
-    <span class="n">ApprovalOperator</span><span class="p">(</span>
-        <span class="n">task_id</span><span class="o">=</span><span class="s2">"review_report"</span><span class="p">,</span>
-        <span class="n">subject</span><span class="o">=</span><span class="s2">"Review 10-K comparison report before sharing"</span><span class="p">,</span>
-        <span class="n">body</span><span class="o">=</span><span class="n">review_body</span><span class="p">,</span>
-        <span class="n">response_timeout</span><span class="o">=</span><span class="n">timedelta</span><span class="p">(</span><span class="n">hours</span><span class="o">=</span><span class="mi">24</span><span class="p">),</span>
-    <span class="p">)</span></div>
+    <span class="k">if</span> <span class="n">AIRFLOW_V_3_1_PLUS</span><span class="p">:</span>
+        <span class="n">ApprovalOperator</span><span class="p">(</span>
+            <span class="n">task_id</span><span class="o">=</span><span class="s2">"review_report"</span><span class="p">,</span>
+            <span class="n">subject</span><span class="o">=</span><span class="s2">"Review 10-K comparison report before sharing"</span><span class="p">,</span>
+            <span class="n">body</span><span class="o">=</span><span class="n">review_body</span><span class="p">,</span>
+            <span class="n">response_timeout</span><span class="o">=</span><span class="n">timedelta</span><span class="p">(</span><span class="n">hours</span><span class="o">=</span><span class="mi">24</span><span class="p">),</span>
+        <span class="p">)</span></div>
 
     <span class="c1"># [END 10k_langchain_hitl_approval]</span>
 
@@ -1632,6 +1615,6 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
         <script src="../../../../../../_static/copybutton.js?v=f281be69"></script>
         <script src="../../../../../../_static/js/globaltoc.js?v=32f50df6"></script>
         <script src="../../../../../../_static/js/search.js"></script>
-        <script src="../../../../../../_static/design-tabs.js?v=f930bc37"></script>
+        <script data-sd-tabs-storage-prefix="sphinx-design-tab-id-" src="../../../../../../_static/design-tabs.js?v=fcb327ea"></script>
 </body>
 </html>

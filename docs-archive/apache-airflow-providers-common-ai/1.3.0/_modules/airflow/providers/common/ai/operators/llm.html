@@ -17,7 +17,7 @@
             <link rel="stylesheet" type="text/css" href="../../../../../../_static/_gen/css/main-custom.min.css?v=63a05bb6" />
             <link rel="stylesheet" type="text/css" href="../../../../../../_static/css/pagefind.css" />
             <link rel="stylesheet" type="text/css" href="../../../../../../_static/graphviz.css?v=4ae1632d" />
-            <link rel="stylesheet" type="text/css" href="../../../../../../_static/sphinx-design.min.css?v=95c83b7e" />
+            <link rel="stylesheet" type="text/css" href="../../../../../../_static/sphinx-design.min.css?v=6a604523" />
             <link rel="stylesheet" type="text/css" href="../../../../../../_static/custom.css?v=b9dc6846" />
             <link rel="index" title="Index" href="../../../../../../genindex.html" />
             <link rel="search" title="Search" href="../../../../../../search.html" />
@@ -717,7 +717,11 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
 <span class="kn">from</span><span class="w"> </span><span class="nn">pydantic_ai.usage</span><span class="w"> </span><span class="kn">import</span> <span class="n">RunUsage</span>
 
 <span class="kn">from</span><span class="w"> </span><span class="nn">airflow.providers.common.ai.hooks.pydantic_ai</span><span class="w"> </span><span class="kn">import</span> <span class="n">PydanticAIHook</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">airflow.providers.common.ai.mixins.approval</span><span class="w"> </span><span class="kn">import</span> <span class="n">LLMApprovalMixin</span><span class="p">,</span> <span class="n">normalize_assigned_users</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">airflow.providers.common.ai.mixins.approval</span><span class="w"> </span><span class="kn">import</span> <span class="p">(</span>
+    <span class="n">LLMApprovalMixin</span><span class="p">,</span>
+    <span class="n">normalize_assigned_users</span><span class="p">,</span>
+    <span class="n">skip_downstream_on_reject</span><span class="p">,</span>
+<span class="p">)</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">airflow.providers.common.ai.mixins.cancellable_run</span><span class="w"> </span><span class="kn">import</span> <span class="n">CancellableAgentRunMixin</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">airflow.providers.common.ai.mixins.usage_budget</span><span class="w"> </span><span class="kn">import</span> <span class="n">UsageBudgetMixin</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">airflow.providers.common.ai.observability</span><span class="w"> </span><span class="kn">import</span> <span class="p">(</span>
@@ -1151,6 +1155,25 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
             <span class="n">retries</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">output_retries</span><span class="p">,</span>
         <span class="p">)</span>
 
+<div class="viewcode-block" id="LLMOperator.build_agent">
+<a class="viewcode-back" href="../../../../../../_api/airflow/providers/common/ai/operators/llm/index.html#airflow.providers.common.ai.operators.llm.LLMOperator.build_agent">[docs]</a>
+    <span class="k">def</span><span class="w"> </span><span class="nf">build_agent</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Agent</span><span class="p">[</span><span class="nb">object</span><span class="p">,</span> <span class="n">Any</span><span class="p">]:</span>
+<span class="w">        </span><span class="sd">"""</span>
+<span class="sd">        Build the pydantic-ai Agent this task runs, from the operator's config.</span>
+
+<span class="sd">        ``execute`` runs the agent this returns, so an eval or test can call it on a task from</span>
+<span class="sd">        a Dag (for example ``dag.get_task("summarize").build_agent()``) to run the same agent,</span>
+<span class="sd">        with the same connection, model settings, instructions and output type. Each call</span>
+<span class="sd">        builds a new agent. A subclass that builds its agent differently should override</span>
+<span class="sd">        this and call it from ``execute``, so both return the same agent.</span>
+
+<span class="sd">        Template fields are only rendered during a task run, so outside one every template</span>
+<span class="sd">        field (``system_prompt``, ``llm_conn_id``, ``model_id``, ``model_settings`` and the</span>
+<span class="sd">        rest) is used as written.</span>
+<span class="sd">        """</span>
+        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">_create_agent</span><span class="p">(</span><span class="n">output_type</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">output_type</span><span class="p">,</span> <span class="n">instructions</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">system_prompt</span><span class="p">)</span></div>
+
+
 <div class="viewcode-block" id="LLMOperator.execute">
 <a class="viewcode-back" href="../../../../../../_api/airflow/providers/common/ai/operators/llm/index.html#airflow.providers.common.ai.operators.llm.LLMOperator.execute">[docs]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">execute</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">context</span><span class="p">:</span> <span class="n">Context</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Any</span><span class="p">:</span>
@@ -1160,7 +1183,7 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
         <span class="c1"># Coerced first so a bad rendered value fails before the expensive setup below.</span>
         <span class="n">usage_limits</span> <span class="o">=</span> <span class="n">coerce_usage_limits</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">usage_limits</span><span class="p">)</span>
 
-        <span class="n">agent</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_create_agent</span><span class="p">(</span><span class="n">output_type</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">output_type</span><span class="p">,</span> <span class="n">instructions</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">system_prompt</span><span class="p">)</span>
+        <span class="n">agent</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">build_agent</span><span class="p">()</span>
 
         <span class="n">result</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_run_llm</span><span class="p">(</span><span class="n">context</span><span class="p">,</span> <span class="n">agent</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">prompt</span><span class="p">,</span> <span class="n">usage_limits</span><span class="o">=</span><span class="n">usage_limits</span><span class="p">)</span>
         <span class="n">output</span> <span class="o">=</span> <span class="n">result</span><span class="o">.</span><span class="n">output</span>
@@ -1395,17 +1418,11 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
         <span class="k">return</span> <span class="n">ti</span> <span class="k">if</span> <span class="nb">callable</span><span class="p">(</span><span class="nb">getattr</span><span class="p">(</span><span class="n">ti</span><span class="p">,</span> <span class="s2">"xcom_push"</span><span class="p">,</span> <span class="kc">None</span><span class="p">))</span> <span class="k">else</span> <span class="kc">None</span>
 
     <span class="k">def</span><span class="w"> </span><span class="nf">_skip_downstream_on_reject</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">context</span><span class="p">:</span> <span class="n">Context</span><span class="p">,</span> <span class="n">error</span><span class="p">:</span> <span class="n">HITLRejectException</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
-        <span class="bp">self</span><span class="o">.</span><span class="n">log</span><span class="o">.</span><span class="n">info</span><span class="p">(</span><span class="s2">"</span><span class="si">%s</span><span class="s2"> Skipping downstream tasks..."</span><span class="p">,</span> <span class="n">error</span><span class="p">)</span>
-        <span class="c1"># The record was finalized before the exception. On an unmapped task skip() hands the skip to</span>
-        <span class="c1"># the supervisor by raising; on a mapped one it records the skip in XCom and returns.</span>
+        <span class="c1"># The record was finalized before the exception.</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_clear_usage_budget</span><span class="p">(</span><span class="n">context</span><span class="p">)</span>
-        <span class="n">task</span> <span class="o">=</span> <span class="n">context</span><span class="p">[</span><span class="s2">"task"</span><span class="p">]</span>
-        <span class="n">tasks</span> <span class="o">=</span> <span class="p">(</span>
-            <span class="n">task</span><span class="o">.</span><span class="n">get_flat_relatives</span><span class="p">(</span><span class="n">upstream</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
-            <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">ignore_downstream_trigger_rules</span>
-            <span class="k">else</span> <span class="n">task</span><span class="o">.</span><span class="n">get_direct_relatives</span><span class="p">(</span><span class="n">upstream</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+        <span class="n">skip_downstream_on_reject</span><span class="p">(</span>
+            <span class="bp">self</span><span class="p">,</span> <span class="n">context</span><span class="p">,</span> <span class="n">error</span><span class="p">,</span> <span class="n">ignore_downstream_trigger_rules</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">ignore_downstream_trigger_rules</span>
         <span class="p">)</span>
-        <span class="bp">self</span><span class="o">.</span><span class="n">skip</span><span class="p">(</span><span class="n">ti</span><span class="o">=</span><span class="n">context</span><span class="p">[</span><span class="s2">"ti"</span><span class="p">],</span> <span class="n">tasks</span><span class="o">=</span><span class="p">(</span><span class="n">t</span> <span class="k">for</span> <span class="n">t</span> <span class="ow">in</span> <span class="n">tasks</span> <span class="k">if</span> <span class="ow">not</span> <span class="n">t</span><span class="o">.</span><span class="n">is_teardown</span><span class="p">))</span>
 
     <span class="k">def</span><span class="w"> </span><span class="nf">_push_xcom</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">context</span><span class="p">:</span> <span class="n">Context</span><span class="p">,</span> <span class="n">key</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">value</span><span class="p">:</span> <span class="n">Any</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
 <span class="w">        </span><span class="sd">"""Push ``value`` under ``key`` on XCom, honoring ``do_xcom_push`` and a missing task instance."""</span>
@@ -1702,6 +1719,6 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
         <script src="../../../../../../_static/copybutton.js?v=f281be69"></script>
         <script src="../../../../../../_static/js/globaltoc.js?v=32f50df6"></script>
         <script src="../../../../../../_static/js/search.js"></script>
-        <script src="../../../../../../_static/design-tabs.js?v=f930bc37"></script>
+        <script data-sd-tabs-storage-prefix="sphinx-design-tab-id-" src="../../../../../../_static/design-tabs.js?v=fcb327ea"></script>
 </body>
 </html>

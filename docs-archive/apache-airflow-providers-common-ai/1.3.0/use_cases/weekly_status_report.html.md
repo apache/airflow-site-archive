@@ -22,7 +22,7 @@ public, and solves the job a second way with one autonomous agent for comparison
   the correction step has something exact to act on.
 * [Human in the Loop (HITL) Operators](https://airflow.apache.org/docs/apache-airflow-providers-standard/stable/operators/hitl.html) -- `ApprovalOperator` before the
   report goes out.
-* [Agent Skills: AgentSkillsToolset](../toolsets/skills.html.md) -- the agent variant loads a `SKILL.md` bundle that tells it
+* [Agent Skills: AgentSkills](../toolsets/skills.html.md) -- the agent variant loads a `SKILL.md` bundle that tells it
   how to assess progress.
 
 ## Run it
@@ -47,7 +47,7 @@ note on [What you can build](index.html.md)).
 
 The validation output type and the step that applies it:
 
-Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_aip_progress_tracker.py`](https://github.com/apache/airflow/blob/providers-common-ai/1.3.0/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_aip_progress_tracker.py):
+Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_aip_progress_tracker.py`](https://github.com/apache/airflow/blob/ac8ec9a44fe4c2d3653edf588c1702f8309d55dc/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_aip_progress_tracker.py):
 
 ```python
 
@@ -71,7 +71,7 @@ class ValidationResult(BaseModel):
 
 ```
 
-Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_aip_progress_tracker.py`](https://github.com/apache/airflow/blob/providers-common-ai/1.3.0/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_aip_progress_tracker.py):
+Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_aip_progress_tracker.py`](https://github.com/apache/airflow/blob/ac8ec9a44fe4c2d3653edf588c1702f8309d55dc/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_aip_progress_tracker.py):
 
 ```python
     validate = LLMOperator(
@@ -100,7 +100,7 @@ Flag any claims not grounded in the evidence.
 
 The mapped analysis that feeds it:
 
-Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_aip_progress_tracker.py`](https://github.com/apache/airflow/blob/providers-common-ai/1.3.0/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_aip_progress_tracker.py):
+Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_aip_progress_tracker.py`](https://github.com/apache/airflow/blob/ac8ec9a44fe4c2d3653edf588c1702f8309d55dc/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_aip_progress_tracker.py):
 
 ```python
     analyses = LLMOperator.partial(
@@ -114,7 +114,7 @@ Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/
 ```
 
 The full Dag, evidence gathering included, is `example_aip_progress_tracker` in
-[example_aip_progress_tracker.py](https://github.com/apache/airflow/blob/providers-common-ai/1.3.0/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_aip_progress_tracker.py).
+[example_aip_progress_tracker.py](https://github.com/apache/airflow/blob/ac8ec9a44fe4c2d3653edf588c1702f8309d55dc/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_aip_progress_tracker.py).
 It is long because the evidence gathering is real.
 
 ## The agent variant
@@ -123,7 +123,7 @@ The same job as one operator call. The agent reads a skill that explains how to 
 proposal, gets the wiki and repository as tool functions, and decides its own order of
 work:
 
-Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_aip_progress_tracker.py`](https://github.com/apache/airflow/blob/providers-common-ai/1.3.0/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_aip_progress_tracker.py):
+Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_aip_progress_tracker.py`](https://github.com/apache/airflow/blob/ac8ec9a44fe4c2d3653edf588c1702f8309d55dc/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_aip_progress_tracker.py):
 
 ```python
     report = AgentOperator(
@@ -131,10 +131,8 @@ Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/
         llm_conn_id=LLM_CONN_ID,
         system_prompt=AGENT_SYSTEM_PROMPT,
         prompt="{{ ti.xcom_pull(task_ids='build_agent_prompt') }}",
-        toolsets=[
-            AgentSkillsToolset(sources=[SKILLS_DIR]),
-            aip_toolset,
-        ],
+        capabilities=[AgentSkills(sources=[SKILLS_DIR])],
+        toolsets=[aip_toolset],
         agent_params={"model_settings": {"temperature": 0, "max_tokens": 16_000}},
         usage_limits=UsageLimits(
             request_limit=30,

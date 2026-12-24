@@ -17,7 +17,7 @@
             <link rel="stylesheet" type="text/css" href="../../../../../_static/_gen/css/main-custom.min.css?v=63a05bb6" />
             <link rel="stylesheet" type="text/css" href="../../../../../_static/css/pagefind.css" />
             <link rel="stylesheet" type="text/css" href="../../../../../_static/graphviz.css?v=4ae1632d" />
-            <link rel="stylesheet" type="text/css" href="../../../../../_static/sphinx-design.min.css?v=95c83b7e" />
+            <link rel="stylesheet" type="text/css" href="../../../../../_static/sphinx-design.min.css?v=6a604523" />
             <link rel="stylesheet" type="text/css" href="../../../../../_static/custom.css?v=b9dc6846" />
             <link rel="index" title="Index" href="../../../../../genindex.html" />
             <link rel="search" title="Search" href="../../../../../search.html" />
@@ -366,7 +366,7 @@
 <div id="docs-version-selector" class="docs-version-selector sidebar__version-selector">
     <a class="dropdown-toggle" href="#" id="versionDropdown" role="button" data-bs-toggle="dropdown" aria-haspopup="true"
        aria-expanded="false">
-        <span class="version-label">Version: </span><span class="version">4.14.1</span>
+        <span class="version-label">Version: </span><span class="version">4.15.0</span>
     </a>
     <div class="dropdown-menu" aria-labelledby="versionDropdown">
         <div class="version-filter-wrapper">
@@ -413,6 +413,7 @@
 <ul>
 <li class="toctree-l1"><a class="reference internal" href="../../../../../connections.html">Connection types</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../../../../transfer/gcs_to_samba.html">GCSToSambaOperator types</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../../../../filesystems/index.html">Filesystems</a></li>
 </ul>
 <p class="caption" role="heading"><span class="caption-text">References</span></p>
 <ul>
@@ -480,7 +481,7 @@
 <div id="docs-version-selector" class="docs-version-selector sidebar__version-selector">
     <a class="dropdown-toggle" href="#" id="versionDropdown" role="button" data-bs-toggle="dropdown" aria-haspopup="true"
        aria-expanded="false">
-        <span class="version-label">Version: </span><span class="version">4.14.1</span>
+        <span class="version-label">Version: </span><span class="version">4.15.0</span>
     </a>
     <div class="dropdown-menu" aria-labelledby="versionDropdown">
         <div class="version-filter-wrapper">
@@ -527,6 +528,7 @@
 <ul>
 <li class="toctree-l1"><a class="reference internal" href="../../../../../connections.html">Connection types</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../../../../transfer/gcs_to_samba.html">GCSToSambaOperator types</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../../../../filesystems/index.html">Filesystems</a></li>
 </ul>
 <p class="caption" role="heading"><span class="caption-text">References</span></p>
 <ul>
@@ -844,7 +846,9 @@ window.PAGEFIND_PATH = '../../../../../_pagefind/pagefind.js';
                 <span class="p">)</span>
 
             <span class="n">prefix</span><span class="p">,</span> <span class="n">delimiter</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">source_object</span><span class="o">.</span><span class="n">split</span><span class="p">(</span><span class="n">WILDCARD</span><span class="p">,</span> <span class="mi">1</span><span class="p">)</span>
-            <span class="n">prefix_dirname</span> <span class="o">=</span> <span class="n">os</span><span class="o">.</span><span class="n">path</span><span class="o">.</span><span class="n">dirname</span><span class="p">(</span><span class="n">prefix</span><span class="p">)</span>
+            <span class="c1"># The GCS listing uses the prefix as given; the relative path is computed from its</span>
+            <span class="c1"># directory with "/" separators, so a backslash before the wildcard ends the directory.</span>
+            <span class="n">prefix_dirname</span> <span class="o">=</span> <span class="n">os</span><span class="o">.</span><span class="n">path</span><span class="o">.</span><span class="n">dirname</span><span class="p">(</span><span class="n">prefix</span><span class="o">.</span><span class="n">replace</span><span class="p">(</span><span class="s2">"</span><span class="se">\\</span><span class="s2">"</span><span class="p">,</span> <span class="s2">"/"</span><span class="p">))</span>
             <span class="n">objects</span> <span class="o">=</span> <span class="n">gcs_hook</span><span class="o">.</span><span class="n">list</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">source_bucket</span><span class="p">,</span> <span class="n">prefix</span><span class="o">=</span><span class="n">prefix</span><span class="p">,</span> <span class="n">delimiter</span><span class="o">=</span><span class="n">delimiter</span><span class="p">)</span>
             <span class="c1"># TODO: After deprecating delimiter and wildcards in source objects,</span>
             <span class="c1">#       remove the previous line and uncomment the following:</span>
@@ -867,17 +871,33 @@ window.PAGEFIND_PATH = '../../../../../_pagefind/pagefind.js';
 
 
     <span class="k">def</span><span class="w"> </span><span class="nf">_resolve_destination_path</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">source_object</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">prefix</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
+        <span class="c1"># The SMB client treats backslashes as path separators, the same as slashes. Use "/"</span>
+        <span class="c1"># for both inputs so the checks below split the path into the same components.</span>
+        <span class="n">source_object</span> <span class="o">=</span> <span class="n">source_object</span><span class="o">.</span><span class="n">replace</span><span class="p">(</span><span class="s2">"</span><span class="se">\\</span><span class="s2">"</span><span class="p">,</span> <span class="s2">"/"</span><span class="p">)</span>
+        <span class="n">destination_path</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">destination_path</span><span class="o">.</span><span class="n">replace</span><span class="p">(</span><span class="s2">"</span><span class="se">\\</span><span class="s2">"</span><span class="p">,</span> <span class="s2">"/"</span><span class="p">)</span>
+        <span class="k">if</span> <span class="n">destination_path</span><span class="o">.</span><span class="n">startswith</span><span class="p">(</span><span class="s2">"/"</span><span class="p">):</span>
+            <span class="c1"># POSIX normpath keeps exactly two leading slashes while commonpath collapses them.</span>
+            <span class="c1"># SambaHook strips leading slashes before joining the share path, so use one.</span>
+            <span class="n">destination_path</span> <span class="o">=</span> <span class="s2">"/"</span> <span class="o">+</span> <span class="n">destination_path</span><span class="o">.</span><span class="n">lstrip</span><span class="p">(</span><span class="s2">"/"</span><span class="p">)</span>
         <span class="k">if</span> <span class="ow">not</span> <span class="bp">self</span><span class="o">.</span><span class="n">keep_directory_structure</span><span class="p">:</span>
             <span class="k">if</span> <span class="n">prefix</span><span class="p">:</span>
-                <span class="n">source_object</span> <span class="o">=</span> <span class="n">os</span><span class="o">.</span><span class="n">path</span><span class="o">.</span><span class="n">relpath</span><span class="p">(</span><span class="n">source_object</span><span class="p">,</span> <span class="n">start</span><span class="o">=</span><span class="n">prefix</span><span class="p">)</span>
+                <span class="c1"># Normalize the prefix like the object name so the relative path is computed</span>
+                <span class="c1"># between paths that use the same separator.</span>
+                <span class="n">source_object</span> <span class="o">=</span> <span class="n">os</span><span class="o">.</span><span class="n">path</span><span class="o">.</span><span class="n">relpath</span><span class="p">(</span><span class="n">source_object</span><span class="p">,</span> <span class="n">start</span><span class="o">=</span><span class="n">prefix</span><span class="o">.</span><span class="n">replace</span><span class="p">(</span><span class="s2">"</span><span class="se">\\</span><span class="s2">"</span><span class="p">,</span> <span class="s2">"/"</span><span class="p">))</span>
             <span class="k">else</span><span class="p">:</span>
                 <span class="n">source_object</span> <span class="o">=</span> <span class="n">os</span><span class="o">.</span><span class="n">path</span><span class="o">.</span><span class="n">basename</span><span class="p">(</span><span class="n">source_object</span><span class="p">)</span>
         <span class="c1"># Source object names come from the GCS bucket and may contain ".." segments.</span>
         <span class="c1"># Normalize the joined path and make sure it stays within destination_path so a</span>
         <span class="c1"># crafted object name cannot resolve a write target outside the configured directory.</span>
-        <span class="n">resolved</span> <span class="o">=</span> <span class="n">os</span><span class="o">.</span><span class="n">path</span><span class="o">.</span><span class="n">normpath</span><span class="p">(</span><span class="n">os</span><span class="o">.</span><span class="n">path</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">destination_path</span><span class="p">,</span> <span class="n">source_object</span><span class="p">))</span>
-        <span class="n">base</span> <span class="o">=</span> <span class="n">os</span><span class="o">.</span><span class="n">path</span><span class="o">.</span><span class="n">normpath</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">destination_path</span><span class="p">)</span>
-        <span class="k">if</span> <span class="n">resolved</span> <span class="o">!=</span> <span class="n">base</span> <span class="ow">and</span> <span class="ow">not</span> <span class="n">resolved</span><span class="o">.</span><span class="n">startswith</span><span class="p">(</span><span class="n">base</span> <span class="o">+</span> <span class="n">os</span><span class="o">.</span><span class="n">sep</span><span class="p">):</span>
+        <span class="n">resolved</span> <span class="o">=</span> <span class="n">os</span><span class="o">.</span><span class="n">path</span><span class="o">.</span><span class="n">normpath</span><span class="p">(</span><span class="n">os</span><span class="o">.</span><span class="n">path</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">destination_path</span><span class="p">,</span> <span class="n">source_object</span><span class="p">))</span>
+        <span class="n">base</span> <span class="o">=</span> <span class="n">os</span><span class="o">.</span><span class="n">path</span><span class="o">.</span><span class="n">normpath</span><span class="p">(</span><span class="n">destination_path</span><span class="p">)</span>
+        <span class="k">try</span><span class="p">:</span>
+            <span class="c1"># commonpath also handles a share-root base ("/"), where base + os.sep would be "//".</span>
+            <span class="n">within_base</span> <span class="o">=</span> <span class="n">os</span><span class="o">.</span><span class="n">path</span><span class="o">.</span><span class="n">commonpath</span><span class="p">([</span><span class="n">base</span><span class="p">,</span> <span class="n">resolved</span><span class="p">])</span> <span class="o">==</span> <span class="n">base</span>
+        <span class="k">except</span> <span class="ne">ValueError</span><span class="p">:</span>
+            <span class="c1"># Raised when one path is absolute and the other relative.</span>
+            <span class="n">within_base</span> <span class="o">=</span> <span class="kc">False</span>
+        <span class="k">if</span> <span class="ow">not</span> <span class="n">within_base</span><span class="p">:</span>
             <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
                 <span class="sa">f</span><span class="s2">"Resolved destination path </span><span class="si">{</span><span class="n">resolved</span><span class="si">!r}</span><span class="s2"> is outside the configured "</span>
                 <span class="sa">f</span><span class="s2">"destination_path </span><span class="si">{</span><span class="n">base</span><span class="si">!r}</span><span class="s2">; refusing to write outside it."</span>
@@ -1174,13 +1194,13 @@ window.PAGEFIND_PATH = '../../../../../_pagefind/pagefind.js';
     <script src="../../../../../_static/_gen/external/js/jquery-3.4.1.min.js" integrity="sha256-CSXorXvZcTkaix6Yvo6HppcZGetbYMGWSFlBw8HfCJo=" crossorigin="anonymous"></script>
     <script src="../../../../../_static/_gen/external/js/popper-2.11.8.min.js"></script>
     <script src="../../../../../_static/_gen/external/js/bootstrap-5.3.3.min.js"></script>
-        <script src="../../../../../_static/documentation_options.js?v=2aa3d6d4"></script>
+        <script src="../../../../../_static/documentation_options.js?v=ff0e1894"></script>
         <script src="../../../../../_static/doctools.js?v=fd6eb6e6"></script>
         <script src="../../../../../_static/sphinx_highlight.js?v=6ffebe34"></script>
         <script src="../../../../../_static/clipboard.min.js?v=a7894cd8"></script>
         <script src="../../../../../_static/copybutton.js?v=f281be69"></script>
         <script src="../../../../../_static/js/globaltoc.js?v=32f50df6"></script>
         <script src="../../../../../_static/js/search.js"></script>
-        <script src="../../../../../_static/design-tabs.js?v=f930bc37"></script>
+        <script data-sd-tabs-storage-prefix="sphinx-design-tab-id-" src="../../../../../_static/design-tabs.js?v=fcb327ea"></script>
 </body>
 </html>

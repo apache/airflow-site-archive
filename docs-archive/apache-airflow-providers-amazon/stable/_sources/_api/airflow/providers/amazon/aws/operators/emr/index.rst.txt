@@ -29,9 +29,9 @@ Classes
 Module Contents
 ---------------
 
-.. py:class:: EmrAddStepsOperator(*, job_flow_id = None, job_flow_name = None, cluster_states = None, steps = None, wait_for_completion = False, waiter_delay = 30, waiter_max_attempts = 60, execution_role_arn = None, deferrable = conf.getboolean('operators', 'default_deferrable', fallback=False), openlineage_inject_parent_job_info = conf.getboolean('openlineage', 'spark_inject_parent_job_info', fallback=False), **kwargs)
+.. py:class:: EmrAddStepsOperator(*, job_flow_id = None, job_flow_name = None, cluster_states = None, steps = None, wait_for_completion = False, waiter_delay = 30, waiter_max_attempts = 60, execution_role_arn = None, deferrable = conf.getboolean('operators', 'default_deferrable', fallback=False), openlineage_inject_parent_job_info = conf.getboolean('openlineage', 'spark_inject_parent_job_info', fallback=False), durable = None, **kwargs)
 
-   Bases: :py:obj:`airflow.providers.amazon.aws.operators.base_aws.AwsBaseOperator`\ [\ :py:obj:`airflow.providers.amazon.aws.hooks.emr.EmrHook`\ ]
+   Bases: :py:obj:`airflow.providers.common.compat.sdk.ResumableJobMixin`, :py:obj:`airflow.providers.amazon.aws.operators.base_aws.AwsBaseOperator`\ [\ :py:obj:`airflow.providers.amazon.aws.hooks.emr.EmrHook`\ ]
 
 
    An operator that adds steps to an existing EMR job_flow.
@@ -67,9 +67,18 @@ Module Contents
    :param openlineage_inject_parent_job_info: If True, injects OpenLineage parent job information
        into Spark steps so the Spark job emits a ``parentRunFacet`` linking back to the Airflow task.
        Defaults to the ``openlineage.spark_inject_parent_job_info`` config value.
+   :param durable: If True (the default), the cluster id and step ids are persisted to the task state
+       store before waiting, and a retry reconnects to those steps instead of adding them again. It
+       applies only with ``wait_for_completion=True`` in synchronous mode, not to a deferrable run. It
+       needs Airflow 3.3 or later. On older versions the operator behaves as if ``durable=False``.
 
 
    .. py:attribute:: aws_hook_class
+
+
+   .. py:attribute:: external_id_key
+      :value: 'emr_add_steps'
+
 
 
    .. py:attribute:: template_fields
@@ -147,6 +156,53 @@ Module Contents
       as when rendering jinja templates.
 
       Refer to get_template_context for more context.
+
+
+
+   .. py:method:: submit_job(context)
+
+      Submit the job to the external system. Return its external ID.
+
+      The returned ID must not be ``None``, a ``None`` return is treated as
+      "no ID available" and the ID will not be persisted to task state.
+
+
+
+   .. py:method:: get_job_status(external_id, context)
+
+      Collapse the step states to the first failed state, ``RUNNING``, or ``COMPLETED``.
+
+      A failed step wins over running ones: waiting would raise on it anyway, so the retry starts over.
+
+
+
+   .. py:method:: is_job_active(status)
+
+      Return True if the job is still running and can be reconnected to.
+
+      ``status`` is a raw string returned by the external system — not an Airflow enum.
+      Its values are backend-specific (e.g. ``"RUNNING"``, ``"Pending"``, ``"ContainerCreating"``).
+
+
+
+   .. py:method:: is_job_succeeded(status)
+
+      Return True if the job completed successfully.
+
+      ``status`` is a raw string returned by the external system — not an Airflow enum.
+      Its values are backend-specific (e.g. ``"FINISHED"``, ``"Succeeded"``).
+
+
+
+   .. py:method:: poll_until_complete(external_id, context)
+
+      Block until the job reaches a terminal state. Raise on failure.
+
+
+
+   .. py:method:: get_job_result(external_id, context)
+
+      Return the job result after completion. Return None if not applicable.
 
 
 
@@ -876,14 +932,6 @@ Module Contents
 
    .. py:method:: execute(context)
 
-      Derive when creating an operator.
-
-      The main method to execute the task. Context is the same dictionary used
-      as when rendering jinja templates.
-
-      Refer to get_template_context for more context.
-
-
 
    .. py:method:: start_application_deferred(context, event = None)
 
@@ -891,7 +939,7 @@ Module Contents
    .. py:method:: execute_complete(context, event = None)
 
 
-.. py:class:: EmrServerlessStartJobOperator(application_id, execution_role_arn, job_driver, configuration_overrides = None, client_request_token = '', config = None, wait_for_completion = True, name = None, waiter_max_attempts = NOTSET, waiter_delay = NOTSET, deferrable = conf.getboolean('operators', 'default_deferrable', fallback=False), enable_application_ui_links = False, cancel_on_kill = True, openlineage_inject_parent_job_info = conf.getboolean('openlineage', 'spark_inject_parent_job_info', fallback=False), openlineage_inject_transport_info = conf.getboolean('openlineage', 'spark_inject_transport_info', fallback=False), **kwargs)
+.. py:class:: EmrServerlessStartJobOperator(application_id, execution_role_arn, job_driver, configuration_overrides = None, client_request_token = '', config = None, wait_for_completion = True, name = None, waiter_max_attempts = NOTSET, waiter_delay = NOTSET, deferrable = conf.getboolean('operators', 'default_deferrable', fallback=False), enable_application_ui_links = False, cancel_on_kill = True, openlineage_inject_parent_job_info = conf.getboolean('openlineage', 'spark_inject_parent_job_info', fallback=False), openlineage_inject_transport_info = conf.getboolean('openlineage', 'spark_inject_transport_info', fallback=False), flex_execution = None, **kwargs)
 
    Bases: :py:obj:`airflow.providers.amazon.aws.operators.base_aws.AwsBaseOperator`\ [\ :py:obj:`airflow.providers.amazon.aws.hooks.emr.EmrServerlessHook`\ ]
 
@@ -943,6 +991,12 @@ Module Contents
        into the EMR Serverless ``spark-defaults`` configuration so the Spark job sends OL events
        to the same backend as Airflow. Defaults to the
        ``openlineage.spark_inject_transport_info`` config value.
+   :param flex_execution: If True, the job run uses EMR Serverless Flex capacity. If not set,
+       ``flexExecution`` is not sent and the service default (Flex disabled) applies.
+       Requires ``botocore>=1.44.4``. If ``aiobotocore`` is installed (needed for
+       ``deferrable=True``), it may pin ``botocore`` below 1.44.4; in that case the parameter
+       is rejected as unknown until an ``aiobotocore`` release supporting ``botocore>=1.44.4``
+       is available.
 
 
    .. py:attribute:: aws_hook_class
@@ -1018,6 +1072,11 @@ Module Contents
 
 
    .. py:attribute:: openlineage_inject_transport_info
+
+
+   .. py:attribute:: flex_execution
+      :value: None
+
 
 
    .. py:attribute:: client_request_token

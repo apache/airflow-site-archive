@@ -17,7 +17,7 @@
             <link rel="stylesheet" type="text/css" href="../../../../../_static/_gen/css/main-custom.min.css?v=63a05bb6" />
             <link rel="stylesheet" type="text/css" href="../../../../../_static/css/pagefind.css" />
             <link rel="stylesheet" type="text/css" href="../../../../../_static/graphviz.css?v=4ae1632d" />
-            <link rel="stylesheet" type="text/css" href="../../../../../_static/sphinx-design.min.css?v=95c83b7e" />
+            <link rel="stylesheet" type="text/css" href="../../../../../_static/sphinx-design.min.css?v=6a604523" />
             <link rel="stylesheet" type="text/css" href="../../../../../_static/custom.css?v=b9dc6846" />
             <link rel="index" title="Index" href="../../../../../genindex.html" />
             <link rel="search" title="Search" href="../../../../../search.html" />
@@ -366,7 +366,7 @@
 <div id="docs-version-selector" class="docs-version-selector sidebar__version-selector">
     <a class="dropdown-toggle" href="#" id="versionDropdown" role="button" data-bs-toggle="dropdown" aria-haspopup="true"
        aria-expanded="false">
-        <span class="version-label">Version: </span><span class="version">1.22.1</span>
+        <span class="version-label">Version: </span><span class="version">1.23.0</span>
     </a>
     <div class="dropdown-menu" aria-labelledby="versionDropdown">
         <div class="version-filter-wrapper">
@@ -475,7 +475,7 @@
 <div id="docs-version-selector" class="docs-version-selector sidebar__version-selector">
     <a class="dropdown-toggle" href="#" id="versionDropdown" role="button" data-bs-toggle="dropdown" aria-haspopup="true"
        aria-expanded="false">
-        <span class="version-label">Version: </span><span class="version">1.22.1</span>
+        <span class="version-label">Version: </span><span class="version">1.23.0</span>
     </a>
     <div class="dropdown-menu" aria-labelledby="versionDropdown">
         <div class="version-filter-wrapper">
@@ -673,6 +673,7 @@ window.PAGEFIND_PATH = '../../../../../_pagefind/pagefind.js';
 
     <span class="kn">from</span><span class="w"> </span><span class="nn">sqlalchemy.orm</span><span class="w"> </span><span class="kn">import</span> <span class="n">Session</span>
 
+    <span class="kn">from</span><span class="w"> </span><span class="nn">airflow.providers.standard.utils.sensor_helper</span><span class="w"> </span><span class="kn">import</span> <span class="n">StatesByRunAndTask</span><span class="p">,</span> <span class="n">TaskStatesByRun</span>
     <span class="kn">from</span><span class="w"> </span><span class="nn">airflow.utils.state</span><span class="w"> </span><span class="kn">import</span> <span class="n">DagRunState</span>
 
 
@@ -783,25 +784,36 @@ window.PAGEFIND_PATH = '../../../../../_pagefind/pagefind.js';
     <span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">run</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">typing</span><span class="o">.</span><span class="n">AsyncIterator</span><span class="p">[</span><span class="n">TriggerEvent</span><span class="p">]:</span>
 <span class="w">        </span><span class="sd">"""Check periodically tasks, task group or dag status."""</span>
         <span class="k">if</span> <span class="n">AIRFLOW_V_3_0_PLUS</span><span class="p">:</span>
-            <span class="n">get_count_func</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_get_count_af_3</span>
             <span class="n">run_id_or_dates</span> <span class="o">=</span> <span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">run_ids</span> <span class="ow">or</span> <span class="bp">self</span><span class="o">.</span><span class="n">logical_dates</span><span class="p">)</span> <span class="ow">or</span> <span class="p">[]</span>
         <span class="k">else</span><span class="p">:</span>
-            <span class="n">get_count_func</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_get_count</span>
             <span class="n">run_id_or_dates</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">execution_dates</span> <span class="ow">or</span> <span class="p">[]</span>
 
+        <span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">get_count</span><span class="p">(</span>
+            <span class="n">states</span><span class="p">:</span> <span class="n">Collection</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span><span class="p">,</span>
+            <span class="n">task_states</span><span class="p">:</span> <span class="n">StatesByRunAndTask</span> <span class="o">|</span> <span class="n">TaskStatesByRun</span> <span class="o">|</span> <span class="kc">None</span><span class="p">,</span>
+            <span class="o">*</span><span class="p">,</span>
+            <span class="n">any_instance</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span>
+        <span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">int</span><span class="p">:</span>
+            <span class="k">if</span> <span class="n">AIRFLOW_V_3_0_PLUS</span><span class="p">:</span>
+                <span class="k">return</span> <span class="k">await</span> <span class="bp">self</span><span class="o">.</span><span class="n">_get_count_af_3</span><span class="p">(</span><span class="n">states</span><span class="p">,</span> <span class="n">any_instance</span><span class="o">=</span><span class="n">any_instance</span><span class="p">,</span> <span class="n">task_states</span><span class="o">=</span><span class="n">task_states</span><span class="p">)</span>
+            <span class="k">return</span> <span class="k">await</span> <span class="bp">self</span><span class="o">.</span><span class="n">_get_count</span><span class="p">(</span><span class="n">states</span><span class="p">)</span>
+
         <span class="k">while</span> <span class="kc">True</span><span class="p">:</span>
+            <span class="c1"># On Airflow 3 the task states are read once per poll, for the failed, skipped and allowed checks.</span>
+            <span class="n">task_states</span> <span class="o">=</span> <span class="k">await</span> <span class="bp">self</span><span class="o">.</span><span class="n">_read_task_states_af_3</span><span class="p">()</span> <span class="k">if</span> <span class="n">AIRFLOW_V_3_0_PLUS</span> <span class="k">else</span> <span class="kc">None</span>
+
             <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">failed_states</span><span class="p">:</span>
-                <span class="n">failed_count</span> <span class="o">=</span> <span class="k">await</span> <span class="n">get_count_func</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">failed_states</span><span class="p">)</span>
+                <span class="n">failed_count</span> <span class="o">=</span> <span class="k">await</span> <span class="n">get_count</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">failed_states</span><span class="p">,</span> <span class="n">task_states</span><span class="p">,</span> <span class="n">any_instance</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
                 <span class="k">if</span> <span class="n">failed_count</span> <span class="o">&gt;</span> <span class="mi">0</span><span class="p">:</span>
                     <span class="k">yield</span> <span class="n">TriggerEvent</span><span class="p">({</span><span class="s2">"status"</span><span class="p">:</span> <span class="s2">"failed"</span><span class="p">})</span>
                     <span class="k">return</span>
 
             <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">skipped_states</span><span class="p">:</span>
-                <span class="n">skipped_count</span> <span class="o">=</span> <span class="k">await</span> <span class="n">get_count_func</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">skipped_states</span><span class="p">)</span>
+                <span class="n">skipped_count</span> <span class="o">=</span> <span class="k">await</span> <span class="n">get_count</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">skipped_states</span><span class="p">,</span> <span class="n">task_states</span><span class="p">,</span> <span class="n">any_instance</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
                 <span class="k">if</span> <span class="n">skipped_count</span> <span class="o">&gt;</span> <span class="mi">0</span><span class="p">:</span>
                     <span class="k">yield</span> <span class="n">TriggerEvent</span><span class="p">({</span><span class="s2">"status"</span><span class="p">:</span> <span class="s2">"skipped"</span><span class="p">})</span>
                     <span class="k">return</span>
-            <span class="n">allowed_count</span> <span class="o">=</span> <span class="k">await</span> <span class="n">get_count_func</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">allowed_states</span><span class="p">)</span>
+            <span class="n">allowed_count</span> <span class="o">=</span> <span class="k">await</span> <span class="n">get_count</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">allowed_states</span><span class="p">,</span> <span class="n">task_states</span><span class="p">)</span>
 
             <span class="k">if</span> <span class="n">allowed_count</span> <span class="o">==</span> <span class="nb">len</span><span class="p">(</span><span class="n">run_id_or_dates</span><span class="p">):</span>
                 <span class="k">yield</span> <span class="n">TriggerEvent</span><span class="p">({</span><span class="s2">"status"</span><span class="p">:</span> <span class="s2">"success"</span><span class="p">})</span>
@@ -810,29 +822,75 @@ window.PAGEFIND_PATH = '../../../../../_pagefind/pagefind.js';
             <span class="k">await</span> <span class="n">asyncio</span><span class="o">.</span><span class="n">sleep</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">poke_interval</span><span class="p">)</span></div>
 
 
-    <span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">_get_count_af_3</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">states</span><span class="p">:</span> <span class="n">Collection</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">int</span><span class="p">:</span>
-        <span class="kn">from</span><span class="w"> </span><span class="nn">airflow.providers.standard.utils.sensor_helper</span><span class="w"> </span><span class="kn">import</span> <span class="n">_get_count_by_matched_states</span>
+    <span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">_read_task_states_af_3</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">StatesByRunAndTask</span> <span class="o">|</span> <span class="n">TaskStatesByRun</span> <span class="o">|</span> <span class="kc">None</span><span class="p">:</span>
+<span class="w">        </span><span class="sd">"""</span>
+<span class="sd">        Read the states of the external task instances, by run; None when waiting for whole Dag runs.</span>
+
+<span class="sd">        With ``external_task_ids`` the result is a ``StatesByRunAndTask``,</span>
+<span class="sd">        ``{run_id: {task_id: [state of each task instance]}}``: states per task instance rather than a count,</span>
+<span class="sd">        as a mapped task has one task instance per map index. Ids whose state keys could be confused</span>
+<span class="sd">        (``load`` and ``load_1``) are asked for in separate calls. With ``external_task_group_id`` it is the</span>
+<span class="sd">        ``get_task_states`` response as is, a ``TaskStatesByRun``, ``{run_id: {key: state}}``.</span>
+<span class="sd">        """</span>
+        <span class="kn">from</span><span class="w"> </span><span class="nn">airflow.providers.standard.utils.sensor_helper</span><span class="w"> </span><span class="kn">import</span> <span class="p">(</span>
+            <span class="n">_states_by_run_and_task</span><span class="p">,</span>
+            <span class="n">_unambiguous_task_id_groups</span><span class="p">,</span>
+        <span class="p">)</span>
         <span class="kn">from</span><span class="w"> </span><span class="nn">airflow.sdk.execution_time.task_runner</span><span class="w"> </span><span class="kn">import</span> <span class="n">RuntimeTaskInstance</span>
 
         <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">external_task_ids</span><span class="p">:</span>
-            <span class="n">count</span> <span class="o">=</span> <span class="k">await</span> <span class="n">sync_to_async</span><span class="p">(</span><span class="n">RuntimeTaskInstance</span><span class="o">.</span><span class="n">get_ti_count</span><span class="p">)(</span>
-                <span class="n">dag_id</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">external_dag_id</span><span class="p">,</span>
-                <span class="n">task_ids</span><span class="o">=</span><span class="nb">list</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">external_task_ids</span><span class="p">),</span>
-                <span class="n">logical_dates</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">logical_dates</span><span class="p">,</span>
-                <span class="n">run_ids</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">run_ids</span><span class="p">,</span>
-                <span class="n">states</span><span class="o">=</span><span class="nb">list</span><span class="p">(</span><span class="n">states</span><span class="p">)</span> <span class="k">if</span> <span class="n">states</span> <span class="k">else</span> <span class="kc">None</span><span class="p">,</span>
-            <span class="p">)</span>
-            <span class="k">return</span> <span class="nb">int</span><span class="p">(</span><span class="n">count</span> <span class="o">/</span> <span class="nb">len</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">external_task_ids</span><span class="p">))</span>
+            <span class="n">responses</span> <span class="o">=</span> <span class="p">[]</span>
+            <span class="k">for</span> <span class="n">group</span> <span class="ow">in</span> <span class="n">_unambiguous_task_id_groups</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">external_task_ids</span><span class="p">):</span>
+                <span class="n">response</span> <span class="o">=</span> <span class="k">await</span> <span class="n">sync_to_async</span><span class="p">(</span><span class="n">RuntimeTaskInstance</span><span class="o">.</span><span class="n">get_task_states</span><span class="p">)(</span>
+                    <span class="n">dag_id</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">external_dag_id</span><span class="p">,</span>
+                    <span class="n">task_ids</span><span class="o">=</span><span class="n">group</span><span class="p">,</span>
+                    <span class="n">logical_dates</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">logical_dates</span><span class="p">,</span>
+                    <span class="n">run_ids</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">run_ids</span><span class="p">,</span>
+                <span class="p">)</span>
+                <span class="n">responses</span><span class="o">.</span><span class="n">append</span><span class="p">((</span><span class="n">group</span><span class="p">,</span> <span class="n">response</span><span class="p">))</span>
+            <span class="k">return</span> <span class="n">_states_by_run_and_task</span><span class="p">(</span><span class="n">responses</span><span class="p">)</span>
         <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">external_task_group_id</span><span class="p">:</span>
-            <span class="n">run_id_task_state_map</span> <span class="o">=</span> <span class="k">await</span> <span class="n">sync_to_async</span><span class="p">(</span><span class="n">RuntimeTaskInstance</span><span class="o">.</span><span class="n">get_task_states</span><span class="p">)(</span>
+            <span class="k">return</span> <span class="k">await</span> <span class="n">sync_to_async</span><span class="p">(</span><span class="n">RuntimeTaskInstance</span><span class="o">.</span><span class="n">get_task_states</span><span class="p">)(</span>
                 <span class="n">dag_id</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">external_dag_id</span><span class="p">,</span>
                 <span class="n">task_group_id</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">external_task_group_id</span><span class="p">,</span>
                 <span class="n">logical_dates</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">logical_dates</span><span class="p">,</span>
                 <span class="n">run_ids</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">run_ids</span><span class="p">,</span>
             <span class="p">)</span>
+        <span class="k">return</span> <span class="kc">None</span>
+
+    <span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">_get_count_af_3</span><span class="p">(</span>
+        <span class="bp">self</span><span class="p">,</span>
+        <span class="n">states</span><span class="p">:</span> <span class="n">Collection</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span><span class="p">,</span>
+        <span class="o">*</span><span class="p">,</span>
+        <span class="n">any_instance</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span>
+        <span class="n">task_states</span><span class="p">:</span> <span class="n">StatesByRunAndTask</span> <span class="o">|</span> <span class="n">TaskStatesByRun</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">int</span><span class="p">:</span>
+<span class="w">        </span><span class="sd">"""</span>
+<span class="sd">        Return how many of the external runs match ``states``.</span>
+
+<span class="sd">        :param any_instance: count a run if any of its task instances is in ``states`` (failed and skipped</span>
+<span class="sd">            states) instead of only if all of them are; for ``external_task_ids`` and a task group.</span>
+<span class="sd">        :param task_states: the states ``_read_task_states_af_3`` returned for this poll, read when omitted:</span>
+<span class="sd">            a ``StatesByRunAndTask`` with ``external_task_ids``, the raw ``TaskStatesByRun`` with</span>
+<span class="sd">            ``external_task_group_id``.</span>
+<span class="sd">        """</span>
+        <span class="kn">from</span><span class="w"> </span><span class="nn">airflow.providers.standard.utils.sensor_helper</span><span class="w"> </span><span class="kn">import</span> <span class="p">(</span>
+            <span class="n">_count_runs_by_task_states</span><span class="p">,</span>
+            <span class="n">_get_count_by_matched_states</span><span class="p">,</span>
+        <span class="p">)</span>
+        <span class="kn">from</span><span class="w"> </span><span class="nn">airflow.sdk.execution_time.task_runner</span><span class="w"> </span><span class="kn">import</span> <span class="n">RuntimeTaskInstance</span>
+
+        <span class="k">if</span> <span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">external_task_ids</span> <span class="ow">or</span> <span class="bp">self</span><span class="o">.</span><span class="n">external_task_group_id</span><span class="p">)</span> <span class="ow">and</span> <span class="n">task_states</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="n">task_states</span> <span class="o">=</span> <span class="k">await</span> <span class="bp">self</span><span class="o">.</span><span class="n">_read_task_states_af_3</span><span class="p">()</span>
+        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">external_task_ids</span><span class="p">:</span>
+            <span class="k">return</span> <span class="n">_count_runs_by_task_states</span><span class="p">(</span>
+                <span class="n">task_states</span> <span class="ow">or</span> <span class="p">{},</span> <span class="bp">self</span><span class="o">.</span><span class="n">external_task_ids</span><span class="p">,</span> <span class="n">states</span><span class="p">,</span> <span class="n">any_instance</span><span class="o">=</span><span class="n">any_instance</span>
+            <span class="p">)</span>
+        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">external_task_group_id</span><span class="p">:</span>
             <span class="n">count</span> <span class="o">=</span> <span class="k">await</span> <span class="n">sync_to_async</span><span class="p">(</span><span class="n">_get_count_by_matched_states</span><span class="p">)(</span>
-                <span class="n">run_id_task_state_map</span><span class="o">=</span><span class="n">run_id_task_state_map</span><span class="p">,</span>
+                <span class="n">run_id_task_state_map</span><span class="o">=</span><span class="n">task_states</span> <span class="ow">or</span> <span class="p">{},</span>
                 <span class="n">states</span><span class="o">=</span><span class="n">states</span> <span class="ow">or</span> <span class="p">[],</span>
+                <span class="n">any_instance</span><span class="o">=</span><span class="n">any_instance</span><span class="p">,</span>
             <span class="p">)</span>
             <span class="k">return</span> <span class="n">count</span>
         <span class="n">count</span> <span class="o">=</span> <span class="k">await</span> <span class="n">sync_to_async</span><span class="p">(</span><span class="n">RuntimeTaskInstance</span><span class="o">.</span><span class="n">get_dr_count</span><span class="p">)(</span>
@@ -1257,13 +1315,13 @@ window.PAGEFIND_PATH = '../../../../../_pagefind/pagefind.js';
     <script src="../../../../../_static/_gen/external/js/jquery-3.4.1.min.js" integrity="sha256-CSXorXvZcTkaix6Yvo6HppcZGetbYMGWSFlBw8HfCJo=" crossorigin="anonymous"></script>
     <script src="../../../../../_static/_gen/external/js/popper-2.11.8.min.js"></script>
     <script src="../../../../../_static/_gen/external/js/bootstrap-5.3.3.min.js"></script>
-        <script src="../../../../../_static/documentation_options.js?v=6dbce55c"></script>
+        <script src="../../../../../_static/documentation_options.js?v=b8112b1c"></script>
         <script src="../../../../../_static/doctools.js?v=fd6eb6e6"></script>
         <script src="../../../../../_static/sphinx_highlight.js?v=6ffebe34"></script>
         <script src="../../../../../_static/clipboard.min.js?v=a7894cd8"></script>
         <script src="../../../../../_static/copybutton.js?v=f281be69"></script>
         <script src="../../../../../_static/js/globaltoc.js?v=32f50df6"></script>
         <script src="../../../../../_static/js/search.js"></script>
-        <script src="../../../../../_static/design-tabs.js?v=f930bc37"></script>
+        <script data-sd-tabs-storage-prefix="sphinx-design-tab-id-" src="../../../../../_static/design-tabs.js?v=fcb327ea"></script>
 </body>
 </html>

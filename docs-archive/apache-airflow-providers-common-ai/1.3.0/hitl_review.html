@@ -20,7 +20,7 @@
             <link rel="stylesheet" type="text/css" href="_static/_gen/css/main-custom.min.css?v=63a05bb6" />
             <link rel="stylesheet" type="text/css" href="_static/css/pagefind.css" />
             <link rel="stylesheet" type="text/css" href="_static/graphviz.css?v=4ae1632d" />
-            <link rel="stylesheet" type="text/css" href="_static/sphinx-design.min.css?v=95c83b7e" />
+            <link rel="stylesheet" type="text/css" href="_static/sphinx-design.min.css?v=6a604523" />
             <link rel="stylesheet" type="text/css" href="_static/custom.css?v=b9dc6846" />
             <link rel="index" title="Index" href="genindex.html" />
             <link rel="search" title="Search" href="search.html" />
@@ -789,10 +789,10 @@ each round parks the task and the reviewer’s answer schedules it again:</p>
 <p>On Airflow 3.1 and 3.2 the operator stays running and polls the
 <code class="docutils literal notranslate"><span class="pre">airflow_hitl_review_human_action</span></code> XCom instead of parking.</p>
 <p>The reviewer’s answer resolves to one of five outcomes:</p>
-<a class="mermaid-diagram" href="_images/mermaid-2d8b8d46a6623ce8ac8ab117655355f4807542b2.svg" title="Open the diagram at full size" style="display: block; cursor: zoom-in"><object data="_images/mermaid-2d8b8d46a6623ce8ac8ab117655355f4807542b2.svg" type="image/svg+xml" style="display: block; max-width: 100%; height: auto; pointer-events: none"><p class="warning">flowchart TD
+<a class="mermaid-diagram" href="_images/mermaid-3310d9583c248a923627f038ad63a7c7efc26eb6.svg" title="Open the diagram at full size" style="display: block; cursor: zoom-in"><object data="_images/mermaid-3310d9583c248a923627f038ad63a7c7efc26eb6.svg" type="image/svg+xml" style="display: block; max-width: 100%; height: auto; pointer-events: none"><p class="warning">flowchart TD
     A[Read human_action] --&gt; B{action}
     B --&gt;|approve| C[Return output]
-    B --&gt;|reject| D[Raise HITLRejectException]
+    B --&gt;|reject| D[&quot;Raise HITLRejectException,&lt;br/&gt;or skip downstream with fail_on_reject=False&quot;]
     B --&gt;|changes_requested| E[regenerate_with_feedback]
     E --&gt; F[&quot;Push agent_output_N&lt;br/&gt;status: pending_review&quot;]
     F -.loop.-&gt; A
@@ -837,6 +837,18 @@ action XCom fails 10 times in a row.</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">hitl_poll_interval</span></code>: Seconds between XCom polls while waiting for a
 human response on Airflow 3.1 and 3.2. Not used on Airflow 3.3+, where the
 task parks instead. Default <code class="docutils literal notranslate"><span class="pre">10</span></code>.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">hitl_assigned_users</span></code>: Users allowed to answer the review, as
+<code class="docutils literal notranslate"><span class="pre">{&quot;id&quot;:</span> <span class="pre">...,</span> <span class="pre">&quot;name&quot;:</span> <span class="pre">...}</span></code> dicts where <code class="docutils literal notranslate"><span class="pre">id</span></code> is the auth manager’s user id.
+The chat UI and the Required Actions page refuse (403) an answer from any other
+user. <code class="docutils literal notranslate"><span class="pre">None</span></code> (default) lets any user with the permission respond. On Airflow
+3.3 the list is fixed when the review is first created; on 3.4+ a cleared or
+retried task replaces it. Needs Airflow 3.3+.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">fail_on_reject</span></code>: If <code class="docutils literal notranslate"><span class="pre">False</span></code>, a rejected review skips the direct downstream
+tasks except teardowns and the task succeeds, as <code class="docutils literal notranslate"><span class="pre">ApprovalOperator</span></code> does.
+Default <code class="docutils literal notranslate"><span class="pre">True</span></code>: a rejection fails the task.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">ignore_downstream_trigger_rules</span></code>: If <code class="docutils literal notranslate"><span class="pre">True</span></code>, a rejection that does not fail
+the task skips every downstream task except teardowns rather than only the
+direct ones. Default <code class="docutils literal notranslate"><span class="pre">False</span></code>.</p></li>
 </ul>
 <p><strong>Accessing the chat UI</strong>: The chat loads as a React plugin on the task
 instance page. Use the <strong>HITL Review</strong> extra link on the task instance, or
@@ -898,6 +910,8 @@ The attempt that ended logs:</p>
 <div class="highlight-text notranslate"><div class="highlight"><pre><span></span>The review ended without an approved output; a retry asks the model again for the first output and starts the review over.
 </pre></div>
 </div>
+<p>A rejection with <code class="docutils literal notranslate"><span class="pre">fail_on_reject=False</span></code> does not fail the task, so it deletes the journal as
+an approval does.</p>
 <p>When the reviewer approves, the task deletes the journal and the recorded feedback. A clear
 that deletes the task’s state (<a class="reference internal" href="durable_execution.html#durable-clear"><span class="std std-ref">Clearing a task</span></a>) starts the agent and the review over.</p>
 <p>On Airflow 3.1 and 3.2, where the review polls instead of parking and durable execution
@@ -1048,7 +1062,8 @@ status returns to <code class="docutils literal notranslate"><span class="pre">p
 <li><p><strong>approved</strong> / <strong>rejected</strong>: Terminal. The review has ended.</p></li>
 </ul>
 <p>On Airflow 3.3+ the plugin also refuses (409) an action when the task’s request for
-the round has already been answered, for example on the Required Actions page.</p>
+the round has already been answered, for example on the Required Actions page. It
+also refuses (403) an action from a user that <code class="docutils literal notranslate"><span class="pre">hitl_assigned_users</span></code> does not name.</p>
 </section>
 </section>
 <section id="chat-ui">
@@ -1379,6 +1394,6 @@ The UI:</p>
         <script src="_static/copybutton.js?v=f281be69"></script>
         <script src="_static/js/globaltoc.js?v=32f50df6"></script>
         <script src="_static/js/search.js"></script>
-        <script src="_static/design-tabs.js?v=f930bc37"></script>
+        <script data-sd-tabs-storage-prefix="sphinx-design-tab-id-" src="_static/design-tabs.js?v=fcb327ea"></script>
 </body>
 </html>

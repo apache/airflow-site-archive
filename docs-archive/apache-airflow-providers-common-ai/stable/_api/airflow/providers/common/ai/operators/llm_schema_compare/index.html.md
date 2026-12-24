@@ -159,6 +159,13 @@ Severity levels:
 
 </details>
 
+#### build_agent()
+
+Build the agent this task runs.
+
+Reads the schemas of the tables being compared to build the system prompt, so it
+needs the database connections, as `execute` does.
+
 #### execute(context)
 
 Derive when creating an operator.

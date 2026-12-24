@@ -10,6 +10,8 @@
 
 ### airflow.providers.common.ai.mixins.approval.log
 
+### airflow.providers.common.ai.mixins.approval.TOOL_APPROVAL_TIMEOUT_DENIAL *= 'No reviewer answered within the approval timeout, so this call was not run.'*
+
 ### airflow.providers.common.ai.mixins.approval.normalize_assigned_users(value, \*, param)
 
 Return *value* as a list of `{'id': str, 'name': str}` users.
@@ -17,6 +19,18 @@ Return *value* as a list of `{'id': str, 'name': str}` users.
 Accepts `None`, a single user dict, or an iterable of them, and raises `TypeError`
 naming *param* for anything else, so a malformed list fails when the Dag is parsed
 rather than when the task first asks for a review.
+
+### airflow.providers.common.ai.mixins.approval.validate_tool_approval_timeout(timeout, on_timeout)
+
+Raise `ValueError` when `tool_approval_timeout` and `on_tool_approval_timeout` cannot work together.
+
+### airflow.providers.common.ai.mixins.approval.skip_downstream_on_reject(operator, context, error, \*, ignore_downstream_trigger_rules)
+
+Skip the downstream tasks of a rejected review, except teardowns.
+
+Skips every downstream task with *ignore_downstream_trigger_rules*, else only the direct ones.
+On an unmapped task `skip()` hands the skip to the supervisor by raising; on a mapped one it
+records the skip in XCom and returns.
 
 ### *class* airflow.providers.common.ai.mixins.approval.DeferForApprovalProtocol
 
@@ -85,16 +99,25 @@ Operators that use this mixin must set the following attributes:
 - `require_approval` (`bool`)
 - `allow_modifications` (`bool`)
 - `approval_timeout` (`timedelta | None`)
-- `on_approval_timeout` (`Literal["fail", "approve", "reject"]`)
-- `approval_notifiers` (`Sequence[BaseNotifier]`)
-- `approval_assigned_users` (`list[HITLUser]`)
 - `prompt` (`str` or `Sequence[UserContent]`)
+
+These attributes are optional:
+
+- `on_approval_timeout` (`Literal["fail", "approve", "reject"]`), default `"fail"`
+- `approval_notifiers` (`Sequence[BaseNotifier]`), default empty
+- `approval_assigned_users` (`list[HITLUser]`), default empty
 
 #### APPROVE *= 'Approve'*
 
 #### REJECT *= 'Reject'*
 
 #### TIMEOUT_DEFAULTS *: ClassVar[[dict](https://docs.python.org/3/builtins/stdtypes.html#dict)[[str](https://docs.python.org/3/builtins/stdtypes.html#str), [list](https://docs.python.org/3/builtins/stdtypes.html#list)[[str](https://docs.python.org/3/builtins/stdtypes.html#str)]]]*
+
+#### on_approval_timeout *: Literal['fail', 'approve', 'reject']* *= 'fail'*
+
+#### approval_notifiers *: [collections.abc.Sequence](https://docs.python.org/3/library/collections.abc.html#collections.abc.Sequence)[airflow.providers.common.compat.notifier.BaseNotifier]* *= ()*
+
+#### approval_assigned_users *: [list](https://docs.python.org/3/builtins/stdtypes.html#list)[airflow.sdk.execution_time.hitl.HITLUser]* *= []*
 
 #### validate_approval_prompt()
 

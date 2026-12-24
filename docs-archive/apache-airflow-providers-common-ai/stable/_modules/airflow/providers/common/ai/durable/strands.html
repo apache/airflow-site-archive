@@ -17,7 +17,7 @@
             <link rel="stylesheet" type="text/css" href="../../../../../../_static/_gen/css/main-custom.min.css?v=63a05bb6" />
             <link rel="stylesheet" type="text/css" href="../../../../../../_static/css/pagefind.css" />
             <link rel="stylesheet" type="text/css" href="../../../../../../_static/graphviz.css?v=4ae1632d" />
-            <link rel="stylesheet" type="text/css" href="../../../../../../_static/sphinx-design.min.css?v=95c83b7e" />
+            <link rel="stylesheet" type="text/css" href="../../../../../../_static/sphinx-design.min.css?v=6a604523" />
             <link rel="stylesheet" type="text/css" href="../../../../../../_static/custom.css?v=b9dc6846" />
             <link rel="index" title="Index" href="../../../../../../genindex.html" />
             <link rel="search" title="Search" href="../../../../../../search.html" />
@@ -726,6 +726,7 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
     <span class="k">raise</span> <span class="n">AirflowOptionalProviderFeatureException</span><span class="p">(</span><span class="n">e</span><span class="p">)</span>
 
 <span class="kn">from</span><span class="w"> </span><span class="nn">airflow.providers.common.ai.batch.state</span><span class="w"> </span><span class="kn">import</span> <span class="n">compute_identity_key_for_context</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">airflow.providers.common.ai.exceptions</span><span class="w"> </span><span class="kn">import</span> <span class="n">UnsupportedToolDeferralError</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">airflow.providers.common.ai.utils.coroutines</span><span class="w"> </span><span class="kn">import</span> <span class="n">run_coroutine_sync</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">airflow.providers.common.ai.utils.task_logger</span><span class="w"> </span><span class="kn">import</span> <span class="n">get_task_logger</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">airflow.providers.common.compat.version_compat</span><span class="w"> </span><span class="kn">import</span> <span class="n">AIRFLOW_V_3_3_PLUS</span>
@@ -782,9 +783,11 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
 <span class="sd">    conversation is saved, together with where the agent paused, before the agent carries</span>
 <span class="sd">    on. When the task fails and Airflow retries it, the agent is rebuilt from the last</span>
 <span class="sd">    pause, so the model calls and tool calls of the cycles before it do not run again.</span>
-<span class="sd">    Once the agent stops for any other reason, such as its final answer, an interrupt or</span>
-<span class="sd">    a cancellation, what was saved is deleted, so clearing the task later starts the</span>
-<span class="sd">    agent over. :ref:`howto/frameworks:strands-durable` describes what a retry runs again.</span>
+<span class="sd">    Once the agent stops for any other reason, such as its final answer or a cancellation,</span>
+<span class="sd">    what was saved is deleted, so clearing the task later starts the agent over. An agent</span>
+<span class="sd">    that stops at an interrupt fails the task instead, keeping what was saved, so clearing</span>
+<span class="sd">    the task with its task state kept resumes from the last pause.</span>
+<span class="sd">    :ref:`howto/frameworks:strands-durable` describes what a retry runs again.</span>
 
 <span class="sd">    Pass a function that builds the agent, such as ``functools.partial(Agent, ...)``:</span>
 
@@ -823,6 +826,8 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
 <span class="sd">        earlier tries.</span>
 <span class="sd">    :raises ValueError: If the agent's model keeps the conversation server-side</span>
 <span class="sd">        (``model.stateful``), since Strands drops a restored conversation for it.</span>
+<span class="sd">    :raises UnsupportedToolDeferralError: When the agent stops at an interrupt, which nothing</span>
+<span class="sd">        in the task can answer. The task fails without retrying.</span>
 <span class="sd">    """</span>
     <span class="n">context</span> <span class="o">=</span> <span class="n">get_current_context</span><span class="p">()</span>
     <span class="k">if</span> <span class="n">storage</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
@@ -870,6 +875,10 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
         <span class="n">log</span><span class="o">.</span><span class="n">debug</span><span class="p">(</span><span class="s2">"Saved a Strands checkpoint"</span><span class="p">,</span> <span class="n">session_id</span><span class="o">=</span><span class="n">session_id</span><span class="p">,</span> <span class="o">**</span><span class="n">checkpoint</span><span class="p">)</span>
         <span class="n">result</span> <span class="o">=</span> <span class="n">agent</span><span class="p">(</span><span class="n">_build_checkpoint_resume</span><span class="p">(</span><span class="n">checkpoint</span><span class="p">))</span>
 
+    <span class="k">if</span> <span class="n">result</span><span class="o">.</span><span class="n">stop_reason</span> <span class="o">==</span> <span class="s2">"interrupt"</span><span class="p">:</span>
+        <span class="c1"># Before the delete below, so that clearing the task resumes from the last pause.</span>
+        <span class="k">raise</span> <span class="n">UnsupportedToolDeferralError</span><span class="p">(</span><span class="n">_build_interrupt_message</span><span class="p">(</span><span class="n">result</span><span class="p">))</span>
+
     <span class="k">try</span><span class="p">:</span>
         <span class="n">run_coroutine_sync</span><span class="p">(</span><span class="n">session_manager</span><span class="o">.</span><span class="n">delete_session</span><span class="p">())</span>
     <span class="k">except</span> <span class="ne">Exception</span><span class="p">:</span>
@@ -894,6 +903,17 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
             <span class="s2">"server-side (model.stateful): Strands drops a restored conversation for it."</span>
         <span class="p">)</span>
     <span class="k">return</span> <span class="n">session_manager</span><span class="p">,</span> <span class="n">agent</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_build_interrupt_message</span><span class="p">(</span><span class="n">result</span><span class="p">:</span> <span class="n">AgentResult</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
+    <span class="c1"># Names only: a reason comes from the tool or hook and may carry sensitive data, and this message</span>
+    <span class="c1"># ends up in the task log.</span>
+    <span class="n">names</span> <span class="o">=</span> <span class="s2">", "</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="nb">sorted</span><span class="p">({</span><span class="n">interrupt</span><span class="o">.</span><span class="n">name</span> <span class="k">for</span> <span class="n">interrupt</span> <span class="ow">in</span> <span class="n">result</span><span class="o">.</span><span class="n">interrupts</span> <span class="ow">or</span> <span class="p">()}))</span>
+    <span class="k">return</span> <span class="p">(</span>
+        <span class="sa">f</span><span class="s2">"The agent stopped at an interrupt (</span><span class="si">{</span><span class="n">names</span><span class="si">}</span><span class="s2">) to wait for a response, and invoke_durably() "</span>
+        <span class="s2">"cannot resume an agent that waits for one. Remove the interrupt from the tool or hook, or "</span>
+        <span class="s2">"call the agent yourself and answer result.interrupts."</span>
+    <span class="p">)</span>
 
 
 <span class="k">def</span><span class="w"> </span><span class="nf">_build_fingerprint</span><span class="p">(</span><span class="n">prompt</span><span class="p">:</span> <span class="n">AgentInput</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
@@ -1169,6 +1189,6 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
         <script src="../../../../../../_static/copybutton.js?v=f281be69"></script>
         <script src="../../../../../../_static/js/globaltoc.js?v=32f50df6"></script>
         <script src="../../../../../../_static/js/search.js"></script>
-        <script src="../../../../../../_static/design-tabs.js?v=f930bc37"></script>
+        <script data-sd-tabs-storage-prefix="sphinx-design-tab-id-" src="../../../../../../_static/design-tabs.js?v=fcb327ea"></script>
 </body>
 </html>

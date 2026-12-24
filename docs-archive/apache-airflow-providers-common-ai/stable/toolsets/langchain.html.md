@@ -29,7 +29,7 @@ provides. It converts any pydantic-ai toolset -- including `SQLToolset`,
 `StructuredTool` objects, so a LangChain agent or chain can call Airflow's
 curated, connection-managed tools:
 
-Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_langchain_toolset_bridge.py`](https://github.com/apache/airflow/blob/providers-common-ai/1.3.0/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_langchain_toolset_bridge.py):
+Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_langchain_toolset_bridge.py`](https://github.com/apache/airflow/blob/ac8ec9a44fe4c2d3653edf588c1702f8309d55dc/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_langchain_toolset_bridge.py):
 
 ```python
 @dag(tags=["example"])

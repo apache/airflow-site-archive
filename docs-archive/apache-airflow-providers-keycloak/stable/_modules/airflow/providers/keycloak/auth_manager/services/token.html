@@ -17,7 +17,7 @@
             <link rel="stylesheet" type="text/css" href="../../../../../../_static/_gen/css/main-custom.min.css?v=63a05bb6" />
             <link rel="stylesheet" type="text/css" href="../../../../../../_static/css/pagefind.css" />
             <link rel="stylesheet" type="text/css" href="../../../../../../_static/graphviz.css?v=4ae1632d" />
-            <link rel="stylesheet" type="text/css" href="../../../../../../_static/sphinx-design.min.css?v=95c83b7e" />
+            <link rel="stylesheet" type="text/css" href="../../../../../../_static/sphinx-design.min.css?v=6a604523" />
             <link rel="stylesheet" type="text/css" href="../../../../../../_static/custom.css?v=b9dc6846" />
             <link rel="index" title="Index" href="../../../../../../genindex.html" />
             <link rel="search" title="Search" href="../../../../../../search.html" />
@@ -366,7 +366,7 @@
 <div id="docs-version-selector" class="docs-version-selector sidebar__version-selector">
     <a class="dropdown-toggle" href="#" id="versionDropdown" role="button" data-bs-toggle="dropdown" aria-haspopup="true"
        aria-expanded="false">
-        <span class="version-label">Version: </span><span class="version">0.14.0</span>
+        <span class="version-label">Version: </span><span class="version">0.15.0</span>
     </a>
     <div class="dropdown-menu" aria-labelledby="versionDropdown">
         <div class="version-filter-wrapper">
@@ -482,7 +482,7 @@
 <div id="docs-version-selector" class="docs-version-selector sidebar__version-selector">
     <a class="dropdown-toggle" href="#" id="versionDropdown" role="button" data-bs-toggle="dropdown" aria-haspopup="true"
        aria-expanded="false">
-        <span class="version-label">Version: </span><span class="version">0.14.0</span>
+        <span class="version-label">Version: </span><span class="version">0.15.0</span>
     </a>
     <div class="dropdown-menu" aria-labelledby="versionDropdown">
         <div class="version-filter-wrapper">
@@ -724,6 +724,12 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
     <span class="p">{</span><span class="s2">"authorization_pending"</span><span class="p">,</span> <span class="s2">"slow_down"</span><span class="p">,</span> <span class="s2">"access_denied"</span><span class="p">,</span> <span class="s2">"expired_token"</span><span class="p">}</span>
 <span class="p">)</span></div>
 
+<span class="c1"># Keycloak refused the client Airflow is configured with, so this fails for every user.</span>
+<span class="c1"># It answers ``unauthorized_client`` for a wrong client secret too, unlike RFC 6749 section 5.2.</span>
+<div class="viewcode-block" id="KEYCLOAK_CONFIG_ERRORS">
+<a class="viewcode-back" href="../../../../../../_api/airflow/providers/keycloak/auth_manager/services/token/index.html#airflow.providers.keycloak.auth_manager.services.token.KEYCLOAK_CONFIG_ERRORS">[docs]</a>
+<span class="n">KEYCLOAK_CONFIG_ERRORS</span> <span class="o">=</span> <span class="nb">frozenset</span><span class="p">({</span><span class="s2">"invalid_client"</span><span class="p">,</span> <span class="s2">"unauthorized_client"</span><span class="p">})</span></div>
+
 
 <div class="viewcode-block" id="log">
 <a class="viewcode-back" href="../../../../../../_api/airflow/providers/keycloak/auth_manager/services/token/index.html#airflow.providers.keycloak.auth_manager.services.token.log">[docs]</a>
@@ -750,7 +756,8 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
 <span class="w">    </span><span class="sd">"""</span>
 <span class="sd">    Raise a ``503`` instead of a Keycloak error that :func:`is_keycloak_outage` matches.</span>
 
-<span class="sd">    With ``rejected_detail``, any other Keycloak error becomes a ``403`` with that detail.</span>
+<span class="sd">    With ``rejected_detail``, any other Keycloak error becomes a ``403`` with that detail. It is logged</span>
+<span class="sd">    as an error when the configuration is at fault, and as a warning otherwise.</span>
 <span class="sd">    """</span>
     <span class="k">try</span><span class="p">:</span>
         <span class="k">yield</span>
@@ -759,6 +766,17 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
             <span class="k">raise</span> <span class="n">build_keycloak_unavailable_error</span><span class="p">(</span><span class="n">e</span><span class="p">)</span> <span class="kn">from</span><span class="w"> </span><span class="nn">e</span>
         <span class="k">if</span> <span class="n">rejected_detail</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
             <span class="k">raise</span>
+        <span class="n">oauth_error</span> <span class="o">=</span> <span class="n">_find_oauth_error</span><span class="p">(</span><span class="n">e</span><span class="p">)</span>
+        <span class="c1"># A wrong realm or server URL is a 404 without an OAuth error code.</span>
+        <span class="n">is_config_error</span> <span class="o">=</span> <span class="n">e</span><span class="o">.</span><span class="n">response_code</span> <span class="o">==</span> <span class="mi">404</span> <span class="ow">or</span> <span class="n">oauth_error</span> <span class="ow">in</span> <span class="n">KEYCLOAK_CONFIG_ERRORS</span>
+        <span class="n">log</span><span class="o">.</span><span class="n">log</span><span class="p">(</span>
+            <span class="n">logging</span><span class="o">.</span><span class="n">ERROR</span> <span class="k">if</span> <span class="n">is_config_error</span> <span class="k">else</span> <span class="n">logging</span><span class="o">.</span><span class="n">WARNING</span><span class="p">,</span>
+            <span class="s2">"Keycloak rejected the request (</span><span class="si">%s</span><span class="s2">, response code </span><span class="si">%s</span><span class="s2">, error </span><span class="si">%s</span><span class="s2">, description </span><span class="si">%s</span><span class="s2">)"</span><span class="p">,</span>
+            <span class="nb">type</span><span class="p">(</span><span class="n">e</span><span class="p">)</span><span class="o">.</span><span class="vm">__name__</span><span class="p">,</span>
+            <span class="n">e</span><span class="o">.</span><span class="n">response_code</span><span class="p">,</span>
+            <span class="n">oauth_error</span><span class="p">,</span>
+            <span class="n">_find_oauth_error</span><span class="p">(</span><span class="n">e</span><span class="p">,</span> <span class="s2">"error_description"</span><span class="p">),</span>
+        <span class="p">)</span>
         <span class="k">raise</span> <span class="n">HTTPException</span><span class="p">(</span><span class="n">status_code</span><span class="o">=</span><span class="n">status</span><span class="o">.</span><span class="n">HTTP_403_FORBIDDEN</span><span class="p">,</span> <span class="n">detail</span><span class="o">=</span><span class="n">rejected_detail</span><span class="p">)</span></div>
 
 
@@ -837,14 +855,11 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
 <span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
     <span class="n">client</span> <span class="o">=</span> <span class="n">KeycloakAuthManager</span><span class="o">.</span><span class="n">get_keycloak_client</span><span class="p">()</span>
 
+    <span class="c1"># Keycloak answers 400 for a disabled account whatever the password, so every refusal must look</span>
+    <span class="c1"># like a wrong password, or the status would tell which accounts exist and are disabled.</span>
+    <span class="k">with</span> <span class="n">translate_keycloak_outage</span><span class="p">(</span><span class="n">rejected_detail</span><span class="o">=</span><span class="s2">"Invalid credentials"</span><span class="p">):</span>
+        <span class="n">tokens</span> <span class="o">=</span> <span class="n">client</span><span class="o">.</span><span class="n">token</span><span class="p">(</span><span class="n">username</span><span class="p">,</span> <span class="n">password</span><span class="p">)</span>
     <span class="k">with</span> <span class="n">translate_keycloak_outage</span><span class="p">():</span>
-        <span class="k">try</span><span class="p">:</span>
-            <span class="n">tokens</span> <span class="o">=</span> <span class="n">client</span><span class="o">.</span><span class="n">token</span><span class="p">(</span><span class="n">username</span><span class="p">,</span> <span class="n">password</span><span class="p">)</span>
-        <span class="k">except</span> <span class="n">KeycloakAuthenticationError</span><span class="p">:</span>
-            <span class="k">raise</span> <span class="n">HTTPException</span><span class="p">(</span>
-                <span class="n">status_code</span><span class="o">=</span><span class="n">status</span><span class="o">.</span><span class="n">HTTP_403_FORBIDDEN</span><span class="p">,</span>
-                <span class="n">detail</span><span class="o">=</span><span class="s2">"Invalid credentials"</span><span class="p">,</span>
-            <span class="p">)</span>
         <span class="k">return</span> <span class="n">_create_api_jwt_from_keycloak_tokens</span><span class="p">(</span><span class="n">client</span><span class="p">,</span> <span class="n">tokens</span><span class="p">,</span> <span class="n">expiration_time_in_seconds</span><span class="p">)</span></div>
 
 
@@ -1013,14 +1028,14 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
         <span class="p">)</span>
 
 
-<span class="k">def</span><span class="w"> </span><span class="nf">_find_oauth_error</span><span class="p">(</span><span class="n">error</span><span class="p">:</span> <span class="n">KeycloakError</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span><span class="p">:</span>
-<span class="w">    </span><span class="sd">"""Return the RFC 6749 ``error`` code of a Keycloak error response, or ``None``."""</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">_find_oauth_error</span><span class="p">(</span><span class="n">error</span><span class="p">:</span> <span class="n">KeycloakError</span><span class="p">,</span> <span class="n">field</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"error"</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">"""Return an RFC 6749 ``field`` of a Keycloak error response, by default the code, or ``None``."""</span>
     <span class="k">try</span><span class="p">:</span>
         <span class="n">body</span> <span class="o">=</span> <span class="n">json</span><span class="o">.</span><span class="n">loads</span><span class="p">(</span><span class="n">error</span><span class="o">.</span><span class="n">response_body</span> <span class="ow">or</span> <span class="sa">b</span><span class="s2">""</span><span class="p">)</span>
     <span class="k">except</span> <span class="p">(</span><span class="ne">TypeError</span><span class="p">,</span> <span class="ne">ValueError</span><span class="p">):</span>
         <span class="k">return</span> <span class="kc">None</span>
-    <span class="n">code</span> <span class="o">=</span> <span class="n">body</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"error"</span><span class="p">)</span> <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">body</span><span class="p">,</span> <span class="nb">dict</span><span class="p">)</span> <span class="k">else</span> <span class="kc">None</span>
-    <span class="k">return</span> <span class="n">code</span> <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">code</span><span class="p">,</span> <span class="nb">str</span><span class="p">)</span> <span class="k">else</span> <span class="kc">None</span>
+    <span class="n">value</span> <span class="o">=</span> <span class="n">body</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">field</span><span class="p">)</span> <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">body</span><span class="p">,</span> <span class="nb">dict</span><span class="p">)</span> <span class="k">else</span> <span class="kc">None</span>
+    <span class="k">return</span> <span class="n">value</span> <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">value</span><span class="p">,</span> <span class="nb">str</span><span class="p">)</span> <span class="k">else</span> <span class="kc">None</span>
 
 
 <div class="viewcode-block" id="start_device_authorization">
@@ -1386,13 +1401,13 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
     <script src="../../../../../../_static/_gen/external/js/jquery-3.4.1.min.js" integrity="sha256-CSXorXvZcTkaix6Yvo6HppcZGetbYMGWSFlBw8HfCJo=" crossorigin="anonymous"></script>
     <script src="../../../../../../_static/_gen/external/js/popper-2.11.8.min.js"></script>
     <script src="../../../../../../_static/_gen/external/js/bootstrap-5.3.3.min.js"></script>
-        <script src="../../../../../../_static/documentation_options.js?v=9e420a66"></script>
+        <script src="../../../../../../_static/documentation_options.js?v=ef97403f"></script>
         <script src="../../../../../../_static/doctools.js?v=fd6eb6e6"></script>
         <script src="../../../../../../_static/sphinx_highlight.js?v=6ffebe34"></script>
         <script src="../../../../../../_static/clipboard.min.js?v=a7894cd8"></script>
         <script src="../../../../../../_static/copybutton.js?v=f281be69"></script>
         <script src="../../../../../../_static/js/globaltoc.js?v=32f50df6"></script>
         <script src="../../../../../../_static/js/search.js"></script>
-        <script src="../../../../../../_static/design-tabs.js?v=f930bc37"></script>
+        <script data-sd-tabs-storage-prefix="sphinx-design-tab-id-" src="../../../../../../_static/design-tabs.js?v=fcb327ea"></script>
 </body>
 </html>

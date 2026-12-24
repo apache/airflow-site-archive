@@ -17,12 +17,17 @@ no `retry_policy` either) has nothing to replay, so it runs as before. To decide
 [Durable execution with Strands](frameworks/strands.html.md#howto-frameworks-strands-durable); for an OpenAI Agents SDK agent, see
 [Durable execution](frameworks/openai_agents.html.md#howto-frameworks-openai-agents-durable).
 
+`LlamaIndexEmbeddingOperator` can resume too, but only with `durable=True`: a retry
+reuses the batches of vectors an earlier attempt finished instead of embedding them again
+([Embed documents: LlamaIndexEmbeddingOperator](operators/llamaindex_embedding.html.md#howto-operator-llamaindex-embedding)). It is off by default, since embedding again
+has no side effect to avoid, and the kept batches are large.
+
 ## When it is on
 
 An agent task needs nothing extra. This one retries up to three times, so on Airflow 3.3
 and later a retry replays what the failed attempt completed:
 
-Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_agent_durable.py`](https://github.com/apache/airflow/blob/providers-common-ai/1.3.0/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_agent_durable.py):
+Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_agent_durable.py`](https://github.com/apache/airflow/blob/ac8ec9a44fe4c2d3653edf588c1702f8309d55dc/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_agent_durable.py):
 
 ```python
 if SQLToolset is not None:
@@ -51,7 +56,7 @@ if SQLToolset is not None:
 
 The same holds for `@task.agent`:
 
-Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_agent_durable.py`](https://github.com/apache/airflow/blob/providers-common-ai/1.3.0/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_agent_durable.py):
+Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_agent_durable.py`](https://github.com/apache/airflow/blob/ac8ec9a44fe4c2d3653edf588c1702f8309d55dc/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_agent_durable.py):
 
 ```python
 if SQLToolset is not None:
@@ -101,7 +106,7 @@ durable execution was turned on, `on by default` or `durable=True`
 A pydantic-ai agent you build yourself in a plain `@task` takes the capability
 directly:
 
-Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_agent_durable.py`](https://github.com/apache/airflow/blob/providers-common-ai/1.3.0/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_agent_durable.py):
+Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_agent_durable.py`](https://github.com/apache/airflow/blob/ac8ec9a44fe4c2d3653edf588c1702f8309d55dc/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_agent_durable.py):
 
 ```python
 if SQLToolset is not None:
@@ -137,7 +142,7 @@ holds. When only some tools are like that, keep durable execution and
 [run those tools on every attempt](#durable-tool-opt-out). When the whole task is,
 pass `durable=False`:
 
-Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_agent_durable.py`](https://github.com/apache/airflow/blob/providers-common-ai/1.3.0/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_agent_durable.py):
+Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_agent_durable.py`](https://github.com/apache/airflow/blob/ac8ec9a44fe4c2d3653edf588c1702f8309d55dc/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_agent_durable.py):
 
 ```python
 def reserve_slot(day: str) -> str:
@@ -164,6 +169,11 @@ takes them. It also turns off `durable` on every resumable operator in the Dag, 
 `KubernetesPodOperator`, Spark, Databricks and Glue operators, which then submit a new job
 on every retry instead of reconnecting to the running one. Set `durable=False` on each
 agent task to leave those alone.
+
+`default_args={"durable": True}` turns on durable embedding for every
+`LlamaIndexEmbeddingOperator` in the Dag as well. Where there is nowhere to keep its
+batches, such as before Airflow 3.3 with no `[common.ai] durable_cache_path`, that task
+says so in its log and embeds without them instead of failing.
 
 <a id="durable-not-journaled"></a>
 
@@ -251,7 +261,7 @@ in the ids you leave out of a `FunctionToolset` and of a function that builds a 
 for each run passed in `toolsets` or `agent_params["toolsets"]`, and of a
 `FunctionToolset` held directly by a `Toolset` capability, so this agent needs none:
 
-Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_agent_durable.py`](https://github.com/apache/airflow/blob/providers-common-ai/1.3.0/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_agent_durable.py):
+Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_agent_durable.py`](https://github.com/apache/airflow/blob/ac8ec9a44fe4c2d3653edf588c1702f8309d55dc/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_agent_durable.py):
 
 ```python
 def get_order(order_id: int) -> dict[str, str]:
@@ -334,8 +344,9 @@ default.
 On **Airflow 3.3 and later** the journal is kept in the
 [task state store](https://airflow.apache.org/docs/apache-airflow/stable/core-concepts/task-state-store.html), scoped to the
 task instance. No configuration is needed. Each entry is a row in the Airflow metadata
-database; for agents with large model responses or tool results, set
-`[workers] state_store_backend` to offload the values to external storage instead.
+database; for agents with large model responses or tool results, and for durable
+embedding, set `[workers] state_store_backend` to offload the values to external storage
+instead.
 Without it, a step larger than `[state_store] max_value_storage_bytes` (64 KB by
 default) is still written to the database, and the task log warns that it exceeds the
 limit.
@@ -349,6 +360,11 @@ The journal holds one entry per step, under keys that start with
   is stored as `***`;
 - the run id the retries keep, the list of agent runs the task started, and a note per run
   of where an attempt failed.
+
+For `LlamaIndexEmbeddingOperator` with `durable=True`, it holds each finished batch of
+vectors under `__commonai_durable__embed_batch_0`, `__commonai_durable__embed_batch_1`
+and so on, and the most batches any attempt planned under
+`__commonai_durable__embed_batch_count`.
 
 With tool approval or HITL review, the reviewers' answers sit beside it under
 `common_ai_tool_approval_answers` and `common_ai_hitl_review_answers`
@@ -372,6 +388,7 @@ __commonai_durable__runs
 (`expires_at` is empty), and they are deleted:
 
 - when the agent run succeeds; with `enable_hitl_review`, when the reviewer approves;
+  for durable embedding, when the task succeeds;
 - on Airflow 3.4 and later, when the task instance is cleared without keeping its task
   state ([Clearing a task](#durable-clear));
 - with their Dag run, for example when `airflow db clean` purges it;
@@ -429,12 +446,22 @@ when the journal does not exist. This is treated as a storage read failure, so e
 the first task attempt fails. Read failures stop the attempt to avoid repeating
 completed LLM calls or tool operations when an existing journal cannot be read.
 They raise the original storage error, so Airflow retries them according to the
-task's configured retry policy.
+task's configured retry policy. Durable embedding is the exception, since embedding
+again is always safe: `LlamaIndexEmbeddingOperator` logs a warning and embeds
+without keeping any batch, so without `s3:ListBucket` every attempt runs as if
+`durable=False`.
 
 A corrupt journal also fails the task attempt and is left unchanged, but Airflow does
 not retry it. The `path` field on the `Durable: journal is corrupt` task-log warning
 names the file to inspect and restore before running the task again. Deleting it allows
-completed LLM calls and tool operations to run again.
+completed LLM calls and tool operations to run again. Durable embedding does not fail
+here either: after that warning, the task logs that it could not read the kept
+batches, embeds every batch without keeping any, and leaves the file as it is.
+
+The journal file of a task that fails on its last retry stays until that task instance
+later succeeds, for example after a clear: deleting its Dag run and the REST API reach
+only the task state store of Airflow 3.3 and later. Remove old files under
+`durable_cache_path` yourself.
 
 <a id="durable-replay"></a>
 
@@ -758,7 +785,7 @@ the attempt, such as a file in a temporary directory. Give such a tool the metad
 `{"airflow": False}`. For a tool in a toolset you do not build yourself, such as
 `SQLToolset`, select it by name with pydantic-ai's `SetToolMetadata` capability:
 
-Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_agent_durable.py`](https://github.com/apache/airflow/blob/providers-common-ai/1.3.0/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_agent_durable.py):
+Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_agent_durable.py`](https://github.com/apache/airflow/blob/ac8ec9a44fe4c2d3653edf588c1702f8309d55dc/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_agent_durable.py):
 
 ```python
 def today() -> str:

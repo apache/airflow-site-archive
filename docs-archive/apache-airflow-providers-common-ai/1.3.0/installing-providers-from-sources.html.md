@@ -21,7 +21,7 @@ and signatures of the packages. The packages are available via the
 
 The downloads are available at:
 
-* [Sources package for providers](https://www.apache.org/dyn/closer.lua/airflow/providers/apache_airflow_providers-2026-12-01-source.tar.gz) ([asc](https://downloads.apache.org/airflow/providers/apache_airflow_providers-2026-12-01-source.tar.gz.asc), [sha512](https://downloads.apache.org/airflow/providers/apache_airflow_providers-2026-12-01-source.tar.gz.sha512))
+* [Sources package for providers](https://www.apache.org/dyn/closer.lua/airflow/providers/apache_airflow_providers-2026-12-20-source.tar.gz) ([asc](https://downloads.apache.org/airflow/providers/apache_airflow_providers-2026-12-20-source.tar.gz.asc), [sha512](https://downloads.apache.org/airflow/providers/apache_airflow_providers-2026-12-20-source.tar.gz.sha512))
 * [Sdist package](https://www.apache.org/dyn/closer.lua/airflow/providers/apache-airflow-providers-common-ai-1.3.0.tar.gz) ([asc](https://downloads.apache.org/airflow/providers/apache-airflow-providers-common-ai-1.3.0.tar.gz.asc), [sha512](https://downloads.apache.org/airflow/providers/apache-airflow-providers-common-ai-1.3.0.tar.gz.sha512))
 * [Whl package](https://www.apache.org/dyn/closer.lua/airflow/providers/apache_airflow_providers_common_ai-1.3.0-py3-none-any.whl) ([asc](https://downloads.apache.org/airflow/providers/apache_airflow_providers_common_ai-1.3.0-py3-none-any.whl.asc), [sha512](https://downloads.apache.org/airflow/providers/apache_airflow_providers_common_ai-1.3.0-py3-none-any.whl.sha512))
 

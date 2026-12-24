@@ -20,7 +20,7 @@
             <link rel="stylesheet" type="text/css" href="../_static/_gen/css/main-custom.min.css?v=63a05bb6" />
             <link rel="stylesheet" type="text/css" href="../_static/css/pagefind.css" />
             <link rel="stylesheet" type="text/css" href="../_static/graphviz.css?v=4ae1632d" />
-            <link rel="stylesheet" type="text/css" href="../_static/sphinx-design.min.css?v=95c83b7e" />
+            <link rel="stylesheet" type="text/css" href="../_static/sphinx-design.min.css?v=6a604523" />
             <link rel="stylesheet" type="text/css" href="../_static/custom.css?v=b9dc6846" />
             <link rel="index" title="Index" href="../genindex.html" />
             <link rel="search" title="Search" href="../search.html" />
@@ -723,8 +723,8 @@ need structured text with metadata).</p>
 LangChain, or any other AI framework.</p>
 <section id="basic-usage">
 <h2>Basic usage<a class="headerlink" href="#basic-usage" title="Link to this heading">¶</a></h2>
-<p><code class="docutils literal notranslate"><span class="pre">.txt</span></code>, <code class="docutils literal notranslate"><span class="pre">.md</span></code>, <code class="docutils literal notranslate"><span class="pre">.csv</span></code>, <code class="docutils literal notranslate"><span class="pre">.json</span></code>, and <code class="docutils literal notranslate"><span class="pre">.jsonl</span></code> are handled with zero
-extra dependencies:</p>
+<p><code class="docutils literal notranslate"><span class="pre">.txt</span></code>, <code class="docutils literal notranslate"><span class="pre">.md</span></code>, <code class="docutils literal notranslate"><span class="pre">.csv</span></code>, <code class="docutils literal notranslate"><span class="pre">.json</span></code>, <code class="docutils literal notranslate"><span class="pre">.jsonl</span></code>, <code class="docutils literal notranslate"><span class="pre">.html</span></code> and <code class="docutils literal notranslate"><span class="pre">.htm</span></code> are handled
+with zero extra dependencies (HTML is described under <a class="reference internal" href="#html-parsing">HTML parsing</a> below):</p>
 <div class="example-block-wrapper compound">
 <p class="example-header example-header--with-button"><span class="example-title">airflow/providers/common/ai/example_dags/example_document_loader.py</span><a class="example-header-button viewcode-button reference internal" href="../_modules/airflow/providers/common/ai/example_dags/example_document_loader.html"><span class="viewcode-link">[source]</span></a></p>
 <div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="nd">@dag</span><span class="p">(</span><span class="n">schedule</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">tags</span><span class="o">=</span><span class="p">[</span><span class="s2">"example"</span><span class="p">])</span>
@@ -762,8 +762,22 @@ single line remains one document rather than being expanded, and
 <div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="n">pip</span> <span class="n">install</span> <span class="s2">"apache-airflow-providers-common-ai[pdf]"</span>
 </pre></div>
 </div>
-<p>Each page with extractable text becomes a separate document. Empty pages are
-skipped. <code class="docutils literal notranslate"><span class="pre">page_number</span></code> is included in the document metadata.</p>
+<p>Each page with extractable text becomes a separate document, with <code class="docutils literal notranslate"><span class="pre">page_number</span></code>
+and <code class="docutils literal notranslate"><span class="pre">has_text:</span> <span class="pre">True</span></code> in its metadata. <code class="docutils literal notranslate"><span class="pre">on_empty_page</span></code> decides what happens to a
+page with no text layer, such as a scanned page:</p>
+<ul class="simple">
+<li><p><code class="docutils literal notranslate"><span class="pre">&quot;skip&quot;</span></code> (default) leaves it out and lists it in a warning.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">&quot;keep&quot;</span></code> returns it with empty <code class="docutils literal notranslate"><span class="pre">text</span></code> and <code class="docutils literal notranslate"><span class="pre">has_text:</span> <span class="pre">False</span></code>, so a later task
+can OCR it, and lists it in a warning.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">&quot;fail&quot;</span></code> fails the task without retrying, since a retry reads the same pages.</p></li>
+</ul>
+<p>A page kept with <code class="docutils literal notranslate"><span class="pre">&quot;keep&quot;</span></code> has no text to embed. Before the output goes into
+<code class="docutils literal notranslate"><span class="pre">LlamaIndexEmbeddingOperator</span></code>, OCR those pages or filter them out. Otherwise each
+one becomes a chunk whose only content is its metadata, and it takes a <code class="docutils literal notranslate"><span class="pre">top_k</span></code>
+slot at retrieval. To filter them out:</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="p">[</span><span class="n">d</span> <span class="k">for</span> <span class="n">d</span> <span class="ow">in</span> <span class="n">docs</span> <span class="k">if</span> <span class="n">d</span><span class="p">[</span><span class="s2">"metadata"</span><span class="p">]</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"has_text"</span><span class="p">,</span> <span class="kc">True</span><span class="p">)]</span>
+</pre></div>
+</div>
 </section>
 <section id="docx-parsing">
 <h2>DOCX parsing<a class="headerlink" href="#docx-parsing" title="Link to this heading">¶</a></h2>
@@ -811,6 +825,48 @@ not included. For richer DOCX parsing, use a dedicated extraction tool
 <code class="docutils literal notranslate"><span class="pre">list[dict(text,</span> <span class="pre">metadata)]</span></code> shape.</p>
 </div>
 </section>
+<section id="html-parsing">
+<h2>HTML parsing<a class="headerlink" href="#html-parsing" title="Link to this heading">¶</a></h2>
+<p><code class="docutils literal notranslate"><span class="pre">.html</span></code> and <code class="docutils literal notranslate"><span class="pre">.htm</span></code> files are parsed with Python’s standard library, so no
+extra is needed. Each file becomes one document holding the text the page
+shows, in document order:</p>
+<ul class="simple">
+<li><p>Paragraphs, headings, list items and other block elements each start a new
+block, with a blank line between blocks, and <code class="docutils literal notranslate"><span class="pre">&lt;br&gt;</span></code> starts a new line.
+Other whitespace collapses to single spaces, except inside <code class="docutils literal notranslate"><span class="pre">&lt;pre&gt;</span></code>.
+Headings are not marked: they read as ordinary blocks.</p></li>
+<li><p>Each table row becomes one line, as in DOCX parsing, and rows with no text
+are skipped. Merged cells (<code class="docutils literal notranslate"><span class="pre">colspan</span></code>, <code class="docutils literal notranslate"><span class="pre">rowspan</span></code>) are not expanded, so a
+row has one cell per <code class="docutils literal notranslate"><span class="pre">&lt;td&gt;</span></code> or <code class="docutils literal notranslate"><span class="pre">&lt;th&gt;</span></code>. A table nested inside a cell is
+flattened into that cell, with <code class="docutils literal notranslate"><span class="pre">/</span></code> between its cells and <code class="docutils literal notranslate"><span class="pre">;</span></code> between its
+rows.</p></li>
+<li><p>Entities are decoded, so <code class="docutils literal notranslate"><span class="pre">Item&amp;#160;1A</span></code> reads <code class="docutils literal notranslate"><span class="pre">Item</span> <span class="pre">1A</span></code>.</p></li>
+<li><p>Content a browser would not show is left out: <code class="docutils literal notranslate"><span class="pre">&lt;head&gt;</span></code>, <code class="docutils literal notranslate"><span class="pre">&lt;script&gt;</span></code>,
+<code class="docutils literal notranslate"><span class="pre">&lt;style&gt;</span></code>, <code class="docutils literal notranslate"><span class="pre">&lt;template&gt;</span></code> and <code class="docutils literal notranslate"><span class="pre">&lt;noscript&gt;</span></code>, elements with the <code class="docutils literal notranslate"><span class="pre">hidden</span></code>
+attribute or <code class="docutils literal notranslate"><span class="pre">display:</span> <span class="pre">none</span></code> in their <code class="docutils literal notranslate"><span class="pre">style</span></code>, and the hidden header of an
+inline XBRL filing (<code class="docutils literal notranslate"><span class="pre">ix:header</span></code>), such as a 10-K on SEC EDGAR. Content
+hidden any other way, such as by a style sheet rule, <code class="docutils literal notranslate"><span class="pre">visibility:</span> <span class="pre">hidden</span></code>
+or a closed <code class="docutils literal notranslate"><span class="pre">&lt;details&gt;</span></code>, comes through.</p></li>
+<li><p>Missing end tags are closed where HTML implies them, as a browser does: a
+new <code class="docutils literal notranslate"><span class="pre">&lt;p&gt;</span></code>, <code class="docutils literal notranslate"><span class="pre">&lt;li&gt;</span></code>, <code class="docutils literal notranslate"><span class="pre">&lt;tr&gt;</span></code> or <code class="docutils literal notranslate"><span class="pre">&lt;td&gt;</span></code> closes the open one, without
+reaching into an enclosing list or table, and a page without a <code class="docutils literal notranslate"><span class="pre">&lt;body&gt;</span></code>
+tag shows what follows its head. So a hidden <code class="docutils literal notranslate"><span class="pre">&lt;p&gt;</span></code> without <code class="docutils literal notranslate"><span class="pre">&lt;/p&gt;</span></code> hides
+only its own text.</p></li>
+</ul>
+<div class="highlight-text notranslate"><div class="highlight"><pre><span></span>Item 1A. Risk Factors
+
+The Company's business can be affected by many factors.
+
+| Net sales | $ | 391,035 |
+</pre></div>
+</div>
+<p>The file is decoded with <code class="docutils literal notranslate"><span class="pre">encoding</span></code> (UTF-8 by default); a <code class="docutils literal notranslate"><span class="pre">&lt;meta</span> <span class="pre">charset&gt;</span></code>
+declaration is not read, and a leading byte-order mark is dropped. For HTML in
+a file with another extension, such as <code class="docutils literal notranslate"><span class="pre">.xhtml</span></code>, set <code class="docutils literal notranslate"><span class="pre">parser=&quot;html&quot;</span></code>. When
+<code class="docutils literal notranslate"><span class="pre">source_path</span></code> is a directory, also set <code class="docutils literal notranslate"><span class="pre">file_extensions=[&quot;.xhtml&quot;]</span></code>:
+directory mode leaves out extensions without a built-in parser unless
+<code class="docutils literal notranslate"><span class="pre">file_extensions</span></code> names them.</p>
+</section>
 <section id="directory-mode-and-filtering">
 <h2>Directory mode and filtering<a class="headerlink" href="#directory-mode-and-filtering" title="Link to this heading">¶</a></h2>
 <p>Point <code class="docutils literal notranslate"><span class="pre">source_path</span></code> at a directory or pass a glob pattern (<code class="docutils literal notranslate"><span class="pre">**</span></code> enables
@@ -852,6 +908,37 @@ with a warning rather than crashing the operator. A glob pattern that
 matches an unknown extension is treated as intentional and parsed via
 the explicit <code class="docutils literal notranslate"><span class="pre">parser</span></code> argument.</p></li>
 </ul>
+<p>Files are read one at a time, each into memory whole, and then parsed. The text
+of every file stays in memory until the task returns its documents, so the
+task needs memory for the largest file plus all the text loaded.</p>
+</section>
+<section id="files-that-cannot-be-parsed">
+<h2>Files that cannot be parsed<a class="headerlink" href="#files-that-cannot-be-parsed" title="Link to this heading">¶</a></h2>
+<p>What happens to a file whose content cannot be parsed, such as malformed JSON or text
+that does not decode, depends on <code class="docutils literal notranslate"><span class="pre">on_file_error</span></code>:</p>
+<ul class="simple">
+<li><p><code class="docutils literal notranslate"><span class="pre">&quot;raise&quot;</span></code> (default) raises the parser’s error as it is, so the task’s retries apply. A
+file read while its producer is still writing it can parse on a later try.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">&quot;fail&quot;</span></code> fails the task without retrying. Use it when files are complete before the task
+runs, since the same file then fails the same way on every retry. The error names the
+file, and the parser’s error is its cause.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">&quot;skip&quot;</span></code> leaves the file out and loads the rest. The task log names the first five
+skipped files, and the <code class="docutils literal notranslate"><span class="pre">skipped_files</span></code> XCom lists every one with its error; it is
+pushed on every run, as an empty list when nothing was skipped. When <code class="docutils literal notranslate"><span class="pre">source_path</span></code> is a
+directory or a glob and none of its files can be parsed, the task fails without retrying,
+since that points to a setting or an export to fix. A single file named in
+<code class="docutils literal notranslate"><span class="pre">source_path</span></code>, or <code class="docutils literal notranslate"><span class="pre">source_bytes</span></code>, gives an empty list instead: asking to skip the one
+file named means no documents rather than a failure, as in a task mapped over files one at
+a time.</p></li>
+</ul>
+<p>None of these applies to a file that cannot be read, such as one on object storage when the
+connection drops: it raises its own error, so a retry reads it again. A <code class="docutils literal notranslate"><span class="pre">parser</span></code> or
+<code class="docutils literal notranslate"><span class="pre">file_type</span></code> with no parser, or an <code class="docutils literal notranslate"><span class="pre">encoding</span></code> or <code class="docutils literal notranslate"><span class="pre">encoding_errors</span></code> value Python does not
+know, fails the task without retrying under every choice: it is a setting to fix rather than
+a bad file, and a retry would render the same setting. So does a PDF whose encryption needs
+the <code class="docutils literal notranslate"><span class="pre">cryptography</span></code> package when it is not installed, as a missing extra does. The parser is chosen
+before a file is read, so a file with no parser fails before it is downloaded from object
+storage.</p>
 </section>
 <section id="loading-from-bytes">
 <h2>Loading from bytes<a class="headerlink" href="#loading-from-bytes" title="Link to this heading">¶</a></h2>
@@ -940,11 +1027,10 @@ operator (LlamaIndex’s <code class="docutils literal notranslate"><span class=
 </section>
 <section id="formats-without-a-built-in-parser">
 <h2>Formats without a built-in parser<a class="headerlink" href="#formats-without-a-built-in-parser" title="Link to this heading">¶</a></h2>
-<p>The built-in dispatch covers <code class="docutils literal notranslate"><span class="pre">.txt</span></code>, <code class="docutils literal notranslate"><span class="pre">.md</span></code>, <code class="docutils literal notranslate"><span class="pre">.csv</span></code>, <code class="docutils literal notranslate"><span class="pre">.json</span></code>, <code class="docutils literal notranslate"><span class="pre">.jsonl</span></code>, <code class="docutils literal notranslate"><span class="pre">.pdf</span></code>
-and <code class="docutils literal notranslate"><span class="pre">.docx</span></code>. There is no built-in parser for <code class="docutils literal notranslate"><span class="pre">.pptx</span></code> (<code class="docutils literal notranslate"><span class="pre">python-pptx</span></code>), <code class="docutils literal notranslate"><span class="pre">.epub</span></code>
-(<code class="docutils literal notranslate"><span class="pre">ebooklib</span></code>), <code class="docutils literal notranslate"><span class="pre">.xlsx</span></code> (<code class="docutils literal notranslate"><span class="pre">openpyxl</span></code>), <code class="docutils literal notranslate"><span class="pre">.html</span></code> (<code class="docutils literal notranslate"><span class="pre">beautifulsoup4</span></code>) or image OCR
-(<code class="docutils literal notranslate"><span class="pre">pytesseract</span></code>); the library in brackets is the usual choice for a <code class="docutils literal notranslate"><span class="pre">&#64;task</span></code> that does
-it. For audio, a model call through <code class="docutils literal notranslate"><span class="pre">LLMOperator</span></code> or <code class="docutils literal notranslate"><span class="pre">AgentOperator</span></code> is a better fit
+<p>The built-in dispatch covers <code class="docutils literal notranslate"><span class="pre">.txt</span></code>, <code class="docutils literal notranslate"><span class="pre">.md</span></code>, <code class="docutils literal notranslate"><span class="pre">.csv</span></code>, <code class="docutils literal notranslate"><span class="pre">.json</span></code>, <code class="docutils literal notranslate"><span class="pre">.jsonl</span></code>, <code class="docutils literal notranslate"><span class="pre">.pdf</span></code>,
+<code class="docutils literal notranslate"><span class="pre">.docx</span></code>, <code class="docutils literal notranslate"><span class="pre">.html</span></code> and <code class="docutils literal notranslate"><span class="pre">.htm</span></code>. There is no built-in parser for <code class="docutils literal notranslate"><span class="pre">.pptx</span></code> (<code class="docutils literal notranslate"><span class="pre">python-pptx</span></code>),
+<code class="docutils literal notranslate"><span class="pre">.epub</span></code> (<code class="docutils literal notranslate"><span class="pre">ebooklib</span></code>), <code class="docutils literal notranslate"><span class="pre">.xlsx</span></code> (<code class="docutils literal notranslate"><span class="pre">openpyxl</span></code>) or image OCR (<code class="docutils literal notranslate"><span class="pre">pytesseract</span></code>); the library
+in brackets is the usual choice for a <code class="docutils literal notranslate"><span class="pre">&#64;task</span></code> that does it. For audio, a model call through <code class="docutils literal notranslate"><span class="pre">LLMOperator</span></code> or <code class="docutils literal notranslate"><span class="pre">AgentOperator</span></code> is a better fit
 than a parser.</p>
 <p>For anything not in the dispatch map, set <code class="docutils literal notranslate"><span class="pre">parser</span></code> explicitly (<code class="docutils literal notranslate"><span class="pre">&quot;text&quot;</span></code>
 to read as plain text) or write the parser inline in a <code class="docutils literal notranslate"><span class="pre">&#64;task</span></code> that calls
@@ -1022,8 +1108,8 @@ download-then-parse pattern still works:</p>
 </section>
 <section id="non-utf-8-inputs">
 <h2>Non-UTF-8 inputs<a class="headerlink" href="#non-utf-8-inputs" title="Link to this heading">¶</a></h2>
-<p>The text parsers (<code class="docutils literal notranslate"><span class="pre">.txt</span></code> / <code class="docutils literal notranslate"><span class="pre">.md</span></code> / <code class="docutils literal notranslate"><span class="pre">.csv</span></code> / <code class="docutils literal notranslate"><span class="pre">.json</span></code> / <code class="docutils literal notranslate"><span class="pre">.jsonl</span></code>) and
-the bytes path default to UTF-8. To handle Windows-1252 CSVs, files with a
+<p>The text parsers (<code class="docutils literal notranslate"><span class="pre">.txt</span></code> / <code class="docutils literal notranslate"><span class="pre">.md</span></code> / <code class="docutils literal notranslate"><span class="pre">.csv</span></code> / <code class="docutils literal notranslate"><span class="pre">.json</span></code> / <code class="docutils literal notranslate"><span class="pre">.jsonl</span></code> /
+<code class="docutils literal notranslate"><span class="pre">.html</span></code> / <code class="docutils literal notranslate"><span class="pre">.htm</span></code>) and the bytes path default to UTF-8. To handle Windows-1252 CSVs, files with a
 leading <code class="docutils literal notranslate"><span class="pre">utf-8-sig</span></code> byte-order mark, or any other encoding, set the
 <code class="docutils literal notranslate"><span class="pre">encoding</span></code> parameter on the operator (and optionally
 <code class="docutils literal notranslate"><span class="pre">encoding_errors=&quot;replace&quot;</span></code> to tolerate mixed-encoding sources at the cost
@@ -1033,8 +1119,9 @@ the error so directory-mode runs are easy to diagnose.</p>
 <section id="metadata-precedence">
 <h2>Metadata precedence<a class="headerlink" href="#metadata-precedence" title="Link to this heading">¶</a></h2>
 <p>Auto-extracted metadata keys – <code class="docutils literal notranslate"><span class="pre">file_name</span></code>, <code class="docutils literal notranslate"><span class="pre">file_path</span></code>, <code class="docutils literal notranslate"><span class="pre">row_index</span></code>,
-<code class="docutils literal notranslate"><span class="pre">item_index</span></code>, <code class="docutils literal notranslate"><span class="pre">page_number</span></code> – take precedence over keys with the same
-name in <code class="docutils literal notranslate"><span class="pre">metadata_fields</span></code>. <code class="docutils literal notranslate"><span class="pre">metadata_fields</span></code> fills gaps; it never
+<code class="docutils literal notranslate"><span class="pre">item_index</span></code>, <code class="docutils literal notranslate"><span class="pre">page_number</span></code>, <code class="docutils literal notranslate"><span class="pre">has_text</span></code>, and <code class="docutils literal notranslate"><span class="pre">content_sha256</span></code> and
+<code class="docutils literal notranslate"><span class="pre">file_size</span></code> when <code class="docutils literal notranslate"><span class="pre">content_hash=True</span></code> – take precedence over keys with the
+same name in <code class="docutils literal notranslate"><span class="pre">metadata_fields</span></code>. <code class="docutils literal notranslate"><span class="pre">metadata_fields</span></code> fills gaps; it never
 overwrites the auto-extracted shape.</p>
 <p>Do not put <code class="docutils literal notranslate"><span class="pre">truncated</span></code> in <code class="docutils literal notranslate"><span class="pre">metadata_fields</span></code>. A DOCX document only gets it
 when part of the file was left out, so a value given there would also appear on
@@ -1089,7 +1176,7 @@ not override auto-extracted keys.</p></td>
 </tr>
 <tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">encoding</span></code></p></td>
 <td><p>Text encoding for the bytes path and <code class="docutils literal notranslate"><span class="pre">.txt</span></code> / <code class="docutils literal notranslate"><span class="pre">.md</span></code> / <code class="docutils literal notranslate"><span class="pre">.csv</span></code> /
-<code class="docutils literal notranslate"><span class="pre">.json</span></code> / <code class="docutils literal notranslate"><span class="pre">.jsonl</span></code> files. Defaults to <code class="docutils literal notranslate"><span class="pre">&quot;utf-8&quot;</span></code>.</p></td>
+<code class="docutils literal notranslate"><span class="pre">.json</span></code> / <code class="docutils literal notranslate"><span class="pre">.jsonl</span></code> / <code class="docutils literal notranslate"><span class="pre">.html</span></code> / <code class="docutils literal notranslate"><span class="pre">.htm</span></code> files. Defaults to <code class="docutils literal notranslate"><span class="pre">&quot;utf-8&quot;</span></code>.</p></td>
 </tr>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">encoding_errors</span></code></p></td>
 <td><p>How decode errors are handled (<code class="docutils literal notranslate"><span class="pre">&quot;strict&quot;</span></code> / <code class="docutils literal notranslate"><span class="pre">&quot;replace&quot;</span></code> /
@@ -1100,6 +1187,28 @@ not override auto-extracted keys.</p></td>
 every other key on the same item lands in <code class="docutils literal notranslate"><span class="pre">metadata</span></code>. When unset,
 dicts are flattened to <code class="docutils literal notranslate"><span class="pre">&quot;k:</span> <span class="pre">v,</span> <span class="pre">k:</span> <span class="pre">v&quot;</span></code> so the embedding sees content
 tokens rather than JSON syntax.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">on_empty_page</span></code></p></td>
+<td><p>What to do with a PDF page that has no text layer: <code class="docutils literal notranslate"><span class="pre">&quot;skip&quot;</span></code>
+(default), <code class="docutils literal notranslate"><span class="pre">&quot;keep&quot;</span></code> (empty <code class="docutils literal notranslate"><span class="pre">text</span></code>, <code class="docutils literal notranslate"><span class="pre">has_text:</span> <span class="pre">False</span></code>) or
+<code class="docutils literal notranslate"><span class="pre">&quot;fail&quot;</span></code> (fails the task without retrying). See <a class="reference internal" href="#pdf-parsing">PDF parsing</a>.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">on_file_error</span></code></p></td>
+<td><p>What to do when a file’s content cannot be parsed: <code class="docutils literal notranslate"><span class="pre">&quot;raise&quot;</span></code> (default)
+raises the parser’s error, so retries apply; <code class="docutils literal notranslate"><span class="pre">&quot;fail&quot;</span></code> fails the task
+without retrying; <code class="docutils literal notranslate"><span class="pre">&quot;skip&quot;</span></code> leaves the file out and reports it in a warning
+and in the <code class="docutils literal notranslate"><span class="pre">skipped_files</span></code> XCom. See <a class="reference internal" href="#files-that-cannot-be-parsed">Files that cannot be parsed</a>.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">content_hash</span></code></p></td>
+<td><p>When <code class="docutils literal notranslate"><span class="pre">True</span></code>, adds the source file’s <code class="docutils literal notranslate"><span class="pre">content_sha256</span></code> and
+<code class="docutils literal notranslate"><span class="pre">file_size</span></code> (bytes) to every document’s metadata, for skipping
+unchanged files and spotting duplicates. Computed from the bytes the
+loader already read to parse the file, so it costs no extra read. A
+file that parses to no documents, such as an empty or header-only CSV,
+has no document to carry them, so its hash is not recorded.
+Defaults to <code class="docutils literal notranslate"><span class="pre">False</span></code>. <code class="docutils literal notranslate"><span class="pre">LlamaIndexEmbeddingOperator</span></code> leaves the hash
+and the size out of the text it embeds and keeps them in each chunk’s
+metadata.</p></td>
 </tr>
 </tbody>
 </table>
@@ -1185,7 +1294,9 @@ tokens rather than JSON syntax.</p></td>
 <li><a class="reference internal" href="#basic-usage">Basic usage</a></li>
 <li><a class="reference internal" href="#pdf-parsing">PDF parsing</a></li>
 <li><a class="reference internal" href="#docx-parsing">DOCX parsing</a></li>
+<li><a class="reference internal" href="#html-parsing">HTML parsing</a></li>
 <li><a class="reference internal" href="#directory-mode-and-filtering">Directory mode and filtering</a></li>
+<li><a class="reference internal" href="#files-that-cannot-be-parsed">Files that cannot be parsed</a></li>
 <li><a class="reference internal" href="#loading-from-bytes">Loading from bytes</a></li>
 <li><a class="reference internal" href="#structured-json-ingestion">Structured JSON ingestion</a></li>
 <li><a class="reference internal" href="#no-chunking">No chunking</a></li>
@@ -1421,6 +1532,6 @@ tokens rather than JSON syntax.</p></td>
         <script src="../_static/copybutton.js?v=f281be69"></script>
         <script src="../_static/js/globaltoc.js?v=32f50df6"></script>
         <script src="../_static/js/search.js"></script>
-        <script src="../_static/design-tabs.js?v=f930bc37"></script>
+        <script data-sd-tabs-storage-prefix="sphinx-design-tab-id-" src="../_static/design-tabs.js?v=fcb327ea"></script>
 </body>
 </html>

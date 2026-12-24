@@ -20,7 +20,7 @@
             <link rel="stylesheet" type="text/css" href="_static/_gen/css/main-custom.min.css?v=63a05bb6" />
             <link rel="stylesheet" type="text/css" href="_static/css/pagefind.css" />
             <link rel="stylesheet" type="text/css" href="_static/graphviz.css?v=4ae1632d" />
-            <link rel="stylesheet" type="text/css" href="_static/sphinx-design.min.css?v=95c83b7e" />
+            <link rel="stylesheet" type="text/css" href="_static/sphinx-design.min.css?v=6a604523" />
             <link rel="stylesheet" type="text/css" href="_static/custom.css?v=b9dc6846" />
             <link rel="index" title="Index" href="genindex.html" />
             <link rel="search" title="Search" href="search.html" />
@@ -807,9 +807,44 @@ retries run out, and the task fails.</p>
 <h2>Check the answers themselves<a class="headerlink" href="#check-the-answers-themselves" title="Link to this heading">¶</a></h2>
 <p>The test above scripts the model’s replies, so it can’t tell you whether a changed
 prompt still gives good answers. For that, run a set of cases with expected
-outcomes against the notebook agent from the first section, using a real model and
-a library such as <a class="reference external" href="https://pydantic.dev/docs/ai/evals/evals/">pydantic-evals</a>,
-before you ship the change.</p>
+outcomes against a real model, using a library such as
+<a class="reference external" href="https://pydantic.dev/docs/ai/evals/evals/">pydantic-evals</a>, before you ship the
+change. A task’s <code class="docutils literal notranslate"><span class="pre">build_agent()</span></code> returns the agent the task runs, with its
+connection, system prompt, toolsets and capabilities, so the cases check the task
+as written rather than a copy of it:</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="c1"># evals/eval_orders_report.py</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pydantic_evals</span><span class="w"> </span><span class="kn">import</span> <span class="n">Case</span><span class="p">,</span> <span class="n">Dataset</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pydantic_evals.evaluators</span><span class="w"> </span><span class="kn">import</span> <span class="n">Contains</span>
+
+<span class="kn">from</span><span class="w"> </span><span class="nn">orders_report</span><span class="w"> </span><span class="kn">import</span> <span class="n">orders_report</span>  <span class="c1"># dags/orders_report.py from above</span>
+
+<span class="n">agent</span> <span class="o">=</span> <span class="n">orders_report</span><span class="p">()</span><span class="o">.</span><span class="n">get_task</span><span class="p">(</span><span class="s2">"orders_question"</span><span class="p">)</span><span class="o">.</span><span class="n">build_agent</span><span class="p">()</span>
+
+<span class="n">dataset</span> <span class="o">=</span> <span class="n">Dataset</span><span class="p">(</span>
+    <span class="n">name</span><span class="o">=</span><span class="s2">"orders_question"</span><span class="p">,</span>
+    <span class="n">cases</span><span class="o">=</span><span class="p">[</span><span class="n">Case</span><span class="p">(</span><span class="n">inputs</span><span class="o">=</span><span class="s2">"How many orders are there?"</span><span class="p">,</span> <span class="n">evaluators</span><span class="o">=</span><span class="p">[</span><span class="n">Contains</span><span class="p">(</span><span class="s2">"3"</span><span class="p">)])],</span>
+<span class="p">)</span>
+<span class="n">report</span> <span class="o">=</span> <span class="n">dataset</span><span class="o">.</span><span class="n">evaluate_sync</span><span class="p">(</span><span class="k">lambda</span> <span class="n">question</span><span class="p">:</span> <span class="n">agent</span><span class="o">.</span><span class="n">run_sync</span><span class="p">(</span><span class="n">question</span><span class="p">)</span><span class="o">.</span><span class="n">output</span><span class="p">)</span>
+<span class="n">report</span><span class="o">.</span><span class="n">print</span><span class="p">()</span>
+</pre></div>
+</div>
+<p>Run it from your project root with the Dags folder on the import path:</p>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span><span class="nv">PYTHONPATH</span><span class="o">=</span>dags<span class="w"> </span>python<span class="w"> </span>evals/eval_orders_report.py
+</pre></div>
+</div>
+<p><code class="docutils literal notranslate"><span class="pre">build_agent()</span></code> runs outside a task, so templates aren’t rendered and every
+template field (<code class="docutils literal notranslate"><span class="pre">system_prompt</span></code>, <code class="docutils literal notranslate"><span class="pre">llm_conn_id</span></code>, <code class="docutils literal notranslate"><span class="pre">model_id</span></code> and the rest)
+reaches the agent as written; a templated <code class="docutils literal notranslate"><span class="pre">llm_conn_id</span></code> fails at connection
+lookup. Only the task’s own run acts on tool approval, so if the agent calls a
+tool that requires approval, the run ends with a <code class="docutils literal notranslate"><span class="pre">DeferredToolRequests</span></code> as its
+output instead of an answer, and a case that checks the answer fails.</p>
+<p>These have <code class="docutils literal notranslate"><span class="pre">build_agent()</span></code>: <code class="docutils literal notranslate"><span class="pre">AgentOperator</span></code> (<code class="docutils literal notranslate"><span class="pre">&#64;task.agent</span></code>), <code class="docutils literal notranslate"><span class="pre">LLMOperator</span></code>
+(<code class="docutils literal notranslate"><span class="pre">&#64;task.llm</span></code>), <code class="docutils literal notranslate"><span class="pre">LLMBranchOperator</span></code> (<code class="docutils literal notranslate"><span class="pre">&#64;task.llm_branch</span></code>),
+<code class="docutils literal notranslate"><span class="pre">LLMFileAnalysisOperator</span></code> (<code class="docutils literal notranslate"><span class="pre">&#64;task.llm_file_analysis</span></code>), <code class="docutils literal notranslate"><span class="pre">LLMSQLQueryOperator</span></code>
+(<code class="docutils literal notranslate"><span class="pre">&#64;task.llm_sql</span></code>) and <code class="docutils literal notranslate"><span class="pre">LLMSchemaCompareOperator</span></code> (<code class="docutils literal notranslate"><span class="pre">&#64;task.llm_schema_compare</span></code>).
+For the last two it reads the table schemas, so it needs their database connections.
+Mapped tasks aren’t covered: <code class="docutils literal notranslate"><span class="pre">get_task()</span></code> returns a <code class="docutils literal notranslate"><span class="pre">MappedOperator</span></code> for them,
+which has no <code class="docutils literal notranslate"><span class="pre">build_agent()</span></code>.</p>
 </section>
 </section>
 
@@ -1118,6 +1153,6 @@ before you ship the change.</p>
         <script src="_static/copybutton.js?v=f281be69"></script>
         <script src="_static/js/globaltoc.js?v=32f50df6"></script>
         <script src="_static/js/search.js"></script>
-        <script src="_static/design-tabs.js?v=f930bc37"></script>
+        <script data-sd-tabs-storage-prefix="sphinx-design-tab-id-" src="_static/design-tabs.js?v=fcb327ea"></script>
 </body>
 </html>

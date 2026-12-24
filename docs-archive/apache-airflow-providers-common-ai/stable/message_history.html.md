@@ -25,7 +25,7 @@ the session, run the agent, store the updated transcript. The example keys a
 JSON file in object storage by `session_id` (use `s3://` / `gs://` in a
 deployment); the first run starts from an empty `"[]"`.
 
-Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_agent.py`](https://github.com/apache/airflow/blob/providers-common-ai/1.3.0/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_agent.py):
+Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_agent.py`](https://github.com/apache/airflow/blob/ac8ec9a44fe4c2d3653edf588c1702f8309d55dc/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_agent.py):
 
 ```python
 @dag(tags=["example"], params={"session_id": "demo-session"})
@@ -79,13 +79,10 @@ straight back in on the next run. When pulling it via a template, pass
 `default='[]'` (as above) so the first run -- which has no XCom yet -- starts a
 fresh session instead of trying to parse the string `"None"`.
 
-> **Note:**
-> 
-> `message_history` and `emit_message_history` cannot be combined with
-> `enable_hitl_review` -- the
-> operator raises at construction. The post-review (human-approved) transcript
-> is not recoverable today, so emitting the pre-review transcript would
-> silently drop the reviewed turns.
+With `enable_hitl_review`, the operator pushes the transcript once the reviewer
+approves. It includes the approved output as its last answer, and each feedback turn
+and the answer to it, so the next run resumes from what the reviewer saw. A review that ends
+without an approval pushes nothing.
 
 ## Message format, and limiting session size
 

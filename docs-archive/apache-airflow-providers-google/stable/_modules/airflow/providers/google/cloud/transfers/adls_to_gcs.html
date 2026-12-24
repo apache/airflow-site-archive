@@ -17,7 +17,7 @@
             <link rel="stylesheet" type="text/css" href="../../../../../../_static/_gen/css/main-custom.min.css?v=63a05bb6" />
             <link rel="stylesheet" type="text/css" href="../../../../../../_static/css/pagefind.css" />
             <link rel="stylesheet" type="text/css" href="../../../../../../_static/graphviz.css?v=4ae1632d" />
-            <link rel="stylesheet" type="text/css" href="../../../../../../_static/sphinx-design.min.css?v=95c83b7e" />
+            <link rel="stylesheet" type="text/css" href="../../../../../../_static/sphinx-design.min.css?v=6a604523" />
             <link rel="stylesheet" type="text/css" href="../../../../../../_static/custom.css?v=b9dc6846" />
             <link rel="index" title="Index" href="../../../../../../genindex.html" />
             <link rel="search" title="Search" href="../../../../../../search.html" />
@@ -366,7 +366,7 @@
 <div id="docs-version-selector" class="docs-version-selector sidebar__version-selector">
     <a class="dropdown-toggle" href="#" id="versionDropdown" role="button" data-bs-toggle="dropdown" aria-haspopup="true"
        aria-expanded="false">
-        <span class="version-label">Version: </span><span class="version">23.1.0</span>
+        <span class="version-label">Version: </span><span class="version">23.2.0</span>
     </a>
     <div class="dropdown-menu" aria-labelledby="versionDropdown">
         <div class="version-filter-wrapper">
@@ -488,7 +488,7 @@
 <div id="docs-version-selector" class="docs-version-selector sidebar__version-selector">
     <a class="dropdown-toggle" href="#" id="versionDropdown" role="button" data-bs-toggle="dropdown" aria-haspopup="true"
        aria-expanded="false">
-        <span class="version-label">Version: </span><span class="version">23.1.0</span>
+        <span class="version-label">Version: </span><span class="version">23.2.0</span>
     </a>
     <div class="dropdown-menu" aria-labelledby="versionDropdown">
         <div class="version-filter-wrapper">
@@ -693,7 +693,7 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
 <span class="kn">from</span><span class="w"> </span><span class="nn">airflow.providers.google.cloud.hooks.gcs</span><span class="w"> </span><span class="kn">import</span> <span class="n">GCSHook</span><span class="p">,</span> <span class="n">_parse_gcs_url</span>
 
 <span class="k">try</span><span class="p">:</span>
-    <span class="kn">from</span><span class="w"> </span><span class="nn">airflow.providers.microsoft.azure.hooks.data_lake</span><span class="w"> </span><span class="kn">import</span> <span class="n">AzureDataLakeHook</span>
+    <span class="kn">from</span><span class="w"> </span><span class="nn">airflow.providers.microsoft.azure.hooks.data_lake</span><span class="w"> </span><span class="kn">import</span> <span class="n">AzureDataLakeStorageV2Hook</span>
     <span class="kn">from</span><span class="w"> </span><span class="nn">airflow.providers.microsoft.azure.operators.adls</span><span class="w"> </span><span class="kn">import</span> <span class="n">ADLSListOperator</span>
 <span class="k">except</span> <span class="ne">ModuleNotFoundError</span> <span class="k">as</span> <span class="n">e</span><span class="p">:</span>
     <span class="kn">from</span><span class="w"> </span><span class="nn">airflow.providers.common.compat.sdk</span><span class="w"> </span><span class="kn">import</span> <span class="n">AirflowOptionalProviderFeatureException</span>
@@ -710,15 +710,16 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
 <span class="w">    </span><span class="sd">"""</span>
 <span class="sd">    Synchronizes an Azure Data Lake Storage path with a GCS bucket.</span>
 
-<span class="sd">    :param src_adls: The Azure Data Lake path to find the objects (templated)</span>
+<span class="sd">    :param src_adls: The file or folder to copy, relative to the file system. A folder is copied</span>
+<span class="sd">        with its subfolders, and an empty folder becomes a ``name/`` marker object in GCS. Glob</span>
+<span class="sd">        patterns are not supported. (templated)</span>
 <span class="sd">    :param dest_gcs: The Google Cloud Storage bucket and prefix to</span>
 <span class="sd">        store the objects. (templated)</span>
 <span class="sd">    :param file_system_name: Name of the file system (container) in ADLS Gen2.</span>
 <span class="sd">        This is passed via ``**kwargs`` to the parent ``ADLSListOperator``.</span>
 <span class="sd">    :param replace: If true, replaces same-named files in GCS</span>
 <span class="sd">    :param gzip: Option to compress file for upload</span>
-<span class="sd">    :param azure_data_lake_conn_id: The connection ID to use when</span>
-<span class="sd">        connecting to Azure Data Lake Storage.</span>
+<span class="sd">    :param azure_data_lake_conn_id: The ID of an Azure Data Lake Storage Gen2 (``adls``) connection.</span>
 <span class="sd">    :param gcp_conn_id: (Optional) The connection ID used to connect to Google Cloud.</span>
 <span class="sd">    :param google_impersonation_chain: Optional Google service account to impersonate using</span>
 <span class="sd">        short-term credentials, or chained list of accounts required to get the access_token</span>
@@ -729,45 +730,36 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
 <span class="sd">        Service Account Token Creator IAM role to the directly preceding identity, with first</span>
 <span class="sd">        account from the list granting this role to the originating account (templated).</span>
 <span class="sd">    :param return_gcs_uris: If True, returns a list of GCS URIs (e.g., ``gs://bucket/path/file.csv``).</span>
-<span class="sd">        If False, returns the legacy list of ADLS file paths. Default (None) is equivalent to False</span>
-<span class="sd">        but emits a ``FutureWarning`` because the default will change to True in a future release.</span>
+<span class="sd">        If False, returns the legacy list of copied ADLS paths, with an empty folder as ``name/``.</span>
+<span class="sd">        Default (None) is equivalent to False but emits a ``FutureWarning`` because the default will</span>
+<span class="sd">        change to True in a future release.</span>
 
 <span class="sd">    **Examples**:</span>
 <span class="sd">        The following Operator would copy a single file named</span>
-<span class="sd">        ``hello/world.avro`` from ADLS to the GCS bucket ``mybucket``. Its full</span>
-<span class="sd">        resulting gcs path will be ``gs://mybucket/hello/world.avro`` ::</span>
+<span class="sd">        ``hello/world.avro`` from the ADLS file system ``myfilesystem`` to the GCS bucket</span>
+<span class="sd">        ``mybucket``. Its full resulting gcs path will be ``gs://mybucket/hello/world.avro`` ::</span>
 
-<span class="sd">            copy_single_file = AdlsToGoogleCloudStorageOperator(</span>
+<span class="sd">            copy_single_file = ADLSToGCSOperator(</span>
 <span class="sd">                task_id="copy_single_file",</span>
+<span class="sd">                file_system_name="myfilesystem",</span>
 <span class="sd">                src_adls="hello/world.avro",</span>
 <span class="sd">                dest_gcs="gs://mybucket",</span>
 <span class="sd">                replace=False,</span>
-<span class="sd">                azure_data_lake_conn_id="azure_data_lake_default",</span>
+<span class="sd">                azure_data_lake_conn_id="adls_default",</span>
 <span class="sd">                gcp_conn_id="google_cloud_default",</span>
 <span class="sd">            )</span>
 
-<span class="sd">        The following Operator would copy all parquet files from ADLS</span>
-<span class="sd">        to the GCS bucket ``mybucket``. ::</span>
+<span class="sd">        The following Operator would copy every file under the ADLS folder ``hello/world``,</span>
+<span class="sd">        subfolders included, to the GCS bucket ``mybucket``. ::</span>
 
-<span class="sd">            copy_all_files = AdlsToGoogleCloudStorageOperator(</span>
-<span class="sd">                task_id='copy_all_files',</span>
-<span class="sd">                src_adls='*.parquet',</span>
-<span class="sd">                dest_gcs='gs://mybucket',</span>
+<span class="sd">            copy_world_files = ADLSToGCSOperator(</span>
+<span class="sd">                task_id="copy_world_files",</span>
+<span class="sd">                file_system_name="myfilesystem",</span>
+<span class="sd">                src_adls="hello/world",</span>
+<span class="sd">                dest_gcs="gs://mybucket",</span>
 <span class="sd">                replace=False,</span>
-<span class="sd">                azure_data_lake_conn_id='azure_data_lake_default',</span>
-<span class="sd">                gcp_conn_id='google_cloud_default'</span>
-<span class="sd">            )</span>
-
-<span class="sd">         The following Operator would copy all parquet files from ADLS</span>
-<span class="sd">         path ``/hello/world``to the GCS bucket ``mybucket``. ::</span>
-
-<span class="sd">            copy_world_files = AdlsToGoogleCloudStorageOperator(</span>
-<span class="sd">                task_id='copy_world_files',</span>
-<span class="sd">                src_adls='hello/world/*.parquet',</span>
-<span class="sd">                dest_gcs='gs://mybucket',</span>
-<span class="sd">                replace=False,</span>
-<span class="sd">                azure_data_lake_conn_id='azure_data_lake_default',</span>
-<span class="sd">                gcp_conn_id='google_cloud_default'</span>
+<span class="sd">                azure_data_lake_conn_id="adls_default",</span>
+<span class="sd">                gcp_conn_id="google_cloud_default",</span>
 <span class="sd">            )</span>
 <span class="sd">    """</span>
 
@@ -855,8 +847,24 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
 <div class="viewcode-block" id="ADLSToGCSOperator.execute">
 <a class="viewcode-back" href="../../../../../../_api/airflow/providers/google/cloud/transfers/adls_to_gcs/index.html#airflow.providers.google.cloud.transfers.adls_to_gcs.ADLSToGCSOperator.execute">[docs]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">execute</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">context</span><span class="p">:</span> <span class="n">Context</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">[</span><span class="nb">str</span><span class="p">]:</span>
-        <span class="c1"># use the super to list all files in an Azure Data Lake path</span>
-        <span class="n">files</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="nb">super</span><span class="p">()</span><span class="o">.</span><span class="n">execute</span><span class="p">(</span><span class="n">context</span><span class="p">)</span>
+        <span class="n">file_system</span> <span class="o">=</span> <span class="n">AzureDataLakeStorageV2Hook</span><span class="p">(</span><span class="n">adls_conn_id</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">azure_data_lake_conn_id</span><span class="p">)</span><span class="o">.</span><span class="n">get_file_system</span><span class="p">(</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">file_system_name</span>
+        <span class="p">)</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">log</span><span class="o">.</span><span class="n">info</span><span class="p">(</span>
+            <span class="s2">"Getting list of ADLS files in file system </span><span class="si">%s</span><span class="s2">, path: </span><span class="si">%s</span><span class="s2">"</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">file_system_name</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">src_adls</span>
+        <span class="p">)</span>
+        <span class="n">paths</span> <span class="o">=</span> <span class="nb">list</span><span class="p">(</span><span class="n">file_system</span><span class="o">.</span><span class="n">get_paths</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">src_adls</span><span class="p">))</span>
+        <span class="c1"># A Gen2 listing names folders too. A folder with nothing in it becomes a "name/" marker, the only</span>
+        <span class="c1"># way GCS keeps an empty folder, while other folders show through the files in them.</span>
+        <span class="n">parents</span> <span class="o">=</span> <span class="p">{</span><span class="n">posixpath</span><span class="o">.</span><span class="n">dirname</span><span class="p">(</span><span class="n">path</span><span class="o">.</span><span class="n">name</span><span class="p">)</span> <span class="k">for</span> <span class="n">path</span> <span class="ow">in</span> <span class="n">paths</span><span class="p">}</span>
+        <span class="n">files</span> <span class="o">=</span> <span class="p">[</span>
+            <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">path</span><span class="o">.</span><span class="n">name</span><span class="si">}</span><span class="s2">/"</span> <span class="k">if</span> <span class="n">path</span><span class="o">.</span><span class="n">is_directory</span> <span class="k">else</span> <span class="n">path</span><span class="o">.</span><span class="n">name</span>
+            <span class="k">for</span> <span class="n">path</span> <span class="ow">in</span> <span class="n">paths</span>
+            <span class="k">if</span> <span class="ow">not</span> <span class="n">path</span><span class="o">.</span><span class="n">is_directory</span> <span class="ow">or</span> <span class="n">path</span><span class="o">.</span><span class="n">name</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">parents</span>
+        <span class="p">]</span>
+        <span class="k">if</span> <span class="ow">not</span> <span class="n">paths</span> <span class="ow">and</span> <span class="bp">self</span><span class="o">.</span><span class="n">src_adls</span><span class="o">.</span><span class="n">strip</span><span class="p">(</span><span class="s2">"/"</span><span class="p">):</span>
+            <span class="c1"># An empty listing for a path means the path itself is an empty folder.</span>
+            <span class="n">files</span> <span class="o">=</span> <span class="p">[</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">src_adls</span><span class="o">.</span><span class="n">strip</span><span class="p">(</span><span class="s1">'/'</span><span class="p">)</span><span class="si">}</span><span class="s2">/"</span><span class="p">]</span>
         <span class="n">g_hook</span> <span class="o">=</span> <span class="n">GCSHook</span><span class="p">(</span>
             <span class="n">gcp_conn_id</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">gcp_conn_id</span><span class="p">,</span>
             <span class="n">impersonation_chain</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">google_impersonation_chain</span><span class="p">,</span>
@@ -872,22 +880,26 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
 
         <span class="n">destination_uris</span> <span class="o">=</span> <span class="p">[]</span>
         <span class="k">if</span> <span class="n">files</span><span class="p">:</span>
-            <span class="n">hook</span> <span class="o">=</span> <span class="n">AzureDataLakeHook</span><span class="p">(</span><span class="n">azure_data_lake_conn_id</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">azure_data_lake_conn_id</span><span class="p">)</span>
             <span class="n">dest_gcs_bucket</span><span class="p">,</span> <span class="n">dest_gcs_prefix</span> <span class="o">=</span> <span class="n">_parse_gcs_url</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">dest_gcs</span><span class="p">)</span>
 
             <span class="k">for</span> <span class="n">obj</span> <span class="ow">in</span> <span class="n">files</span><span class="p">:</span>
-                <span class="k">with</span> <span class="n">NamedTemporaryFile</span><span class="p">(</span><span class="n">mode</span><span class="o">=</span><span class="s2">"wb"</span><span class="p">,</span> <span class="n">delete</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span> <span class="k">as</span> <span class="n">f</span><span class="p">:</span>
-                    <span class="n">hook</span><span class="o">.</span><span class="n">download_file</span><span class="p">(</span><span class="n">local_path</span><span class="o">=</span><span class="n">f</span><span class="o">.</span><span class="n">name</span><span class="p">,</span> <span class="n">remote_path</span><span class="o">=</span><span class="n">obj</span><span class="p">)</span>
-                    <span class="n">f</span><span class="o">.</span><span class="n">flush</span><span class="p">()</span>
-                    <span class="n">dest_path</span> <span class="o">=</span> <span class="n">posixpath</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">dest_gcs_prefix</span><span class="p">,</span> <span class="n">obj</span><span class="p">)</span>
-                    <span class="bp">self</span><span class="o">.</span><span class="n">log</span><span class="o">.</span><span class="n">info</span><span class="p">(</span><span class="s2">"Saving file to </span><span class="si">%s</span><span class="s2">"</span><span class="p">,</span> <span class="n">dest_path</span><span class="p">)</span>
+                <span class="n">dest_path</span> <span class="o">=</span> <span class="n">posixpath</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">dest_gcs_prefix</span><span class="p">,</span> <span class="n">obj</span><span class="p">)</span>
+                <span class="bp">self</span><span class="o">.</span><span class="n">log</span><span class="o">.</span><span class="n">info</span><span class="p">(</span><span class="s2">"Saving file to </span><span class="si">%s</span><span class="s2">"</span><span class="p">,</span> <span class="n">dest_path</span><span class="p">)</span>
+                <span class="k">if</span> <span class="n">obj</span><span class="o">.</span><span class="n">endswith</span><span class="p">(</span><span class="s2">"/"</span><span class="p">):</span>
+                    <span class="n">g_hook</span><span class="o">.</span><span class="n">upload</span><span class="p">(</span><span class="n">bucket_name</span><span class="o">=</span><span class="n">dest_gcs_bucket</span><span class="p">,</span> <span class="n">object_name</span><span class="o">=</span><span class="n">dest_path</span><span class="p">,</span> <span class="n">data</span><span class="o">=</span><span class="sa">b</span><span class="s2">""</span><span class="p">)</span>
+                <span class="k">else</span><span class="p">:</span>
+                    <span class="k">with</span> <span class="n">NamedTemporaryFile</span><span class="p">(</span><span class="n">mode</span><span class="o">=</span><span class="s2">"wb"</span><span class="p">,</span> <span class="n">delete</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span> <span class="k">as</span> <span class="n">f</span><span class="p">:</span>
+                        <span class="n">file_system</span><span class="o">.</span><span class="n">get_file_client</span><span class="p">(</span><span class="n">obj</span><span class="p">)</span><span class="o">.</span><span class="n">download_file</span><span class="p">()</span><span class="o">.</span><span class="n">readinto</span><span class="p">(</span><span class="n">f</span><span class="p">)</span>
+                        <span class="n">f</span><span class="o">.</span><span class="n">flush</span><span class="p">()</span>
+                        <span class="n">g_hook</span><span class="o">.</span><span class="n">upload</span><span class="p">(</span>
+                            <span class="n">bucket_name</span><span class="o">=</span><span class="n">dest_gcs_bucket</span><span class="p">,</span>
+                            <span class="n">object_name</span><span class="o">=</span><span class="n">dest_path</span><span class="p">,</span>
+                            <span class="n">filename</span><span class="o">=</span><span class="n">f</span><span class="o">.</span><span class="n">name</span><span class="p">,</span>
+                            <span class="n">gzip</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">gzip</span><span class="p">,</span>
+                        <span class="p">)</span>
+                <span class="n">destination_uris</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="sa">f</span><span class="s2">"gs://</span><span class="si">{</span><span class="n">dest_gcs_bucket</span><span class="si">}</span><span class="s2">/</span><span class="si">{</span><span class="n">dest_path</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
 
-                    <span class="n">g_hook</span><span class="o">.</span><span class="n">upload</span><span class="p">(</span>
-                        <span class="n">bucket_name</span><span class="o">=</span><span class="n">dest_gcs_bucket</span><span class="p">,</span> <span class="n">object_name</span><span class="o">=</span><span class="n">dest_path</span><span class="p">,</span> <span class="n">filename</span><span class="o">=</span><span class="n">f</span><span class="o">.</span><span class="n">name</span><span class="p">,</span> <span class="n">gzip</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">gzip</span>
-                    <span class="p">)</span>
-                    <span class="n">destination_uris</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="sa">f</span><span class="s2">"gs://</span><span class="si">{</span><span class="n">dest_gcs_bucket</span><span class="si">}</span><span class="s2">/</span><span class="si">{</span><span class="n">dest_path</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
-
-            <span class="bp">self</span><span class="o">.</span><span class="n">log</span><span class="o">.</span><span class="n">info</span><span class="p">(</span><span class="s2">"All done, uploaded </span><span class="si">%d</span><span class="s2"> files to GCS"</span><span class="p">,</span> <span class="nb">len</span><span class="p">(</span><span class="n">files</span><span class="p">))</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">log</span><span class="o">.</span><span class="n">info</span><span class="p">(</span><span class="s2">"All done, uploaded </span><span class="si">%d</span><span class="s2"> objects to GCS"</span><span class="p">,</span> <span class="nb">len</span><span class="p">(</span><span class="n">files</span><span class="p">))</span>
         <span class="k">else</span><span class="p">:</span>
             <span class="bp">self</span><span class="o">.</span><span class="n">log</span><span class="o">.</span><span class="n">info</span><span class="p">(</span><span class="s2">"In sync, no files needed to be uploaded to GCS"</span><span class="p">)</span>
 
@@ -1155,13 +1167,13 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
     <script src="../../../../../../_static/_gen/external/js/jquery-3.4.1.min.js" integrity="sha256-CSXorXvZcTkaix6Yvo6HppcZGetbYMGWSFlBw8HfCJo=" crossorigin="anonymous"></script>
     <script src="../../../../../../_static/_gen/external/js/popper-2.11.8.min.js"></script>
     <script src="../../../../../../_static/_gen/external/js/bootstrap-5.3.3.min.js"></script>
-        <script src="../../../../../../_static/documentation_options.js?v=e4db3ed9"></script>
+        <script src="../../../../../../_static/documentation_options.js?v=76a4e032"></script>
         <script src="../../../../../../_static/doctools.js?v=fd6eb6e6"></script>
         <script src="../../../../../../_static/sphinx_highlight.js?v=6ffebe34"></script>
         <script src="../../../../../../_static/clipboard.min.js?v=a7894cd8"></script>
         <script src="../../../../../../_static/copybutton.js?v=f281be69"></script>
         <script src="../../../../../../_static/js/globaltoc.js?v=32f50df6"></script>
         <script src="../../../../../../_static/js/search.js"></script>
-        <script src="../../../../../../_static/design-tabs.js?v=f930bc37"></script>
+        <script data-sd-tabs-storage-prefix="sphinx-design-tab-id-" src="../../../../../../_static/design-tabs.js?v=fcb327ea"></script>
 </body>
 </html>

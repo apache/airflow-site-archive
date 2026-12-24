@@ -23,7 +23,7 @@ two universal entry-point functions:
 Pass `llm_model` to the constructor (or set `extra["model"]` on the
 connection) and call `get_chat_model()`:
 
-Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_langchain_hook.py`](https://github.com/apache/airflow/blob/providers-common-ai/1.3.0/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_langchain_hook.py):
+Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_langchain_hook.py`](https://github.com/apache/airflow/blob/ac8ec9a44fe4c2d3653edf588c1702f8309d55dc/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_langchain_hook.py):
 
 ```python
 @dag(schedule=None, tags=["example"])
@@ -70,7 +70,7 @@ OpenAI) are not covered by the `api_key` + `base_url` surface here.
 Pass `embed_model` to the constructor (or set `extra["embed_model"]` on
 the connection) and call `get_embedding_model()`:
 
-Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_langchain_hook.py`](https://github.com/apache/airflow/blob/providers-common-ai/1.3.0/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_langchain_hook.py):
+Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_langchain_hook.py`](https://github.com/apache/airflow/blob/ac8ec9a44fe4c2d3653edf588c1702f8309d55dc/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_langchain_hook.py):
 
 ```python
 @dag(schedule=None, tags=["example"])
@@ -98,7 +98,7 @@ def example_langchain_embedding():
 The same hook instance can serve both chat and embedding models when both
 identifiers are set:
 
-Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_langchain_hook.py`](https://github.com/apache/airflow/blob/providers-common-ai/1.3.0/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_langchain_hook.py):
+Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_langchain_hook.py`](https://github.com/apache/airflow/blob/ac8ec9a44fe4c2d3653edf588c1702f8309d55dc/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_langchain_hook.py):
 
 ```python
 @dag(schedule=None, tags=["example"])
@@ -146,7 +146,7 @@ If chat and embeddings live on different API keys (e.g. premium chat key vs
 free-tier embeddings key), pass an explicit `embed_conn_id`. When unset it
 falls back to `llm_conn_id`, so the common one-provider case stays simple:
 
-Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_langchain_hook.py`](https://github.com/apache/airflow/blob/providers-common-ai/1.3.0/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_langchain_hook.py):
+Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_langchain_hook.py`](https://github.com/apache/airflow/blob/ac8ec9a44fe4c2d3653edf588c1702f8309d55dc/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_langchain_hook.py):
 
 ```python
 @dag(schedule=None, tags=["example"])

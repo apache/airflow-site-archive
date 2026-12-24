@@ -28,7 +28,39 @@ Structured analysis output for the agent example.
 
 ### airflow.providers.common.ai.example_dags.example_agent.example_agent_operator_sql()
 
-### airflow.providers.common.ai.example_dags.example_agent.example_agent_operator_hook()
+### *class* airflow.providers.common.ai.example_dags.example_agent.ListModelsToolset(http_conn_id='my_api')
+
+Bases: [`airflow.providers.common.ai.utils.toolset_base.AirflowToolset`](../../utils/toolset_base/index.html.md#airflow.providers.common.ai.utils.toolset_base.AirflowToolset)
+
+List the models the server hosts: a fixed `GET /v1/models` on an HTTP connection.
+
+#### agent_template_fields *: [collections.abc.Sequence](https://docs.python.org/3/library/collections.abc.html#collections.abc.Sequence)[[str](https://docs.python.org/3/builtins/stdtypes.html#str)]* *= ('http_conn_id',)*
+
+#### http_conn_id *= 'my_api'*
+
+#### *property* id *: [str](https://docs.python.org/3/builtins/stdtypes.html#str)*
+
+An ID for the toolset that is unique among all toolsets registered with the same agent.
+
+If you're implementing a concrete implementation that users can instantiate more than once, you should let them optionally pass a custom ID to the constructor and return that here.
+
+A toolset needs to have an ID in order to be used in a durable execution environment like Temporal, in which case the ID will be used to identify the toolset's activities within the workflow.
+
+IDs wrapped in angle brackets ('<agent>' for an agent's own function toolset, '<output>' for
+its output tools) name a role the framework fills on the user's behalf rather than a registered
+toolset. Don't return one from your own toolset.
+
+#### *async* get_tools(ctx)
+
+The tools that are available in this toolset.
+
+#### *async* execute_tool(name, tool_args, \*, ctx, tool)
+
+Run tool `name` with validated `tool_args` and return its result unmasked.
+
+This is the method a subclass implements; `call_tool()` runs it and masks what it
+returns. `ctx` and `tool` are keyword-only so that arguments can be added here later
+without breaking subclasses.
 
 ### airflow.providers.common.ai.example_dags.example_agent.example_agent_self_hosted()
 

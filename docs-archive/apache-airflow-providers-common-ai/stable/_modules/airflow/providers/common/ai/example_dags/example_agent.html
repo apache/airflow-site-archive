@@ -17,7 +17,7 @@
             <link rel="stylesheet" type="text/css" href="../../../../../../_static/_gen/css/main-custom.min.css?v=63a05bb6" />
             <link rel="stylesheet" type="text/css" href="../../../../../../_static/css/pagefind.css" />
             <link rel="stylesheet" type="text/css" href="../../../../../../_static/graphviz.css?v=4ae1632d" />
-            <link rel="stylesheet" type="text/css" href="../../../../../../_static/sphinx-design.min.css?v=95c83b7e" />
+            <link rel="stylesheet" type="text/css" href="../../../../../../_static/sphinx-design.min.css?v=6a604523" />
             <link rel="stylesheet" type="text/css" href="../../../../../../_static/custom.css?v=b9dc6846" />
             <link rel="index" title="Index" href="../../../../../../genindex.html" />
             <link rel="search" title="Search" href="../../../../../../search.html" />
@@ -709,13 +709,22 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
 
 <span class="kn">from</span><span class="w"> </span><span class="nn">__future__</span><span class="w"> </span><span class="kn">import</span> <span class="n">annotations</span>
 
+<span class="kn">from</span><span class="w"> </span><span class="nn">collections.abc</span><span class="w"> </span><span class="kn">import</span> <span class="n">Sequence</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">datetime</span><span class="w"> </span><span class="kn">import</span> <span class="n">timedelta</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">TYPE_CHECKING</span><span class="p">,</span> <span class="n">Any</span>
 
 <span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pydantic_ai.tools</span><span class="w"> </span><span class="kn">import</span> <span class="n">ToolDefinition</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pydantic_ai.toolsets.abstract</span><span class="w"> </span><span class="kn">import</span> <span class="n">ToolsetTool</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pydantic_core</span><span class="w"> </span><span class="kn">import</span> <span class="n">SchemaValidator</span><span class="p">,</span> <span class="n">core_schema</span>
 
 <span class="kn">from</span><span class="w"> </span><span class="nn">airflow.providers.common.ai.operators.agent</span><span class="w"> </span><span class="kn">import</span> <span class="n">AgentOperator</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">airflow.providers.common.ai.toolsets.hook</span><span class="w"> </span><span class="kn">import</span> <span class="n">HookToolset</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">airflow.providers.common.ai.utils.toolset_base</span><span class="w"> </span><span class="kn">import</span> <span class="n">AirflowToolset</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">airflow.providers.common.compat.sdk</span><span class="w"> </span><span class="kn">import</span> <span class="n">ObjectStoragePath</span><span class="p">,</span> <span class="n">dag</span><span class="p">,</span> <span class="n">task</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">airflow.providers.http.hooks.http</span><span class="w"> </span><span class="kn">import</span> <span class="n">HttpHook</span>
+
+<span class="k">if</span> <span class="n">TYPE_CHECKING</span><span class="p">:</span>
+    <span class="kn">from</span><span class="w"> </span><span class="nn">pydantic_ai</span><span class="w"> </span><span class="kn">import</span> <span class="n">RunContext</span>
 
 <span class="k">try</span><span class="p">:</span>
     <span class="kn">from</span><span class="w"> </span><span class="nn">airflow.providers.common.ai.toolsets.sql</span><span class="w"> </span><span class="kn">import</span> <span class="n">SQLToolset</span>
@@ -806,70 +815,81 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
 
 
 <span class="c1"># ---------------------------------------------------------------------------</span>
-<span class="c1"># 2. Hook-based tools: wrap an existing hook for the agent</span>
-<span class="c1"># ---------------------------------------------------------------------------</span>
-
-
-<span class="c1"># [START howto_operator_agent_hook]</span>
-<span class="nd">@dag</span><span class="p">(</span><span class="n">tags</span><span class="o">=</span><span class="p">[</span><span class="s2">"example"</span><span class="p">])</span>
-<div class="viewcode-block" id="example_agent_operator_hook">
-<a class="viewcode-back" href="../../../../../../_api/airflow/providers/common/ai/example_dags/example_agent/index.html#airflow.providers.common.ai.example_dags.example_agent.example_agent_operator_hook">[docs]</a>
-<span class="k">def</span><span class="w"> </span><span class="nf">example_agent_operator_hook</span><span class="p">():</span>
-    <span class="kn">from</span><span class="w"> </span><span class="nn">airflow.providers.http.hooks.http</span><span class="w"> </span><span class="kn">import</span> <span class="n">HttpHook</span>
-
-    <span class="n">http_hook</span> <span class="o">=</span> <span class="n">HttpHook</span><span class="p">(</span><span class="n">http_conn_id</span><span class="o">=</span><span class="s2">"my_api"</span><span class="p">)</span>
-
-    <span class="n">AgentOperator</span><span class="p">(</span>
-        <span class="n">task_id</span><span class="o">=</span><span class="s2">"api_explorer"</span><span class="p">,</span>
-        <span class="n">prompt</span><span class="o">=</span><span class="s2">"What endpoints are available and what does /status return?"</span><span class="p">,</span>
-        <span class="n">llm_conn_id</span><span class="o">=</span><span class="s2">"pydanticai_default"</span><span class="p">,</span>
-        <span class="n">system_prompt</span><span class="o">=</span><span class="s2">"You are an API explorer. Use the tools to discover and call endpoints."</span><span class="p">,</span>
-        <span class="n">toolsets</span><span class="o">=</span><span class="p">[</span>
-            <span class="n">HookToolset</span><span class="p">(</span>
-                <span class="n">http_hook</span><span class="p">,</span>
-                <span class="n">allowed_methods</span><span class="o">=</span><span class="p">[</span><span class="s2">"run"</span><span class="p">],</span>
-                <span class="n">tool_prefix</span><span class="o">=</span><span class="s2">"http"</span><span class="p">,</span>
-            <span class="p">)</span>
-        <span class="p">],</span>
-    <span class="p">)</span></div>
-
-
-
-<span class="c1"># [END howto_operator_agent_hook]</span>
-
-<span class="n">example_agent_operator_hook</span><span class="p">()</span>
-
-
-<span class="c1"># ---------------------------------------------------------------------------</span>
-<span class="c1"># 2b. Hook-based tools against a GET-only endpoint (self-hosted models tutorial)</span>
+<span class="c1"># 2. Custom toolset against a GET-only endpoint (self-hosted models tutorial)</span>
 <span class="c1"># ---------------------------------------------------------------------------</span>
 
 
 <span class="c1"># [START howto_agent_self_hosted]</span>
+<div class="viewcode-block" id="ListModelsToolset">
+<a class="viewcode-back" href="../../../../../../_api/airflow/providers/common/ai/example_dags/example_agent/index.html#airflow.providers.common.ai.example_dags.example_agent.ListModelsToolset">[docs]</a>
+<span class="k">class</span><span class="w"> </span><span class="nc">ListModelsToolset</span><span class="p">(</span><span class="n">AirflowToolset</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">"""List the models the server hosts: a fixed ``GET /v1/models`` on an HTTP connection."""</span>
+
+<div class="viewcode-block" id="ListModelsToolset.agent_template_fields">
+<a class="viewcode-back" href="../../../../../../_api/airflow/providers/common/ai/example_dags/example_agent/index.html#airflow.providers.common.ai.example_dags.example_agent.ListModelsToolset.agent_template_fields">[docs]</a>
+    <span class="n">agent_template_fields</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="p">(</span><span class="s2">"http_conn_id"</span><span class="p">,)</span></div>
+
+
+    <span class="k">def</span><span class="w"> </span><span class="fm">__init__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">http_conn_id</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"my_api"</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+<div class="viewcode-block" id="ListModelsToolset.http_conn_id">
+<a class="viewcode-back" href="../../../../../../_api/airflow/providers/common/ai/example_dags/example_agent/index.html#airflow.providers.common.ai.example_dags.example_agent.ListModelsToolset.http_conn_id">[docs]</a>
+        <span class="bp">self</span><span class="o">.</span><span class="n">http_conn_id</span> <span class="o">=</span> <span class="n">http_conn_id</span></div>
+
+
+    <span class="nd">@property</span>
+<div class="viewcode-block" id="ListModelsToolset.id">
+<a class="viewcode-back" href="../../../../../../_api/airflow/providers/common/ai/example_dags/example_agent/index.html#airflow.providers.common.ai.example_dags.example_agent.ListModelsToolset.id">[docs]</a>
+    <span class="k">def</span><span class="w"> </span><span class="nf">id</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
+        <span class="k">return</span> <span class="sa">f</span><span class="s2">"list-models-</span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">http_conn_id</span><span class="si">}</span><span class="s2">"</span></div>
+
+
+<div class="viewcode-block" id="ListModelsToolset.get_tools">
+<a class="viewcode-back" href="../../../../../../_api/airflow/providers/common/ai/example_dags/example_agent/index.html#airflow.providers.common.ai.example_dags.example_agent.ListModelsToolset.get_tools">[docs]</a>
+    <span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">get_tools</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">ctx</span><span class="p">:</span> <span class="n">RunContext</span><span class="p">[</span><span class="n">Any</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">ToolsetTool</span><span class="p">[</span><span class="n">Any</span><span class="p">]]:</span>
+        <span class="k">return</span> <span class="p">{</span>
+            <span class="s2">"list_models"</span><span class="p">:</span> <span class="n">ToolsetTool</span><span class="p">(</span>
+                <span class="n">toolset</span><span class="o">=</span><span class="bp">self</span><span class="p">,</span>
+                <span class="n">tool_def</span><span class="o">=</span><span class="n">ToolDefinition</span><span class="p">(</span>
+                    <span class="n">name</span><span class="o">=</span><span class="s2">"list_models"</span><span class="p">,</span>
+                    <span class="n">description</span><span class="o">=</span><span class="s2">"List the models the server hosts."</span><span class="p">,</span>
+                    <span class="n">parameters_json_schema</span><span class="o">=</span><span class="p">{</span><span class="s2">"type"</span><span class="p">:</span> <span class="s2">"object"</span><span class="p">,</span> <span class="s2">"properties"</span><span class="p">:</span> <span class="p">{}},</span>
+                <span class="p">),</span>
+                <span class="n">max_retries</span><span class="o">=</span><span class="n">ctx</span><span class="o">.</span><span class="n">max_retries</span><span class="p">,</span>
+                <span class="n">args_validator</span><span class="o">=</span><span class="n">SchemaValidator</span><span class="p">(</span><span class="n">core_schema</span><span class="o">.</span><span class="n">typed_dict_schema</span><span class="p">({})),</span>
+            <span class="p">)</span>
+        <span class="p">}</span></div>
+
+
+<div class="viewcode-block" id="ListModelsToolset.execute_tool">
+<a class="viewcode-back" href="../../../../../../_api/airflow/providers/common/ai/example_dags/example_agent/index.html#airflow.providers.common.ai.example_dags.example_agent.ListModelsToolset.execute_tool">[docs]</a>
+    <span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">execute_tool</span><span class="p">(</span>
+        <span class="bp">self</span><span class="p">,</span>
+        <span class="n">name</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
+        <span class="n">tool_args</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">],</span>
+        <span class="o">*</span><span class="p">,</span>
+        <span class="n">ctx</span><span class="p">:</span> <span class="n">RunContext</span><span class="p">[</span><span class="n">Any</span><span class="p">],</span>
+        <span class="n">tool</span><span class="p">:</span> <span class="n">ToolsetTool</span><span class="p">[</span><span class="n">Any</span><span class="p">],</span>
+    <span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Any</span><span class="p">:</span>
+        <span class="c1"># The method and the endpoint are fixed here; the model chooses neither.</span>
+        <span class="n">hook</span> <span class="o">=</span> <span class="n">HttpHook</span><span class="p">(</span><span class="n">method</span><span class="o">=</span><span class="s2">"GET"</span><span class="p">,</span> <span class="n">http_conn_id</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">http_conn_id</span><span class="p">)</span>
+        <span class="c1"># run_blocking runs one hook call at a time, so a stalled request would hold up every</span>
+        <span class="c1"># other blocking call in the worker; bound it with a timeout.</span>
+        <span class="n">response</span> <span class="o">=</span> <span class="k">await</span> <span class="bp">self</span><span class="o">.</span><span class="n">run_blocking</span><span class="p">(</span><span class="n">hook</span><span class="o">.</span><span class="n">run</span><span class="p">,</span> <span class="s2">"v1/models"</span><span class="p">,</span> <span class="n">extra_options</span><span class="o">=</span><span class="p">{</span><span class="s2">"timeout"</span><span class="p">:</span> <span class="mi">30</span><span class="p">})</span>
+        <span class="k">return</span> <span class="n">response</span><span class="o">.</span><span class="n">json</span><span class="p">()</span></div>
+</div>
+
+
+
 <span class="nd">@dag</span><span class="p">(</span><span class="n">tags</span><span class="o">=</span><span class="p">[</span><span class="s2">"example"</span><span class="p">])</span>
 <div class="viewcode-block" id="example_agent_self_hosted">
 <a class="viewcode-back" href="../../../../../../_api/airflow/providers/common/ai/example_dags/example_agent/index.html#airflow.providers.common.ai.example_dags.example_agent.example_agent_self_hosted">[docs]</a>
 <span class="k">def</span><span class="w"> </span><span class="nf">example_agent_self_hosted</span><span class="p">():</span>
-    <span class="kn">from</span><span class="w"> </span><span class="nn">airflow.providers.http.hooks.http</span><span class="w"> </span><span class="kn">import</span> <span class="n">HttpHook</span>
-
-    <span class="c1"># The OpenAI-compatible model list (GET /v1/models) is GET-only; HttpHook defaults to POST.</span>
-    <span class="n">http_hook</span> <span class="o">=</span> <span class="n">HttpHook</span><span class="p">(</span><span class="n">http_conn_id</span><span class="o">=</span><span class="s2">"my_api"</span><span class="p">,</span> <span class="n">method</span><span class="o">=</span><span class="s2">"GET"</span><span class="p">)</span>
-
     <span class="n">AgentOperator</span><span class="p">(</span>
         <span class="n">task_id</span><span class="o">=</span><span class="s2">"list_models"</span><span class="p">,</span>
         <span class="n">prompt</span><span class="o">=</span><span class="s2">"Which models are available?"</span><span class="p">,</span>
         <span class="n">llm_conn_id</span><span class="o">=</span><span class="s2">"pydanticai_default"</span><span class="p">,</span>
-        <span class="n">system_prompt</span><span class="o">=</span><span class="p">(</span>
-            <span class="s2">"You are an API assistant. Use the tools to answer questions; "</span>
-            <span class="s2">"the server's model list is served at GET /v1/models."</span>
-        <span class="p">),</span>
-        <span class="n">toolsets</span><span class="o">=</span><span class="p">[</span>
-            <span class="n">HookToolset</span><span class="p">(</span>
-                <span class="n">http_hook</span><span class="p">,</span>
-                <span class="n">allowed_methods</span><span class="o">=</span><span class="p">[</span><span class="s2">"run"</span><span class="p">],</span>
-                <span class="n">tool_prefix</span><span class="o">=</span><span class="s2">"http"</span><span class="p">,</span>
-            <span class="p">)</span>
-        <span class="p">],</span>
+        <span class="n">system_prompt</span><span class="o">=</span><span class="s2">"You are an API assistant. Use the tools to answer questions."</span><span class="p">,</span>
+        <span class="n">toolsets</span><span class="o">=</span><span class="p">[</span><span class="n">ListModelsToolset</span><span class="p">(</span><span class="n">http_conn_id</span><span class="o">=</span><span class="s2">"my_api"</span><span class="p">)],</span>
     <span class="p">)</span></div>
 
 
@@ -1395,6 +1415,6 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
         <script src="../../../../../../_static/copybutton.js?v=f281be69"></script>
         <script src="../../../../../../_static/js/globaltoc.js?v=32f50df6"></script>
         <script src="../../../../../../_static/js/search.js"></script>
-        <script src="../../../../../../_static/design-tabs.js?v=f930bc37"></script>
+        <script data-sd-tabs-storage-prefix="sphinx-design-tab-id-" src="../../../../../../_static/design-tabs.js?v=fcb327ea"></script>
 </body>
 </html>

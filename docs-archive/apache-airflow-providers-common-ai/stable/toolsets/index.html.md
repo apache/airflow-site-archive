@@ -8,6 +8,9 @@ A toolset is a group of tools an agent may call. Pass toolsets to
 and arguments, and what each call returns. The connection a toolset authenticates
 with is resolved in the worker and is not part of any of that.
 
+`AgentSkills` is listed below with the toolsets, but it is a capability: pass it in
+`capabilities=[...]`.
+
 | Toolset | What the agent gets | What you limit it with |
 |---|---|---|
 | [HookToolset](hook.html.md) | The methods you list from any Airflow hook, one tool per method | `allowed_methods` (required), `pinned_arguments` |
@@ -15,7 +18,8 @@ with is resolved in the worker and is not part of any of that.
 | [ObjectStorageToolset](object_storage.html.md) | `list_files`, `get_file_info` and `read_file` under one object-storage path.<br/>It cannot write. | `path`, the root every requested path is checked against;<br/>`max_read_bytes`, `max_output_bytes` |
 | [DataFusionToolset](datafusion.html.md) | SQL over Parquet, CSV and Avro files and Iceberg tables, run in the worker | The tables you register in `datasource_configs`, `allow_writes` (off by<br/>default), `max_rows` |
 | [MCPToolset](mcp.html.md) | Every tool the MCP server behind `mcp_conn_id` exposes | `.filtered()` to offer only some of them |
-| [AgentSkillsToolset](skills.html.md) | `SKILL.md` instruction bundles that the model loads when it needs one | `exclude_tools={"run_skill_script"}` to stop skill scripts running on the<br/>worker; `exclude_resources` |
+| [AgentSkills](skills.html.md) | `SKILL.md` instruction bundles that the model loads when it needs one, plus tools<br/>to read a skill's files and run its scripts. A capability: pass it in<br/>`capabilities=[...]` | `scripts=None` to stop skill scripts running on the worker; `resources=False`;<br/>`inherit_env`; `exclude_resources`; `include` / `exclude` to choose the skills |
+| [AgentSkillsToolset](skills.html.md) (deprecated) | `SKILL.md` instruction bundles that the model loads when it needs one. Use the<br/>`AgentSkills` capability instead; see [Migrating from AgentSkillsToolset](skills.html.md#agent-skills-migration) | `exclude_tools={"run_skill_script"}` to stop skill scripts running on the<br/>worker; `exclude_resources` |
 | [SandboxToolset](../sandbox/index.html.md) | A shell and a filesystem in a sandbox isolated from the worker process | `SandboxSpec` (`block_network` is on by default, `allow_egress_to`),<br/>command timeouts |
 | [ManagedAgentToolset](managed_agent.html.md) | One tool that sends a prompt to an agent running on a cloud vendor's<br/>infrastructure | `timeout` for each call; what the remote agent may touch is set at the<br/>vendor |
 
@@ -96,7 +100,7 @@ results and an `allowed_tables` walk you can switch on, none of which
 | Files on an object store that the agent should read the way a person would:<br/>browse a directory, open a report, look at the first rows of a Parquet file | `ObjectStorageToolset` |
 | Files on an object store (Parquet, CSV, Avro) or a catalog-managed<br/>table format such as Iceberg, to query with SQL rather than read | `DataFusionToolset` |
 | A vendor that already ships a server built for agents, whose tools you<br/>would otherwise re-wrap by hand | `MCPToolset` |
-| Procedural knowledge (how to carry out a task) rather than an endpoint<br/>to call | `AgentSkillsToolset` |
+| Procedural knowledge (how to carry out a task) rather than an endpoint<br/>to call | `AgentSkills` ([Agent Skills: AgentSkills](skills.html.md)), a capability passed in `capabilities=[...]` |
 | Work that means running code the model wrote, not calling a tool you chose | `SandboxToolset` |
 | Reasoning that should happen on the vendor's own infrastructure | `ManagedAgentToolset` over a vendor hook that implements the managed-agent contract |
 
@@ -120,7 +124,8 @@ making on purpose rather than inheriting.
 | `ObjectStorageToolset` | `conn_id`; with `conn_id=None`, the store's default credentials, such as<br/>the worker's AWS role | Worker process, against the store |
 | `DataFusionToolset` | `conn_id` on each `DataSourceConfig` | Worker process (embedded engine) |
 | `MCPToolset` | `mcp_conn_id`, unless `token_provider` or `env_provider` supplies<br/>one from elsewhere | Remote server, or a child process on the worker host for `stdio` |
-| `AgentSkillsToolset` | `GitSkills.conn_id` for private repositories; none for local directories | Worker process |
+| `AgentSkills` (a capability) | `GitSkills.conn_id` for private repositories; none for local directories | Worker process; a skill script runs as a subprocess of the worker, with only `PATH`,<br/>`HOME`, locale variables and those named in `inherit_env` |
+| `AgentSkillsToolset` (deprecated) | `GitSkills.conn_id` for private repositories; none for local directories | Worker process |
 | `SandboxToolset` | None from Airflow. Host-level `sbx login` and `sbx policy init`<br/>for `sbx`; ambient Modal token on the worker for Modal | A microVM on the worker host (`sbx`), or Modal's infrastructure off<br/>the worker (Modal) |
 | `ManagedAgentToolset` | The vendor hook's own connection | The vendor's infrastructure |
 
@@ -175,13 +180,15 @@ the call. What counts differs by toolset:
 - `ObjectStorageToolset` counts invalid arguments only. A path that does not exist or
   cannot be read goes back to the model as a failed result without using the budget;
   bound repeated failed reads with `usage_limits`.
+- `AgentSkills` counts a failed call to a skills tool, such as a resource name
+  that does not exist.
 - `AgentSkillsToolset` counts a failed call to a skills tool, such as a resource name
   that does not exist.
 
 These toolsets allow as many corrections as the agent's tool retry budget, pydantic-ai's
 `retries` (one by default), the same way pydantic-ai's own toolsets do. Pass
-`max_retries` to a toolset to give its tools a budget of their own. Once the budget is
-used up the run fails, and Airflow's task retries take over.
+`max_retries` to a toolset, or to `AgentSkills`, to give its tools a budget of their
+own. Once the budget is used up the run fails, and Airflow's task retries take over.
 
 ```python
 AgentOperator(
@@ -222,7 +229,7 @@ you can run Python within Airflow -- `@task` functions, `PythonOperator`
 callables, or any custom operator's `execute()` method -- by creating a
 `pydantic_ai.Agent` yourself:
 
-Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_pydantic_ai_hook.py`](https://github.com/apache/airflow/blob/providers-common-ai/1.3.0/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_pydantic_ai_hook.py):
+Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_pydantic_ai_hook.py`](https://github.com/apache/airflow/blob/ac8ec9a44fe4c2d3653edf588c1702f8309d55dc/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_pydantic_ai_hook.py):
 
 ```python
 @dag(schedule=None, tags=["example"])

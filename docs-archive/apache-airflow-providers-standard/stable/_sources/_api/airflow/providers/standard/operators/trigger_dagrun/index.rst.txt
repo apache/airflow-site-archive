@@ -86,9 +86,9 @@ Module Contents
 
 
 
-.. py:class:: TriggerDagRunOperator(*, trigger_dag_id, trigger_run_id = None, conf = None, logical_date = NOTSET, run_after = NOTSET, reset_dag_run = False, wait_for_completion = False, poke_interval = 60, allowed_states = None, failed_states = None, skip_when_already_exists = False, fail_when_dag_is_paused = False, note = None, deferrable = conf.getboolean('operators', 'default_deferrable', fallback=False), openlineage_inject_parent_info = True, **kwargs)
+.. py:class:: TriggerDagRunOperator(*, trigger_dag_id, trigger_run_id = None, conf = None, logical_date = NOTSET, run_after = NOTSET, reset_dag_run = False, wait_for_completion = False, poke_interval = 60, allowed_states = None, failed_states = None, skip_when_already_exists = False, fail_when_dag_is_paused = False, note = None, deferrable = conf.getboolean('operators', 'default_deferrable', fallback=False), openlineage_inject_parent_info = True, durable = None, **kwargs)
 
-   Bases: :py:obj:`airflow.providers.standard.version_compat.BaseOperator`
+   Bases: :py:obj:`airflow.providers.common.compat.sdk.ResumableJobMixin`, :py:obj:`airflow.providers.standard.version_compat.BaseOperator`
 
 
    Triggers a DAG run for a specified DAG ID.
@@ -128,6 +128,15 @@ Module Contents
        and existing OpenLineage-related settings in the conf will not be overwritten. The injection process
        is safeguarded against exceptions - if any error occurs during metadata injection, it is gracefully
        handled and the conf remains unchanged - so it's safe to use. Default is ``True``
+   :param durable: If True (default), store the triggered run ID in the task state store before the
+       trigger, so that a retry reconnects to that Dag run instead of triggering a new one. With
+       ``wait_for_completion=True``, the retry waits on a run that is still going, succeeds if the
+       run reached an allowed state, and triggers again if it reached a failed state. Without it, the
+       retry succeeds as soon as the run exists, whatever its state. A trigger with a fixed run ID
+       (a set ``trigger_run_id`` or ``logical_date``) uses the same ID again, so it follows
+       ``reset_dag_run`` and ``skip_when_already_exists``. With ``reset_dag_run=True`` a fixed run ID
+       is reset on every try. Set to ``False`` to trigger a new run on every try. Needs Airflow 3.3
+       or later; on earlier versions it has no effect.
 
 
    .. py:attribute:: template_fields
@@ -140,6 +149,11 @@ Module Contents
 
 
    .. py:attribute:: template_fields_renderers
+
+
+   .. py:attribute:: external_id_key
+      :value: 'trigger_run_id'
+
 
 
    .. py:attribute:: ui_color
@@ -215,6 +229,58 @@ Module Contents
       as when rendering jinja templates.
 
       Refer to get_template_context for more context.
+
+
+
+   .. py:method:: submit_job(context)
+      :abstractmethod:
+
+
+      Submit the job to the external system. Return its external ID.
+
+      The returned ID must not be ``None``, a ``None`` return is treated as
+      "no ID available" and the ID will not be persisted to task state.
+
+
+
+   .. py:method:: get_job_status(external_id, context)
+
+      Query the external system for the current job status.
+
+      ``context`` is provided so implementations can use it if needed to implement advanced features such as:
+
+      - cache terminal status to ``task_state_store`` when the remote resource may be
+        ephemeral (e.g. a K8s driver pod that gets garbage-collected after completion),
+
+
+
+   .. py:method:: is_job_active(status)
+
+      Return True if the job is still running and can be reconnected to.
+
+      ``status`` is a raw string returned by the external system — not an Airflow enum.
+      Its values are backend-specific (e.g. ``"RUNNING"``, ``"Pending"``, ``"ContainerCreating"``).
+
+
+
+   .. py:method:: is_job_succeeded(status)
+
+      Return True if the job completed successfully.
+
+      ``status`` is a raw string returned by the external system — not an Airflow enum.
+      Its values are backend-specific (e.g. ``"FINISHED"``, ``"Succeeded"``).
+
+
+
+   .. py:method:: poll_until_complete(external_id, context)
+
+      Block until the job reaches a terminal state. Raise on failure.
+
+
+
+   .. py:method:: get_job_result(external_id, context)
+
+      Return the job result after completion. Return None if not applicable.
 
 
 

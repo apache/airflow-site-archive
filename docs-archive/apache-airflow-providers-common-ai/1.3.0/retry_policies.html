@@ -20,7 +20,7 @@
             <link rel="stylesheet" type="text/css" href="_static/_gen/css/main-custom.min.css?v=63a05bb6" />
             <link rel="stylesheet" type="text/css" href="_static/css/pagefind.css" />
             <link rel="stylesheet" type="text/css" href="_static/graphviz.css?v=4ae1632d" />
-            <link rel="stylesheet" type="text/css" href="_static/sphinx-design.min.css?v=95c83b7e" />
+            <link rel="stylesheet" type="text/css" href="_static/sphinx-design.min.css?v=6a604523" />
             <link rel="stylesheet" type="text/css" href="_static/custom.css?v=b9dc6846" />
             <link rel="index" title="Index" href="genindex.html" />
             <link rel="search" title="Search" href="search.html" />
@@ -1160,6 +1160,103 @@ recorded (<code class="docutils literal notranslate"><span class="pre">replayed_
 path sets). A retry still counts as an attempt against <code class="docutils literal notranslate"><span class="pre">retries</span></code>: a policy can choose a
 longer delay or a different category from that detail, but cannot make a retry free.</p>
 </section>
+<section id="do-not-retry-a-spent-usage-budget">
+<span id="retry-policy-spent-usage-budget"></span><h2>Do not retry a spent usage budget<a class="headerlink" href="#do-not-retry-a-spent-usage-budget" title="Link to this heading">¶</a></h2>
+<p>An agent task with <code class="docutils literal notranslate"><span class="pre">usage_limits</span></code> fails with
+<code class="docutils literal notranslate"><span class="pre">pydantic_ai.exceptions.UsageLimitExceeded</span></code> when a limit trips, and with <code class="docutils literal notranslate"><span class="pre">retries</span></code> set
+it retries like any other failure. On Airflow 3.3 and later the limits are counted across
+all attempts of the task instance (<a class="reference internal" href="operators/agent.html#agent-usage-budget"><span class="std std-ref">the cross-attempt usage budget</span></a>),
+so the retry starts from what the first attempt spent. The request, input-token, total-token and cost limits are
+checked before each model request. With <code class="docutils literal notranslate"><span class="pre">total_tokens_limit=5</span></code> and a first attempt that
+used 66 tokens, each retry makes no model call and fails at once with:</p>
+<div class="highlight-text notranslate"><div class="highlight"><pre><span></span>The next request would exceed the total_tokens_limit of 5 (total_tokens=66).
+</pre></div>
+</div>
+<p>Each retry waits out <code class="docutils literal notranslate"><span class="pre">retry_delay</span></code> for a failure it cannot avoid. A spent
+<code class="docutils literal notranslate"><span class="pre">output_tokens_limit</span></code> is checked after a response instead, so each of its retries also
+pays for one more model request before it fails.</p>
+<p>A rule that fails the task on <code class="docutils literal notranslate"><span class="pre">UsageLimitExceeded</span></code> skips those retries. The exception is
+named as a dotted path, so the Dag file needs no <code class="docutils literal notranslate"><span class="pre">pydantic_ai</span></code> import:</p>
+<div class="example-block-wrapper compound">
+<p class="example-header example-header--with-button"><span class="example-title">airflow/providers/common/ai/example_dags/example_agent_usage_budget_retry.py</span><a class="example-header-button viewcode-button reference internal" href="_modules/airflow/providers/common/ai/example_dags/example_agent_usage_budget_retry.html"><span class="viewcode-link">[source]</span></a></p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span>    <span class="kn">from</span><span class="w"> </span><span class="nn">airflow.providers.common.compat.sdk</span><span class="w"> </span><span class="kn">import</span> <span class="n">ExceptionRetryPolicy</span><span class="p">,</span> <span class="n">RetryAction</span><span class="p">,</span> <span class="n">RetryRule</span>
+
+    <span class="c1"># A spent budget fails the same way on every attempt, so a retry only delays the failure.</span>
+    <span class="n">spent_budget_policy</span> <span class="o">=</span> <span class="n">ExceptionRetryPolicy</span><span class="p">(</span>
+        <span class="n">rules</span><span class="o">=</span><span class="p">[</span>
+            <span class="n">RetryRule</span><span class="p">(</span>
+                <span class="n">exception</span><span class="o">=</span><span class="s2">"pydantic_ai.exceptions.UsageLimitExceeded"</span><span class="p">,</span>
+                <span class="n">action</span><span class="o">=</span><span class="n">RetryAction</span><span class="o">.</span><span class="n">FAIL</span><span class="p">,</span>
+                <span class="n">reason</span><span class="o">=</span><span class="s2">"Usage budget spent; a retry would fail the same way."</span><span class="p">,</span>
+            <span class="p">)</span>
+        <span class="p">]</span>
+    <span class="p">)</span>
+
+    <span class="nd">@dag</span><span class="p">(</span><span class="n">tags</span><span class="o">=</span><span class="p">[</span><span class="s2">"example"</span><span class="p">,</span> <span class="s2">"retry_policy"</span><span class="p">,</span> <span class="s2">"agent"</span><span class="p">])</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">example_agent_usage_budget_retry</span><span class="p">():</span>
+        <span class="nd">@task</span><span class="o">.</span><span class="n">agent</span><span class="p">(</span>
+            <span class="n">llm_conn_id</span><span class="o">=</span><span class="s2">"pydanticai_default"</span><span class="p">,</span>
+            <span class="n">system_prompt</span><span class="o">=</span><span class="s2">"Answer in one sentence."</span><span class="p">,</span>
+            <span class="n">usage_limits</span><span class="o">=</span><span class="p">{</span><span class="s2">"total_tokens_limit"</span><span class="p">:</span> <span class="mi">20_000</span><span class="p">,</span> <span class="s2">"cost_limit"</span><span class="p">:</span> <span class="s2">"0.50"</span><span class="p">},</span>
+            <span class="n">retries</span><span class="o">=</span><span class="mi">3</span><span class="p">,</span>
+            <span class="n">retry_delay</span><span class="o">=</span><span class="n">timedelta</span><span class="p">(</span><span class="n">minutes</span><span class="o">=</span><span class="mi">1</span><span class="p">),</span>
+            <span class="n">retry_policy</span><span class="o">=</span><span class="n">spent_budget_policy</span><span class="p">,</span>
+        <span class="p">)</span>
+        <span class="k">def</span><span class="w"> </span><span class="nf">summarize</span><span class="p">():</span>
+            <span class="k">return</span> <span class="s2">"Summarize why a retry cannot succeed once a budget is spent."</span>
+
+        <span class="n">summarize</span><span class="p">()</span>
+
+    <span class="n">example_agent_usage_budget_retry</span><span class="p">()</span>
+</pre></div>
+</div>
+</div>
+<p>The task ends <code class="docutils literal notranslate"><span class="pre">failed</span></code> on its first try. On Airflow 3.4 and later the rule’s <code class="docutils literal notranslate"><span class="pre">reason</span></code>
+is stored as the task’s <code class="docutils literal notranslate"><span class="pre">retry_reason</span></code>. Retry policies need Airflow 3.3.</p>
+<p>The rule matches every <code class="docutils literal notranslate"><span class="pre">UsageLimitExceeded</span></code>, including two that do not mean the budget
+is spent: a response that asks for more tool calls than <code class="docutils literal notranslate"><span class="pre">tool_calls_limit</span></code> has left, and
+a single request over <code class="docutils literal notranslate"><span class="pre">per_request_input_tokens_limit</span></code>. A retry can get past either, so
+leave the rule out if you set those limits and want the retries. Leave it out as well with
+<code class="docutils literal notranslate"><span class="pre">usage_limits=None</span></code> or before Airflow 3.3, where each attempt has its own budget.</p>
+<p>To keep a <code class="docutils literal notranslate"><span class="pre">ClassifierRetryPolicy</span></code> or <code class="docutils literal notranslate"><span class="pre">LLMRetryPolicy</span></code> for every other failure, put the
+rule ahead of it in a <code class="docutils literal notranslate"><span class="pre">ChainRetryPolicy</span></code>, which asks its policies in order and takes the
+first decision that is not DEFAULT:</p>
+<div class="example-block-wrapper compound">
+<p class="example-header example-header--with-button"><span class="example-title">airflow/providers/common/ai/example_dags/example_agent_usage_budget_retry_chain.py</span><a class="example-header-button viewcode-button reference internal" href="_modules/airflow/providers/common/ai/example_dags/example_agent_usage_budget_retry_chain.html"><span class="viewcode-link">[source]</span></a></p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span>    <span class="kn">from</span><span class="w"> </span><span class="nn">airflow.providers.common.ai.policies.retry</span><span class="w"> </span><span class="kn">import</span> <span class="n">ClassifierRetryPolicy</span>
+    <span class="kn">from</span><span class="w"> </span><span class="nn">airflow.providers.common.compat.sdk</span><span class="w"> </span><span class="kn">import</span> <span class="p">(</span>
+        <span class="n">ChainRetryPolicy</span><span class="p">,</span>
+        <span class="n">ExceptionRetryPolicy</span><span class="p">,</span>
+        <span class="n">RetryAction</span><span class="p">,</span>
+        <span class="n">RetryRule</span><span class="p">,</span>
+    <span class="p">)</span>
+
+    <span class="n">spent_budget_policy</span> <span class="o">=</span> <span class="n">ExceptionRetryPolicy</span><span class="p">(</span>
+        <span class="n">rules</span><span class="o">=</span><span class="p">[</span>
+            <span class="n">RetryRule</span><span class="p">(</span>
+                <span class="n">exception</span><span class="o">=</span><span class="s2">"pydantic_ai.exceptions.UsageLimitExceeded"</span><span class="p">,</span>
+                <span class="n">action</span><span class="o">=</span><span class="n">RetryAction</span><span class="o">.</span><span class="n">FAIL</span><span class="p">,</span>
+                <span class="n">reason</span><span class="o">=</span><span class="s2">"Usage budget spent; a retry would fail the same way."</span><span class="p">,</span>
+            <span class="p">)</span>
+        <span class="p">]</span>
+    <span class="p">)</span>
+
+    <span class="c1"># The first policy that decides wins, so the budget rule runs before the model is asked.</span>
+    <span class="n">chained_policy</span> <span class="o">=</span> <span class="n">ChainRetryPolicy</span><span class="p">(</span>
+        <span class="p">[</span>
+            <span class="n">spent_budget_policy</span><span class="p">,</span>
+            <span class="n">ClassifierRetryPolicy</span><span class="p">(</span><span class="n">llm_conn_id</span><span class="o">=</span><span class="s2">"pydanticai_default"</span><span class="p">),</span>
+        <span class="p">]</span>
+    <span class="p">)</span>
+</pre></div>
+</div>
+</div>
+<p><code class="docutils literal notranslate"><span class="pre">ChainRetryPolicy</span></code> is in <code class="docutils literal notranslate"><span class="pre">airflow.sdk</span></code> from Airflow 3.4;
+<code class="docutils literal notranslate"><span class="pre">airflow.providers.common.compat.sdk</span></code> has it on 3.3 as well. <code class="docutils literal notranslate"><span class="pre">fallback_rules</span></code> on the
+classifier cannot replace the chain. They run only when the model call
+fails or the classifier is unsure, so a <code class="docutils literal notranslate"><span class="pre">UsageLimitExceeded</span></code> the model has classified
+never reaches them.</p>
+</section>
 <section id="what-the-model-can-and-cannot-do">
 <h2>What the model can and cannot do<a class="headerlink" href="#what-the-model-can-and-cannot-do" title="Link to this heading">¶</a></h2>
 <p>Under either policy the model is given no tools and there is no way to attach
@@ -1564,6 +1661,7 @@ general self-hosted connection setup:</p>
 <li><a class="reference internal" href="#confidence">Confidence</a></li>
 <li><a class="reference internal" href="#escalating-to-an-llm">Escalating to an LLM</a></li>
 <li><a class="reference internal" href="#when-the-connection-also-carries-a-fallback-chain">When the connection also carries a fallback chain</a></li>
+<li><a class="reference internal" href="#do-not-retry-a-spent-usage-budget">Do not retry a spent usage budget</a></li>
 <li><a class="reference internal" href="#what-the-model-can-and-cannot-do">What the model can and cannot do</a></li>
 <li><a class="reference internal" href="#custom-instructions">Custom instructions</a></li>
 <li><a class="reference internal" href="#parameters">Parameters</a></li>
@@ -1796,6 +1894,6 @@ general self-hosted connection setup:</p>
         <script src="_static/copybutton.js?v=f281be69"></script>
         <script src="_static/js/globaltoc.js?v=32f50df6"></script>
         <script src="_static/js/search.js"></script>
-        <script src="_static/design-tabs.js?v=f930bc37"></script>
+        <script data-sd-tabs-storage-prefix="sphinx-design-tab-id-" src="_static/design-tabs.js?v=fcb327ea"></script>
 </body>
 </html>

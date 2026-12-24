@@ -2,6 +2,7 @@
 
 ## Submodules
 
+* [airflow.providers.common.ai.example_dags.document_spec](document_spec/index.html.md)
 * [airflow.providers.common.ai.example_dags.example_adk_agent](example_adk_agent/index.html.md)
 * [airflow.providers.common.ai.example_dags.example_adk_data_access](example_adk_data_access/index.html.md)
 * [airflow.providers.common.ai.example_dags.example_agent](example_agent/index.html.md)
@@ -13,6 +14,8 @@
 * [airflow.providers.common.ai.example_dags.example_agent_skills](example_agent_skills/index.html.md)
 * [airflow.providers.common.ai.example_dags.example_agent_tool_approval](example_agent_tool_approval/index.html.md)
 * [airflow.providers.common.ai.example_dags.example_agent_tool_judge](example_agent_tool_judge/index.html.md)
+* [airflow.providers.common.ai.example_dags.example_agent_usage_budget_retry](example_agent_usage_budget_retry/index.html.md)
+* [airflow.providers.common.ai.example_dags.example_agent_usage_budget_retry_chain](example_agent_usage_budget_retry_chain/index.html.md)
 * [airflow.providers.common.ai.example_dags.example_aip_progress_tracker](example_aip_progress_tracker/index.html.md)
 * [airflow.providers.common.ai.example_dags.example_anthropic_tool_runner](example_anthropic_tool_runner/index.html.md)
 * [airflow.providers.common.ai.example_dags.example_claude_agent_sdk](example_claude_agent_sdk/index.html.md)
@@ -57,5 +60,7 @@
 * [airflow.providers.common.ai.example_dags.example_sandbox_toolset](example_sandbox_toolset/index.html.md)
 * [airflow.providers.common.ai.example_dags.example_sql_toolset](example_sql_toolset/index.html.md)
 * [airflow.providers.common.ai.example_dags.example_strands_agent](example_strands_agent/index.html.md)
+* [airflow.providers.common.ai.example_dags.example_strands_data_access](example_strands_data_access/index.html.md)
 * [airflow.providers.common.ai.example_dags.example_strands_durable](example_strands_durable/index.html.md)
 * [airflow.providers.common.ai.example_dags.example_why_common_ai](example_why_common_ai/index.html.md)
+* [airflow.providers.common.ai.example_dags.sec_edgar](sec_edgar/index.html.md)

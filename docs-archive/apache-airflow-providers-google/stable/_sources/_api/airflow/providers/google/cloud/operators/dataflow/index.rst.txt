@@ -463,9 +463,9 @@ Module Contents
 
 
 
-.. py:class:: DataflowStartFlexTemplateOperator(body, location, project_id = PROVIDE_PROJECT_ID, gcp_conn_id = 'google_cloud_default', drain_pipeline = False, cancel_timeout = 10 * 60, wait_until_finished = None, impersonation_chain = None, deferrable = conf.getboolean('operators', 'default_deferrable', fallback=False), append_job_name = True, expected_terminal_state = None, poll_sleep = 10, cancel_on_kill = True, *args, **kwargs)
+.. py:class:: DataflowStartFlexTemplateOperator(body, location, project_id = PROVIDE_PROJECT_ID, gcp_conn_id = 'google_cloud_default', drain_pipeline = False, cancel_timeout = 10 * 60, wait_until_finished = None, impersonation_chain = None, deferrable = conf.getboolean('operators', 'default_deferrable', fallback=False), append_job_name = True, expected_terminal_state = None, poll_sleep = 10, cancel_on_kill = True, durable = None, *args, **kwargs)
 
-   Bases: :py:obj:`airflow.providers.google.cloud.operators.cloud_base.GoogleCloudBaseOperator`
+   Bases: :py:obj:`airflow.providers.common.compat.sdk.ResumableJobMixin`, :py:obj:`airflow.providers.google.cloud.operators.cloud_base.GoogleCloudBaseOperator`
 
 
    Starts a Dataflow Job with a Flex Template.
@@ -536,6 +536,16 @@ Module Contents
    :param poll_sleep: The time in seconds to sleep between polling Google
        Cloud Platform for the dataflow job status while the job is in the
        JOB_STATE_RUNNING state.
+   :param durable: In synchronous mode, when ``True`` (the default), the launched Dataflow job id is
+       persisted to task state before polling begins. On retry, the operator uses the saved id to
+       reconnect to the existing job rather than launching a duplicate.
+       Set to ``False`` to always launch fresh on retry.
+       Requires Airflow 3.3+; no-op on earlier versions.
+
+
+   .. py:attribute:: external_id_key
+      :value: 'dataflow_job_id'
+
 
 
    .. py:attribute:: template_fields
@@ -625,6 +635,51 @@ Module Contents
       as when rendering jinja templates.
 
       Refer to get_template_context for more context.
+
+
+
+   .. py:method:: submit_job(context)
+
+      Submit the job to the external system. Return its external ID.
+
+      The returned ID must not be ``None``, a ``None`` return is treated as
+      "no ID available" and the ID will not be persisted to task state.
+
+
+
+   .. py:method:: get_job_status(external_id, context)
+
+      Query the job state; a missing job degrades to a not_found sentinel.
+
+
+
+   .. py:method:: is_job_active(status)
+
+      Return True if the job is still running and can be reconnected to.
+
+      ``status`` is a raw string returned by the external system — not an Airflow enum.
+      Its values are backend-specific (e.g. ``"RUNNING"``, ``"Pending"``, ``"ContainerCreating"``).
+
+
+
+   .. py:method:: is_job_succeeded(status)
+
+      Return True if the job completed successfully.
+
+      ``status`` is a raw string returned by the external system — not an Airflow enum.
+      Its values are backend-specific (e.g. ``"FINISHED"``, ``"Succeeded"``).
+
+
+
+   .. py:method:: poll_until_complete(external_id, context)
+
+      Block until the job reaches a terminal state. Raise on failure.
+
+
+
+   .. py:method:: get_job_result(external_id, context)
+
+      Return the job result after completion. Return None if not applicable.
 
 
 

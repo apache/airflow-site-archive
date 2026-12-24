@@ -20,7 +20,7 @@
             <link rel="stylesheet" type="text/css" href="../_static/_gen/css/main-custom.min.css?v=63a05bb6" />
             <link rel="stylesheet" type="text/css" href="../_static/css/pagefind.css" />
             <link rel="stylesheet" type="text/css" href="../_static/graphviz.css?v=4ae1632d" />
-            <link rel="stylesheet" type="text/css" href="../_static/sphinx-design.min.css?v=95c83b7e" />
+            <link rel="stylesheet" type="text/css" href="../_static/sphinx-design.min.css?v=6a604523" />
             <link rel="stylesheet" type="text/css" href="../_static/custom.css?v=b9dc6846" />
             <link rel="index" title="Index" href="../genindex.html" />
             <link rel="search" title="Search" href="../search.html" />
@@ -724,23 +724,26 @@ window.PAGEFIND_PATH = '../_pagefind/pagefind.js';
 <p>Generic adapter that exposes selected methods of any Airflow Hook as
 pydantic-ai tools via introspection. Requires an explicit <code class="docutils literal notranslate"><span class="pre">allowed_methods</span></code>
 list; there is no auto-discovery.</p>
-<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">from</span><span class="w"> </span><span class="nn">airflow.providers.http.hooks.http</span><span class="w"> </span><span class="kn">import</span> <span class="n">HttpHook</span>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">from</span><span class="w"> </span><span class="nn">airflow.providers.amazon.aws.hooks.s3</span><span class="w"> </span><span class="kn">import</span> <span class="n">S3Hook</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">airflow.providers.common.ai.toolsets.hook</span><span class="w"> </span><span class="kn">import</span> <span class="n">HookToolset</span>
 
-<span class="n">http_hook</span> <span class="o">=</span> <span class="n">HttpHook</span><span class="p">(</span><span class="n">http_conn_id</span><span class="o">=</span><span class="s2">"my_api"</span><span class="p">)</span>
-
 <span class="n">toolset</span> <span class="o">=</span> <span class="n">HookToolset</span><span class="p">(</span>
-    <span class="n">http_hook</span><span class="p">,</span>
-    <span class="n">allowed_methods</span><span class="o">=</span><span class="p">[</span><span class="s2">"run"</span><span class="p">],</span>
-    <span class="n">tool_prefix</span><span class="o">=</span><span class="s2">"http"</span><span class="p">,</span>
+    <span class="n">S3Hook</span><span class="p">(</span><span class="n">aws_conn_id</span><span class="o">=</span><span class="s2">"aws_reports_reader"</span><span class="p">),</span>
+    <span class="n">allowed_methods</span><span class="o">=</span><span class="p">[</span><span class="s2">"list_keys"</span><span class="p">,</span> <span class="s2">"read_key"</span><span class="p">],</span>
+    <span class="n">pinned_arguments</span><span class="o">=</span><span class="p">{</span><span class="s2">"bucket_name"</span><span class="p">:</span> <span class="s2">"acme-reports"</span><span class="p">},</span>
+    <span class="n">tool_prefix</span><span class="o">=</span><span class="s2">"s3"</span><span class="p">,</span>
 <span class="p">)</span>
 </pre></div>
 </div>
+<p>Check each method before you list it: see <a class="reference internal" href="#hook-toolset-restricted"><span class="std std-ref">Restricting the agent</span></a>.</p>
 <p>For each listed method, the introspection engine:</p>
 <ol class="arabic simple">
 <li><p>Builds a JSON Schema from the method signature (<code class="docutils literal notranslate"><span class="pre">inspect.signature</span></code> +
 <code class="docutils literal notranslate"><span class="pre">get_type_hints</span></code>).</p></li>
-<li><p>Extracts the description from the first paragraph of the docstring.</p></li>
+<li><p>Extracts the description from the first paragraph of the docstring. When the docstring has
+a Sphinx <code class="docutils literal notranslate"><span class="pre">:return:</span></code> or Google <code class="docutils literal notranslate"><span class="pre">Returns:</span></code> section, the description is laid out as
+<code class="docutils literal notranslate"><span class="pre">&lt;summary&gt;</span></code> and <code class="docutils literal notranslate"><span class="pre">&lt;returns&gt;</span></code> tags, the same way pydantic-ai describes a function tool,
+and notes that the result is sent back as text.</p></li>
 <li><p>Enriches parameter descriptions from Sphinx <code class="docutils literal notranslate"><span class="pre">:param:</span></code> or Google
 <code class="docutils literal notranslate"><span class="pre">Args:</span></code> blocks.</p></li>
 </ol>
@@ -814,7 +817,17 @@ runs, not between the tries of one.</p>
 <span id="hook-toolset-restricted"></span><h2>Restricting the agent<a class="headerlink" href="#restricting-the-agent" title="Link to this heading">¶</a></h2>
 <p><code class="docutils literal notranslate"><span class="pre">allowed_methods</span></code> decides which hook methods become tools, and <code class="docutils literal notranslate"><span class="pre">pinned_arguments</span></code>
 decides which of their arguments the model cannot set. This agent can list and read
-one bucket through <code class="docutils literal notranslate"><span class="pre">S3Hook</span></code>, and nothing else:</p>
+one bucket through <code class="docutils literal notranslate"><span class="pre">S3Hook</span></code> (it needs the Amazon provider), and nothing else.</p>
+<p>Before you list a method, check three things:</p>
+<ul class="simple">
+<li><p>What it does. A <code class="docutils literal notranslate"><span class="pre">HookToolset</span></code> can do whatever its listed methods do, writes and
+deletes included; nothing in it is read-only by default.</p></li>
+<li><p>Which of its arguments choose the resource. Pin those with <code class="docutils literal notranslate"><span class="pre">pinned_arguments</span></code>, then
+check that no argument you leave open can widen the call again.</p></li>
+<li><p>What it returns. The model sees the result serialized as JSON, or as <code class="docutils literal notranslate"><span class="pre">str()</span></code> of an
+object that is not JSON-compatible.</p></li>
+</ul>
+<p>The example below passes these checks:</p>
 <div class="example-block-wrapper compound">
 <p class="example-header example-header--with-button"><span class="example-title">airflow/providers/common/ai/example_dags/example_hook_toolset.py</span><a class="example-header-button viewcode-button reference internal" href="../_modules/airflow/providers/common/ai/example_dags/example_hook_toolset.html"><span class="viewcode-link">[source]</span></a></p>
 <div class="highlight-python notranslate"><div class="highlight"><pre><span></span>    <span class="nd">@dag</span><span class="p">(</span><span class="n">tags</span><span class="o">=</span><span class="p">[</span><span class="s2">"example"</span><span class="p">])</span>
@@ -861,6 +874,16 @@ Reading a key that does not exist ended the run with <code class="docutils liter
 <code class="docutils literal notranslate"><span class="pre">aws_reports_reader</span></code> credentials that can read only that bucket, so the connection
 holds the same limit if a method you expose later reaches another bucket some other
 way.</p>
+<p>Pinning the argument that picks the resource is not enough if another argument you
+leave open can widen the call again. <code class="docutils literal notranslate"><span class="pre">HttpHook.run</span></code> fails this test: pinning
+<code class="docutils literal notranslate"><span class="pre">endpoint</span></code> still leaves <code class="docutils literal notranslate"><span class="pre">extra_options</span></code>, which the hook merges over the connection’s
+extras and which can set a proxy or turn off TLS verification for the request. The
+model could then send the request, with the connection’s credentials, through a proxy it
+chose. <code class="docutils literal notranslate"><span class="pre">headers</span></code>, <code class="docutils literal notranslate"><span class="pre">data</span></code> and any other request keyword (<code class="docutils literal notranslate"><span class="pre">**request_kwargs</span></code>) stay
+open too. <code class="docutils literal notranslate"><span class="pre">HttpHook.run</span></code> also returns a <code class="docutils literal notranslate"><span class="pre">requests.Response</span></code>, which is not
+JSON-compatible, so the model sees only the string form of the <code class="docutils literal notranslate"><span class="pre">Response</span></code> object, not
+the body. Do not expose <code class="docutils literal notranslate"><span class="pre">HttpHook.run</span></code> through
+<code class="docutils literal notranslate"><span class="pre">HookToolset</span></code>.</p>
 </section>
 <section id="parameters">
 <h2>Parameters<a class="headerlink" href="#parameters" title="Link to this heading">¶</a></h2>
@@ -1267,6 +1290,6 @@ itself. Calls run in the Airflow worker process.</p>
         <script src="../_static/copybutton.js?v=f281be69"></script>
         <script src="../_static/js/globaltoc.js?v=32f50df6"></script>
         <script src="../_static/js/search.js"></script>
-        <script src="../_static/design-tabs.js?v=f930bc37"></script>
+        <script data-sd-tabs-storage-prefix="sphinx-design-tab-id-" src="../_static/design-tabs.js?v=fcb327ea"></script>
 </body>
 </html>

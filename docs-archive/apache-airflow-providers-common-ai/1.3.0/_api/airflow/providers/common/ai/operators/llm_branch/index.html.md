@@ -92,6 +92,10 @@ Used to determine if an Operator is inherited from SkipMixin or its subclasses (
 
 #### allow_multiple_branches *= False*
 
+#### build_agent()
+
+Build the agent this task runs, whose output type is one of the downstream task IDs.
+
 #### execute(context)
 
 Derive when creating an operator.

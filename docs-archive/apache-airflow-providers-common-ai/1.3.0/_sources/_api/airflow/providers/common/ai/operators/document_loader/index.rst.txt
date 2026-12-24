@@ -25,7 +25,7 @@ Module Contents
 
 .. py:data:: FilePathT
 
-.. py:class:: DocumentLoaderOperator(*, source_path = None, source_conn_id = None, source_bytes = None, file_type = None, parser = 'auto', file_extensions = None, metadata_fields = None, encoding = 'utf-8', encoding_errors = 'strict', json_text_field = None, **kwargs)
+.. py:class:: DocumentLoaderOperator(*, source_path = None, source_conn_id = None, source_bytes = None, file_type = None, parser = 'auto', file_extensions = None, metadata_fields = None, encoding = 'utf-8', encoding_errors = 'strict', json_text_field = None, on_empty_page = 'skip', on_file_error = 'raise', content_hash = False, **kwargs)
 
    Bases: :py:obj:`airflow.providers.common.compat.sdk.BaseOperator`
 
@@ -42,8 +42,8 @@ Module Contents
    with metadata). Framework-agnostic: no LlamaIndex, LangChain, or other
    AI framework dependency.
 
-   Built-in parsers handle ``.txt``, ``.md``, ``.csv``, ``.json``, and
-   ``.jsonl`` with zero extra dependencies. PDF and DOCX support require
+   Built-in parsers handle ``.txt``, ``.md``, ``.csv``, ``.json``, ``.jsonl``,
+   ``.html`` and ``.htm`` with zero extra dependencies. PDF and DOCX support require
    optional packages installable via extras::
 
        pip install apache-airflow-providers-common-ai[pdf]    # pypdf
@@ -82,10 +82,11 @@ Module Contents
        ignores files whose name starts with a dot.
    :param metadata_fields: Extra key-value pairs merged into every
        document's ``metadata`` dict. Auto-extracted fields such as
-       ``file_name``, ``file_path``, ``row_index``, ``item_index``, and
-       ``page_number`` take precedence over keys with the same name.
+       ``file_name``, ``file_path``, ``row_index``, ``item_index``,
+       ``page_number``, ``has_text``, and ``content_sha256`` and ``file_size`` when
+       ``content_hash=True`` take precedence over keys with the same name.
    :param encoding: Text encoding used for
-       ``.txt``/``.md``/``.csv``/``.json``/``.jsonl`` and for the bytes path.
+       ``.txt``/``.md``/``.csv``/``.json``/``.jsonl``/``.html``/``.htm`` and for the bytes path.
        Defaults to ``"utf-8"``.
    :param encoding_errors: How decode errors are handled. Defaults to
        ``"strict"``; set to ``"replace"`` or ``"ignore"`` to tolerate
@@ -96,6 +97,30 @@ Module Contents
        when it is a single dict, or to each JSON Lines record. When ``None``
        (default), the operator flattens dicts into ``"k: v, k: v"`` text
        (same shape as the CSV parser).
+   :param on_empty_page: What to do with a PDF page that has no text layer, such as a
+       scanned page. ``"skip"`` (default) leaves it out; ``"keep"`` returns it with empty
+       ``text`` and ``has_text: False`` in its metadata, so a later task can OCR it;
+       ``"fail"`` fails the task without retrying. With ``"skip"`` and ``"keep"``, a
+       warning lists such pages. PDF pages with text have ``has_text: True``.
+   :param on_file_error: What to do with a file whose content cannot be parsed.
+       ``"raise"`` (default) raises the parser's error as it is, so the task's retries apply:
+       a file read while its producer is still writing it can parse on a later try.
+       ``"fail"`` fails the task without retrying, for files that are complete when the task
+       runs, since the same file then fails the same way on every retry; the parser's error
+       is the cause. ``"skip"`` leaves the file out, logs a warning and pushes the skipped
+       files and their errors to XCom under ``skipped_files`` (an empty list when nothing
+       was skipped), so one corrupt file does not stop the rest. When ``source_path`` is a
+       directory or a glob and none of its files can be parsed, the task fails without
+       retrying; a single named file, or ``source_bytes``, gives no documents. None of these applies
+       to a file that cannot be read, which raises as before so a retry can read it again,
+       nor to a ``parser``, ``file_type`` or ``encoding`` the loader cannot use, which fails
+       the task without retrying under every choice.
+   :param content_hash: When ``True``, add ``content_sha256`` and ``file_size`` (bytes) of
+       the source file to every document's metadata, so a pipeline can skip unchanged
+       files and spot duplicates. They are computed from the bytes read to parse the file,
+       so they cost no extra read. A file that parses to no documents, such as an empty or
+       header-only CSV, has no document to carry them, so its hash is not recorded.
+       Defaults to ``False``.
 
 
    .. py:attribute:: template_fields
@@ -155,6 +180,21 @@ Module Contents
 
    .. py:attribute:: json_text_field
       :value: None
+
+
+
+   .. py:attribute:: on_empty_page
+      :value: 'skip'
+
+
+
+   .. py:attribute:: on_file_error
+      :value: 'raise'
+
+
+
+   .. py:attribute:: content_hash
+      :value: False
 
 
 

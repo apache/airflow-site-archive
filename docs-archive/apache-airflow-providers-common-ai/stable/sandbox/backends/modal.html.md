@@ -45,7 +45,7 @@ date parser is baked into the image, so the sandbox keeps the default spec, whic
 all network access. `VENDOR_SAMPLE` and `ColumnMapping` are defined at the top of
 the same example file:
 
-Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_sandbox_toolset.py`](https://github.com/apache/airflow/blob/providers-common-ai/1.3.0/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_sandbox_toolset.py):
+Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_sandbox_toolset.py`](https://github.com/apache/airflow/blob/ac8ec9a44fe4c2d3653edf588c1702f8309d55dc/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_sandbox_toolset.py):
 
 ```python
 # The parser is in the image, so the sandbox keeps the default spec, which blocks

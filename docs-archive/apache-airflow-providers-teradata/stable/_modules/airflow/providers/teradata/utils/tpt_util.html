@@ -17,7 +17,7 @@
             <link rel="stylesheet" type="text/css" href="../../../../../_static/_gen/css/main-custom.min.css?v=63a05bb6" />
             <link rel="stylesheet" type="text/css" href="../../../../../_static/css/pagefind.css" />
             <link rel="stylesheet" type="text/css" href="../../../../../_static/graphviz.css?v=4ae1632d" />
-            <link rel="stylesheet" type="text/css" href="../../../../../_static/sphinx-design.min.css?v=95c83b7e" />
+            <link rel="stylesheet" type="text/css" href="../../../../../_static/sphinx-design.min.css?v=6a604523" />
             <link rel="stylesheet" type="text/css" href="../../../../../_static/custom.css?v=b9dc6846" />
             <link rel="index" title="Index" href="../../../../../genindex.html" />
             <link rel="search" title="Search" href="../../../../../search.html" />
@@ -366,7 +366,7 @@
 <div id="docs-version-selector" class="docs-version-selector sidebar__version-selector">
     <a class="dropdown-toggle" href="#" id="versionDropdown" role="button" data-bs-toggle="dropdown" aria-haspopup="true"
        aria-expanded="false">
-        <span class="version-label">Version: </span><span class="version">3.7.2</span>
+        <span class="version-label">Version: </span><span class="version">3.7.3</span>
     </a>
     <div class="dropdown-menu" aria-labelledby="versionDropdown">
         <div class="version-filter-wrapper">
@@ -481,7 +481,7 @@
 <div id="docs-version-selector" class="docs-version-selector sidebar__version-selector">
     <a class="dropdown-toggle" href="#" id="versionDropdown" role="button" data-bs-toggle="dropdown" aria-haspopup="true"
        aria-expanded="false">
-        <span class="version-label">Version: </span><span class="version">3.7.2</span>
+        <span class="version-label">Version: </span><span class="version">3.7.3</span>
     </a>
     <div class="dropdown-menu" aria-labelledby="versionDropdown">
         <div class="version-filter-wrapper">
@@ -888,6 +888,71 @@ window.PAGEFIND_PATH = '../../../../../_pagefind/pagefind.js';
 
 
 
+<span class="c1"># Characters that cmd.exe or the program's argument parser treat specially outside double quotes.</span>
+<span class="n">_WINDOWS_CMD_SPECIAL_CHARS</span> <span class="o">=</span> <span class="nb">frozenset</span><span class="p">(</span><span class="s1">' </span><span class="se">\t</span><span class="s1">"&amp;|&lt;&gt;^()%!,;='</span><span class="p">)</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_quote_windows_argument</span><span class="p">(</span><span class="n">arg</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">"""</span>
+<span class="sd">    Quote one argument for a ``cmd.exe`` command line read by a program using the Microsoft C runtime.</span>
+
+<span class="sd">    Inside the double quotes, a run of backslashes is doubled when it is followed by a double quote</span>
+<span class="sd">    (an embedded one or the closing one), and an embedded double quote is written as ``""``. The</span>
+<span class="sd">    C runtime (Visual C++ 2008 and later, including the Universal CRT) reads ``""`` inside a quoted</span>
+<span class="sd">    argument as one literal double quote, and ``cmd.exe`` sees an even number of double quotes, so it</span>
+<span class="sd">    keeps the whole argument inside its quoted region.</span>
+<span class="sd">    """</span>
+    <span class="k">if</span> <span class="s2">"%"</span> <span class="ow">in</span> <span class="n">arg</span><span class="p">:</span>
+        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
+            <span class="sa">f</span><span class="s2">"Argument </span><span class="si">{</span><span class="n">arg</span><span class="si">!r}</span><span class="s2"> contains '%', which cmd.exe expands as an environment variable "</span>
+            <span class="s2">"reference even inside double quotes; it cannot be passed to a command on a Windows host."</span>
+        <span class="p">)</span>
+    <span class="k">if</span> <span class="s2">"!"</span> <span class="ow">in</span> <span class="n">arg</span><span class="p">:</span>
+        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
+            <span class="sa">f</span><span class="s2">"Argument </span><span class="si">{</span><span class="n">arg</span><span class="si">!r}</span><span class="s2"> contains '!', which cmd.exe expands as an environment variable "</span>
+            <span class="s2">"reference even inside double quotes when delayed expansion is enabled; it cannot be "</span>
+            <span class="s2">"passed to a command on a Windows host."</span>
+        <span class="p">)</span>
+    <span class="k">if</span> <span class="n">arg</span> <span class="ow">and</span> <span class="ow">not</span> <span class="nb">any</span><span class="p">(</span><span class="n">char</span> <span class="ow">in</span> <span class="n">_WINDOWS_CMD_SPECIAL_CHARS</span> <span class="k">for</span> <span class="n">char</span> <span class="ow">in</span> <span class="n">arg</span><span class="p">):</span>
+        <span class="k">return</span> <span class="n">arg</span>
+    <span class="n">parts</span> <span class="o">=</span> <span class="p">[]</span>
+    <span class="n">backslashes</span> <span class="o">=</span> <span class="mi">0</span>
+    <span class="k">for</span> <span class="n">char</span> <span class="ow">in</span> <span class="n">arg</span><span class="p">:</span>
+        <span class="k">if</span> <span class="n">char</span> <span class="o">==</span> <span class="s2">"</span><span class="se">\\</span><span class="s2">"</span><span class="p">:</span>
+            <span class="n">backslashes</span> <span class="o">+=</span> <span class="mi">1</span>
+            <span class="k">continue</span>
+        <span class="k">if</span> <span class="n">char</span> <span class="o">==</span> <span class="s1">'"'</span><span class="p">:</span>
+            <span class="n">parts</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="s2">"</span><span class="se">\\</span><span class="s2">"</span> <span class="o">*</span> <span class="p">(</span><span class="n">backslashes</span> <span class="o">*</span> <span class="mi">2</span><span class="p">)</span> <span class="o">+</span> <span class="s1">'""'</span><span class="p">)</span>
+        <span class="k">else</span><span class="p">:</span>
+            <span class="n">parts</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="s2">"</span><span class="se">\\</span><span class="s2">"</span> <span class="o">*</span> <span class="n">backslashes</span> <span class="o">+</span> <span class="n">char</span><span class="p">)</span>
+        <span class="n">backslashes</span> <span class="o">=</span> <span class="mi">0</span>
+    <span class="c1"># Backslashes right before the closing quote would escape it, so double them too.</span>
+    <span class="n">parts</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="s2">"</span><span class="se">\\</span><span class="s2">"</span> <span class="o">*</span> <span class="p">(</span><span class="n">backslashes</span> <span class="o">*</span> <span class="mi">2</span><span class="p">))</span>
+    <span class="k">return</span> <span class="s1">'"'</span> <span class="o">+</span> <span class="s2">""</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">parts</span><span class="p">)</span> <span class="o">+</span> <span class="s1">'"'</span>
+
+
+<div class="viewcode-block" id="join_remote_command">
+<a class="viewcode-back" href="../../../../../_api/airflow/providers/teradata/utils/tpt_util/index.html#airflow.providers.teradata.utils.tpt_util.join_remote_command">[docs]</a>
+<span class="k">def</span><span class="w"> </span><span class="nf">join_remote_command</span><span class="p">(</span><span class="n">args</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="nb">str</span><span class="p">],</span> <span class="n">remote_os</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">"""</span>
+<span class="sd">    Join command arguments into one command line for the remote shell.</span>
+
+<span class="sd">    On Unix hosts the arguments are quoted with :func:`shlex.join`. On Windows hosts they are</span>
+<span class="sd">    quoted for ``cmd.exe`` and the Microsoft C runtime argument parser. ``cmd.exe`` expands ``%NAME%``</span>
+<span class="sd">    even inside double quotes, and ``!NAME!`` when delayed expansion is enabled, so arguments</span>
+<span class="sd">    containing ``%`` or ``!`` are refused on Windows hosts.</span>
+
+<span class="sd">    :param args: Command and its arguments</span>
+<span class="sd">    :param remote_os: Remote operating system, as returned by :func:`get_remote_os`</span>
+<span class="sd">    :return: Command line where each argument reaches the remote program as one argument</span>
+<span class="sd">    :raises ValueError: If ``remote_os`` is ``"windows"`` and an argument contains ``%`` or ``!``</span>
+<span class="sd">    """</span>
+    <span class="k">if</span> <span class="n">remote_os</span> <span class="o">==</span> <span class="s2">"windows"</span><span class="p">:</span>
+        <span class="k">return</span> <span class="s2">" "</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">_quote_windows_argument</span><span class="p">(</span><span class="n">arg</span><span class="p">)</span> <span class="k">for</span> <span class="n">arg</span> <span class="ow">in</span> <span class="n">args</span><span class="p">)</span>
+    <span class="k">return</span> <span class="n">shlex</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">args</span><span class="p">)</span></div>
+
+
+
 <div class="viewcode-block" id="set_local_file_permissions">
 <a class="viewcode-back" href="../../../../../_api/airflow/providers/teradata/utils/tpt_util/index.html#airflow.providers.teradata.utils.tpt_util.set_local_file_permissions">[docs]</a>
 <span class="k">def</span><span class="w"> </span><span class="nf">set_local_file_permissions</span><span class="p">(</span><span class="n">local_file_path</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">logger</span><span class="p">:</span> <span class="n">logging</span><span class="o">.</span><span class="n">Logger</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
@@ -1250,8 +1315,9 @@ window.PAGEFIND_PATH = '../../../../../_pagefind/pagefind.js';
     <span class="k">if</span> <span class="n">target_text_delimiter</span><span class="p">:</span>
         <span class="n">job_vars</span><span class="p">[</span><span class="s2">"TargetTextDelimiter"</span><span class="p">]</span> <span class="o">=</span> <span class="n">target_text_delimiter</span>
 
-    <span class="c1"># Format job variables content</span>
-    <span class="n">job_var_content</span> <span class="o">=</span> <span class="s2">""</span><span class="o">.</span><span class="n">join</span><span class="p">([</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">key</span><span class="si">}</span><span class="s2">='</span><span class="si">{</span><span class="n">value</span><span class="si">}</span><span class="s2">',</span><span class="se">\n</span><span class="s2">"</span> <span class="k">for</span> <span class="n">key</span><span class="p">,</span> <span class="n">value</span> <span class="ow">in</span> <span class="n">job_vars</span><span class="o">.</span><span class="n">items</span><span class="p">()])</span>
+    <span class="c1"># Format job variables content, doubling single quotes inside the quoted values</span>
+    <span class="n">escaped_vars</span> <span class="o">=</span> <span class="p">{</span><span class="n">key</span><span class="p">:</span> <span class="nb">str</span><span class="p">(</span><span class="n">value</span><span class="p">)</span><span class="o">.</span><span class="n">replace</span><span class="p">(</span><span class="s2">"'"</span><span class="p">,</span> <span class="s2">"''"</span><span class="p">)</span> <span class="k">for</span> <span class="n">key</span><span class="p">,</span> <span class="n">value</span> <span class="ow">in</span> <span class="n">job_vars</span><span class="o">.</span><span class="n">items</span><span class="p">()}</span>
+    <span class="n">job_var_content</span> <span class="o">=</span> <span class="s2">""</span><span class="o">.</span><span class="n">join</span><span class="p">([</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">key</span><span class="si">}</span><span class="s2">='</span><span class="si">{</span><span class="n">value</span><span class="si">}</span><span class="s2">',</span><span class="se">\n</span><span class="s2">"</span> <span class="k">for</span> <span class="n">key</span><span class="p">,</span> <span class="n">value</span> <span class="ow">in</span> <span class="n">escaped_vars</span><span class="o">.</span><span class="n">items</span><span class="p">()])</span>
     <span class="n">job_var_content</span> <span class="o">=</span> <span class="n">job_var_content</span><span class="o">.</span><span class="n">rstrip</span><span class="p">(</span><span class="s2">",</span><span class="se">\n</span><span class="s2">"</span><span class="p">)</span>
 
     <span class="k">return</span> <span class="n">job_var_content</span></div>
@@ -1645,13 +1711,13 @@ window.PAGEFIND_PATH = '../../../../../_pagefind/pagefind.js';
     <script src="../../../../../_static/_gen/external/js/jquery-3.4.1.min.js" integrity="sha256-CSXorXvZcTkaix6Yvo6HppcZGetbYMGWSFlBw8HfCJo=" crossorigin="anonymous"></script>
     <script src="../../../../../_static/_gen/external/js/popper-2.11.8.min.js"></script>
     <script src="../../../../../_static/_gen/external/js/bootstrap-5.3.3.min.js"></script>
-        <script src="../../../../../_static/documentation_options.js?v=b11cb048"></script>
+        <script src="../../../../../_static/documentation_options.js?v=15643451"></script>
         <script src="../../../../../_static/doctools.js?v=fd6eb6e6"></script>
         <script src="../../../../../_static/sphinx_highlight.js?v=6ffebe34"></script>
         <script src="../../../../../_static/clipboard.min.js?v=a7894cd8"></script>
         <script src="../../../../../_static/copybutton.js?v=f281be69"></script>
         <script src="../../../../../_static/js/globaltoc.js?v=32f50df6"></script>
         <script src="../../../../../_static/js/search.js"></script>
-        <script src="../../../../../_static/design-tabs.js?v=f930bc37"></script>
+        <script data-sd-tabs-storage-prefix="sphinx-design-tab-id-" src="../../../../../_static/design-tabs.js?v=fcb327ea"></script>
 </body>
 </html>

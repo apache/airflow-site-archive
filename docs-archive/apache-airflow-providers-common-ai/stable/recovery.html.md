@@ -41,7 +41,7 @@ retry that runs on another worker replays only if that path is shared storage. S
 This task has both: a standby connection for a failed request, and, because its
 `retries` let it retry, a journal for a failed attempt:
 
-Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_agent_recovery.py`](https://github.com/apache/airflow/blob/providers-common-ai/1.3.0/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_agent_recovery.py):
+Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_agent_recovery.py`](https://github.com/apache/airflow/blob/ac8ec9a44fe4c2d3653edf588c1702f8309d55dc/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_agent_recovery.py):
 
 ```python
 if SQLToolset is not None:

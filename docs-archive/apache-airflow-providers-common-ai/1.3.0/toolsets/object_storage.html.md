@@ -8,7 +8,7 @@ read what it needs: a month's reports, the config files of a failing job, the fi
 rows of a Parquet extract. The agent can only read, and only under the path you give
 it.
 
-Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_object_storage_toolset.py`](https://github.com/apache/airflow/blob/providers-common-ai/1.3.0/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_object_storage_toolset.py):
+Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_object_storage_toolset.py`](https://github.com/apache/airflow/blob/ac8ec9a44fe4c2d3653edf588c1702f8309d55dc/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_object_storage_toolset.py):
 
 ```python
 @dag(tags=["example"])
@@ -74,7 +74,7 @@ read.
 This agent can read only under `s3://acme-reports/finance/`, and every list and read
 is bounded:
 
-Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_object_storage_toolset.py`](https://github.com/apache/airflow/blob/providers-common-ai/1.3.0/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_object_storage_toolset.py):
+Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_object_storage_toolset.py`](https://github.com/apache/airflow/blob/ac8ec9a44fe4c2d3653edf588c1702f8309d55dc/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_object_storage_toolset.py):
 
 ```python
 @dag(tags=["example"])
