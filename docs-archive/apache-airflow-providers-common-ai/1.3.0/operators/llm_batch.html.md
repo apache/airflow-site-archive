@@ -24,7 +24,7 @@ written as JSONL to `result_path` (an object storage directory), and the XCom va
 manifest describing where to find them and how many requests landed in each outcome bucket. A
 batch can have up to 100,000 results, far too much to push through XCom.
 
-Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm_batch.py`](https://github.com/apache/airflow/blob/providers-common-ai/1.3.0/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm_batch.py):
+Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm_batch.py`](https://github.com/apache/airflow/blob/ac8ec9a44fe4c2d3653edf588c1702f8309d55dc/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm_batch.py):
 
 ```python
 @dag(tags=["example"])
@@ -83,7 +83,7 @@ provider-side failures. The manifest's `counts` keys use the past tense (`succee
 A downstream task reads the rows back from `result_uri` with
 [`ObjectStoragePath`](https://airflow.apache.org/docs/task-sdk/stable/api.html#airflow.sdk.ObjectStoragePath) and rejoins them to its inputs on `index`:
 
-Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm_batch.py`](https://github.com/apache/airflow/blob/providers-common-ai/1.3.0/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm_batch.py):
+Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm_batch.py`](https://github.com/apache/airflow/blob/ac8ec9a44fe4c2d3653edf588c1702f8309d55dc/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm_batch.py):
 
 ```python
 @task
@@ -124,7 +124,7 @@ succeeded". A response with no content at all (a refusal, or a reasoning model t
 whole `max_tokens` budget before producing visible output) is also `invalid_output`, for
 `output_type=str` too.
 
-Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm_batch.py`](https://github.com/apache/airflow/blob/providers-common-ai/1.3.0/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm_batch.py):
+Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm_batch.py`](https://github.com/apache/airflow/blob/ac8ec9a44fe4c2d3653edf588c1702f8309d55dc/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm_batch.py):
 
 ```python
 class Sentiment(BaseModel):
@@ -142,7 +142,7 @@ class Sentiment(BaseModel):
 The TaskFlow decorator wraps a callable that returns the batch's inputs (a `list[str]` or a
 list of `{"prompt": ..., "model": ..., ...}` dicts) instead of a single prompt string:
 
-Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm_batch.py`](https://github.com/apache/airflow/blob/providers-common-ai/1.3.0/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm_batch.py):
+Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm_batch.py`](https://github.com/apache/airflow/blob/ac8ec9a44fe4c2d3653edf588c1702f8309d55dc/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm_batch.py):
 
 ```python
 @dag(tags=["example"])
@@ -216,7 +216,7 @@ written as a template needs `render_template_as_native_obj=True` on the Dag. The
 feed the re-attach fingerprint, so the same rule as `result_path` applies: a value that changes
 between attempts of one task instance makes a retry pay for a new batch.
 
-Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm_batch.py`](https://github.com/apache/airflow/blob/providers-common-ai/1.3.0/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm_batch.py):
+Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm_batch.py`](https://github.com/apache/airflow/blob/ac8ec9a44fe4c2d3653edf588c1702f8309d55dc/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm_batch.py):
 
 ```python
 @dag(tags=["example"])
@@ -267,10 +267,12 @@ A request dict may carry `system_prompt`, `max_tokens`, `params` (extra body par
 for that request only, layered over `request_params`) and `model`. `model` is written the
 same way `model_id` is, `"<provider>:<model>"` or a bare name the connection's Default
 Provider qualifies, and must select the same adapter as the batch.
+An omitted or `None` `system_prompt` inherits the batch-level value; an empty string explicitly
+clears it for that request.
 Anthropic allows a different model per request; OpenAI and Gemini require every request in a batch to
 resolve to the same model and the operator rejects a mixed batch before submitting it.
 
-Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm_batch.py`](https://github.com/apache/airflow/blob/providers-common-ai/1.3.0/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm_batch.py):
+Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm_batch.py`](https://github.com/apache/airflow/blob/ac8ec9a44fe4c2d3653edf588c1702f8309d55dc/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm_batch.py):
 
 ```python
 @dag(tags=["example"])
@@ -377,7 +379,7 @@ runs after the original budget has elapsed gets a fresh `timeout` measured from 
 Gemini batch runs on the Gemini Developer API (Batch Mode). Use a `google:<model>` model id and a
 `pydanticai` connection whose API Key is a Gemini API key:
 
-Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm_batch.py`](https://github.com/apache/airflow/blob/providers-common-ai/1.3.0/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm_batch.py):
+Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm_batch.py`](https://github.com/apache/airflow/blob/ac8ec9a44fe4c2d3653edf588c1702f8309d55dc/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm_batch.py):
 
 ```python
 @dag(tags=["example"])

@@ -85,6 +85,10 @@ reviewer approves.
 
 #### sample_rows *= 10*
 
+#### build_agent()
+
+Build the agent this task runs, with the file analysis system prompt.
+
 #### execute(context)
 
 Derive when creating an operator.

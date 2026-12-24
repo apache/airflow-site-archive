@@ -101,7 +101,7 @@ from an Airflow connection too:
 [`aget_conn()`](https://airflow.apache.org/docs/apache-airflow-providers-openai/stable/_api/airflow/providers/openai/hooks/openai/index.html#airflow.providers.openai.hooks.openai.OpenAIHook.aget_conn) returns an
 `AsyncOpenAI` built from it, which is what the SDK's models take:
 
-Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_openai_agents_agent.py`](https://github.com/apache/airflow/blob/providers-common-ai/1.3.0/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_openai_agents_agent.py):
+Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_openai_agents_agent.py`](https://github.com/apache/airflow/blob/ac8ec9a44fe4c2d3653edf588c1702f8309d55dc/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_openai_agents_agent.py):
 
 ```python
 @dag(tags=["example"])
@@ -188,7 +188,7 @@ connection.
 This agent answers a revenue question from two tables of a warehouse and one prefix of a
 bucket:
 
-Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_openai_agents_data_access.py`](https://github.com/apache/airflow/blob/providers-common-ai/1.3.0/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_openai_agents_data_access.py):
+Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_openai_agents_data_access.py`](https://github.com/apache/airflow/blob/ac8ec9a44fe4c2d3653edf588c1702f8309d55dc/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_openai_agents_data_access.py):
 
 ```python
 @dag(tags=["example"])
@@ -579,7 +579,7 @@ again. On a task with `retries`, run the agent with
 call never reaches it. This Dag runs the agent from the task example with
 `run_durably`:
 
-Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_openai_agents_durable.py`](https://github.com/apache/airflow/blob/providers-common-ai/1.3.0/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_openai_agents_durable.py):
+Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_openai_agents_durable.py`](https://github.com/apache/airflow/blob/ac8ec9a44fe4c2d3653edf588c1702f8309d55dc/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_openai_agents_durable.py):
 
 ```python
 @dag(tags=["example"])
@@ -721,7 +721,7 @@ Required Actions until a person approves or rejects it. To have a person review 
 agent's answer rather than its tool calls, use `AgentOperator(enable_hitl_review=True)`,
 or add the standard provider's `ApprovalOperator` as the next task.
 
-Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_openai_agents_approval.py`](https://github.com/apache/airflow/blob/providers-common-ai/1.3.0/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_openai_agents_approval.py):
+Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_openai_agents_approval.py`](https://github.com/apache/airflow/blob/ac8ec9a44fe4c2d3653edf588c1702f8309d55dc/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_openai_agents_approval.py):
 
 ```python
 @dag(tags=["example"])
@@ -778,6 +778,28 @@ always runs live" above still run live), and then:
 - On **Approve**, the tool runs and the agent continues.
 - On **Reject**, the tool does not run, and the model gets the reviewer's reason as the
   call's result, or the SDK's default rejection message when the reason is empty.
+
+`tool_approval_timeout` bounds how long each request waits, and `on_tool_approval_timeout`
+says what one that nobody answers does: `"fail"` (default) fails the task, and `"deny"`
+rejects the call and tells the model that nobody answered in time. `tool_approval_assigned_users`
+limits who may decide. They work as on `AgentOperator` (see [Approve an agent's tool calls](../tool_approval.html.md)), except
+that each call gets its own request and its own timeout, where `AgentOperator` asks about every
+pending call in one pause. One answer from the model with three calls that need approval can
+therefore wait up to three times `tool_approval_timeout`. In the example above, the
+`run_durably` call becomes:
+
+```python
+from datetime import timedelta
+
+result = await run_durably(
+    agent,
+    ticket,
+    run_config=RunConfig(tracing_disabled=True),
+    tool_approval_timeout=timedelta(hours=4),
+    on_tool_approval_timeout="deny",
+    tool_approval_assigned_users=[{"id": "finance-lead", "name": "Finance lead"}],
+)
+```
 
 Things to know:
 

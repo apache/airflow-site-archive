@@ -32,9 +32,11 @@ once the model has asked for tools, and once they have run. At each pause the
 conversation is saved, together with where the agent paused, before the agent carries
 on. When the task fails and Airflow retries it, the agent is rebuilt from the last
 pause, so the model calls and tool calls of the cycles before it do not run again.
-Once the agent stops for any other reason, such as its final answer, an interrupt or
-a cancellation, what was saved is deleted, so clearing the task later starts the
-agent over. [Durable execution with Strands](../../../../../../../frameworks/strands.html.md#howto-frameworks-strands-durable) describes what a retry runs again.
+Once the agent stops for any other reason, such as its final answer or a cancellation,
+what was saved is deleted, so clearing the task later starts the agent over. An agent
+that stops at an interrupt fails the task instead, keeping what was saved, so clearing
+the task with its task state kept resumes from the last pause.
+[Durable execution with Strands](../../../../../../../frameworks/strands.html.md#howto-frameworks-strands-durable) describes what a retry runs again.
 
 Pass a function that builds the agent, such as `functools.partial(Agent, ...)`:
 
@@ -74,7 +76,9 @@ def research(question: str) -> str:
   of this try, one per resume in `metrics.agent_invocations`, and none of the
   earlier tries.
 * **Raises:**
-  [**ValueError**](https://docs.python.org/3/builtins/exceptions.html#ValueError) -- If the agent's model keeps the conversation server-side
-  (`model.stateful`), since Strands drops a restored conversation for it.
+  * [**ValueError**](https://docs.python.org/3/builtins/exceptions.html#ValueError) -- If the agent's model keeps the conversation server-side
+    (`model.stateful`), since Strands drops a restored conversation for it.
+  * [**UnsupportedToolDeferralError**](../../exceptions/index.html.md#airflow.providers.common.ai.exceptions.UnsupportedToolDeferralError) -- When the agent stops at an interrupt, which nothing
+    in the task can answer. The task fails without retrying.
 * **Return type:**
   strands.agent.AgentResult

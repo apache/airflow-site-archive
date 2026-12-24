@@ -17,7 +17,7 @@
             <link rel="stylesheet" type="text/css" href="../../../../../../_static/_gen/css/main-custom.min.css?v=63a05bb6" />
             <link rel="stylesheet" type="text/css" href="../../../../../../_static/css/pagefind.css" />
             <link rel="stylesheet" type="text/css" href="../../../../../../_static/graphviz.css?v=4ae1632d" />
-            <link rel="stylesheet" type="text/css" href="../../../../../../_static/sphinx-design.min.css?v=95c83b7e" />
+            <link rel="stylesheet" type="text/css" href="../../../../../../_static/sphinx-design.min.css?v=6a604523" />
             <link rel="stylesheet" type="text/css" href="../../../../../../_static/custom.css?v=b9dc6846" />
             <link rel="index" title="Index" href="../../../../../../genindex.html" />
             <link rel="search" title="Search" href="../../../../../../search.html" />
@@ -715,6 +715,7 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
 
 <span class="k">try</span><span class="p">:</span>
     <span class="kn">from</span><span class="w"> </span><span class="nn">airflow.providers.common.ai.utils.sql_validation</span><span class="w"> </span><span class="kn">import</span> <span class="p">(</span>
+        <span class="n">DATAFUSION_DIALECT_READINGS</span><span class="p">,</span>
         <span class="n">DEFAULT_ALLOWED_TYPES</span><span class="p">,</span>
         <span class="n">resolve_sqlglot_dialect</span><span class="p">,</span>
         <span class="n">validate_sql</span> <span class="k">as</span> <span class="n">_validate_sql</span><span class="p">,</span>
@@ -730,6 +731,7 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
 <span class="kn">from</span><span class="w"> </span><span class="nn">airflow.providers.common.compat.sdk</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseHook</span>
 
 <span class="k">if</span> <span class="n">TYPE_CHECKING</span><span class="p">:</span>
+    <span class="kn">from</span><span class="w"> </span><span class="nn">pydantic_ai</span><span class="w"> </span><span class="kn">import</span> <span class="n">Agent</span>
     <span class="kn">from</span><span class="w"> </span><span class="nn">sqlglot</span><span class="w"> </span><span class="kn">import</span> <span class="n">exp</span>
 
     <span class="kn">from</span><span class="w"> </span><span class="nn">airflow.providers.common.sql.config</span><span class="w"> </span><span class="kn">import</span> <span class="n">DataSourceConfig</span>
@@ -774,7 +776,7 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
 <span class="sd">    :param db_conn_id: Connection ID for database schema introspection.</span>
 <span class="sd">        The connection must resolve to a ``DbApiHook``.</span>
 <span class="sd">    :param table_names: Tables to include in the LLM's schema context.</span>
-<span class="sd">        Used with ``db_conn_id`` for automatic introspection.</span>
+<span class="sd">        Requires ``db_conn_id`` for automatic introspection unless ``schema_context`` is provided.</span>
 <span class="sd">    :param schema_context: Manual schema context string. When provided,</span>
 <span class="sd">        this is used instead of ``db_conn_id`` introspection.</span>
 <span class="sd">    :param validate_sql: Whether to validate generated SQL via AST parsing.</span>
@@ -786,7 +788,8 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
 <span class="sd">    :param datasource_config: A</span>
 <span class="sd">        :class:`~airflow.providers.common.sql.config.DataSourceConfig` for an object-storage</span>
 <span class="sd">        table whose schema is introspected through DataFusion. The DataFusion engine of</span>
-<span class="sd">        ``common.sql`` pins ``datafusion`` below 52.</span>
+<span class="sd">        ``common.sql`` pins ``datafusion`` below 52. Without ``db_conn_id`` or ``dialect``,</span>
+<span class="sd">        ``validate_sql`` reads the generated SQL as DataFusion would, so run it on DataFusion.</span>
 
 <span class="sd">    ``usage_limits`` is inherited from</span>
 <span class="sd">    :class:`~airflow.providers.common.ai.operators.llm.LLMOperator`.</span>
@@ -798,7 +801,7 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
 <span class="sd">    ``fail_on_reject``, ``ignore_downstream_trigger_rules``).</span>
 <span class="sd">    When ``allow_modifications=True`` and the reviewer edits the SQL, the</span>
 <span class="sd">    modified query is re-validated against the same safety rules before being</span>
-<span class="sd">    returned.</span>
+<span class="sd">    returned, unless ``validate_sql=False``.</span>
 <span class="sd">    """</span>
 
 <div class="viewcode-block" id="LLMSQLQueryOperator.template_fields">
@@ -881,6 +884,20 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
         <span class="k">return</span> <span class="n">hook</span></div>
 
 
+<div class="viewcode-block" id="LLMSQLQueryOperator.build_agent">
+<a class="viewcode-back" href="../../../../../../_api/airflow/providers/common/ai/operators/llm_sql/index.html#airflow.providers.common.ai.operators.llm_sql.LLMSQLQueryOperator.build_agent">[docs]</a>
+    <span class="k">def</span><span class="w"> </span><span class="nf">build_agent</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Agent</span><span class="p">[</span><span class="nb">object</span><span class="p">,</span> <span class="n">Any</span><span class="p">]:</span>
+<span class="w">        </span><span class="sd">"""</span>
+<span class="sd">        Build the agent this task runs.</span>
+
+<span class="sd">        Reads the table schemas to build the system prompt, so it needs the database</span>
+<span class="sd">        connection, as ``execute`` does.</span>
+<span class="sd">        """</span>
+        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">_create_agent</span><span class="p">(</span>
+            <span class="n">output_type</span><span class="o">=</span><span class="nb">str</span><span class="p">,</span> <span class="n">instructions</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">_build_system_prompt</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_get_schema_context</span><span class="p">())</span>
+        <span class="p">)</span></div>
+
+
 <div class="viewcode-block" id="LLMSQLQueryOperator.execute">
 <a class="viewcode-back" href="../../../../../../_api/airflow/providers/common/ai/operators/llm_sql/index.html#airflow.providers.common.ai.operators.llm_sql.LLMSQLQueryOperator.execute">[docs]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">execute</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">context</span><span class="p">:</span> <span class="n">Context</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
@@ -890,16 +907,17 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
         <span class="c1"># Coerced first so a bad rendered value fails before the expensive setup below.</span>
         <span class="n">usage_limits</span> <span class="o">=</span> <span class="n">coerce_usage_limits</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">usage_limits</span><span class="p">)</span>
 
-        <span class="n">schema_info</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_get_schema_context</span><span class="p">()</span>
-
-        <span class="n">full_system_prompt</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_build_system_prompt</span><span class="p">(</span><span class="n">schema_info</span><span class="p">)</span>
-
-        <span class="n">agent</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_create_agent</span><span class="p">(</span><span class="n">output_type</span><span class="o">=</span><span class="nb">str</span><span class="p">,</span> <span class="n">instructions</span><span class="o">=</span><span class="n">full_system_prompt</span><span class="p">)</span>
+        <span class="n">agent</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">build_agent</span><span class="p">()</span>
         <span class="n">result</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_run_llm</span><span class="p">(</span><span class="n">context</span><span class="p">,</span> <span class="n">agent</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">prompt</span><span class="p">,</span> <span class="n">usage_limits</span><span class="o">=</span><span class="n">usage_limits</span><span class="p">)</span>
         <span class="n">sql</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_strip_llm_output</span><span class="p">(</span><span class="n">result</span><span class="o">.</span><span class="n">output</span><span class="p">,</span> <span class="n">dialect</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">_resolved_dialect</span><span class="p">)</span>
 
         <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">validate_sql</span><span class="p">:</span>
-            <span class="n">_validate_sql</span><span class="p">(</span><span class="n">sql</span><span class="p">,</span> <span class="n">allowed_types</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">allowed_sql_types</span><span class="p">,</span> <span class="n">dialect</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">_resolved_dialect</span><span class="p">)</span>
+            <span class="n">_validate_sql</span><span class="p">(</span>
+                <span class="n">sql</span><span class="p">,</span>
+                <span class="n">allowed_types</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">allowed_sql_types</span><span class="p">,</span>
+                <span class="n">dialect</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">_resolved_dialect</span><span class="p">,</span>
+                <span class="n">dialect_readings</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">_dialect_readings</span><span class="p">,</span>
+            <span class="p">)</span>
 
         <span class="bp">self</span><span class="o">.</span><span class="n">log</span><span class="o">.</span><span class="n">info</span><span class="p">(</span><span class="s2">"Generated SQL:</span><span class="se">\n</span><span class="si">%s</span><span class="s2">"</span><span class="p">,</span> <span class="n">sql</span><span class="p">)</span>
 
@@ -921,8 +939,13 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
     <span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Any</span><span class="p">:</span>
 <span class="w">        </span><span class="sd">"""Resume after human review, re-validating if the reviewer modified the SQL."""</span>
         <span class="n">output</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_complete_review</span><span class="p">(</span><span class="n">context</span><span class="p">,</span> <span class="n">generated_output</span><span class="p">,</span> <span class="n">event</span><span class="p">,</span> <span class="n">decision</span><span class="p">)</span>
-        <span class="k">if</span> <span class="n">output</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="ow">and</span> <span class="n">output</span> <span class="o">!=</span> <span class="n">generated_output</span><span class="p">:</span>
-            <span class="n">_validate_sql</span><span class="p">(</span><span class="n">output</span><span class="p">,</span> <span class="n">allowed_types</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">allowed_sql_types</span><span class="p">,</span> <span class="n">dialect</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">_resolved_dialect</span><span class="p">)</span>
+        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">validate_sql</span> <span class="ow">and</span> <span class="n">output</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="ow">and</span> <span class="n">output</span> <span class="o">!=</span> <span class="n">generated_output</span><span class="p">:</span>
+            <span class="n">_validate_sql</span><span class="p">(</span>
+                <span class="n">output</span><span class="p">,</span>
+                <span class="n">allowed_types</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">allowed_sql_types</span><span class="p">,</span>
+                <span class="n">dialect</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">_resolved_dialect</span><span class="p">,</span>
+                <span class="n">dialect_readings</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">_dialect_readings</span><span class="p">,</span>
+            <span class="p">)</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_clear_usage_budget</span><span class="p">(</span><span class="n">context</span><span class="p">)</span>
         <span class="k">return</span> <span class="n">output</span></div>
 
@@ -953,6 +976,11 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
 <span class="w">        </span><span class="sd">"""Return schema context from manual override or database introspection."""</span>
         <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">schema_context</span><span class="p">:</span>
             <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">schema_context</span>
+        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">table_names</span> <span class="ow">and</span> <span class="ow">not</span> <span class="bp">self</span><span class="o">.</span><span class="n">db_conn_id</span><span class="p">:</span>
+            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
+                <span class="s2">"'db_conn_id' is required when using 'table_names'; "</span>
+                <span class="s2">"alternatively, provide 'schema_context' to supply the schema manually."</span>
+            <span class="p">)</span>
         <span class="k">if</span> <span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">db_hook</span> <span class="ow">and</span> <span class="bp">self</span><span class="o">.</span><span class="n">table_names</span><span class="p">)</span> <span class="ow">or</span> <span class="bp">self</span><span class="o">.</span><span class="n">datasource_config</span><span class="p">:</span>
             <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">_introspect_schemas</span><span class="p">()</span>
 
@@ -1014,6 +1042,7 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
             <span class="s2">"- Never generate data modification statements "</span>
             <span class="s2">"(INSERT, UPDATE, DELETE, DROP, etc.)</span><span class="se">\n</span><span class="s2">"</span>
             <span class="s2">"- Use proper syntax for the specified dialect</span><span class="se">\n</span><span class="s2">"</span>
+            <span class="s2">"- Do not include SQL comments or /*+ ... */ optimizer hints</span><span class="se">\n</span><span class="s2">"</span>
         <span class="p">)</span>
         <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">system_prompt</span><span class="p">:</span>
             <span class="n">prompt</span> <span class="o">+=</span> <span class="sa">f</span><span class="s2">"</span><span class="se">\n</span><span class="s2">Additional instructions:</span><span class="se">\n</span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">system_prompt</span><span class="si">}</span><span class="se">\n</span><span class="s2">"</span>
@@ -1030,7 +1059,19 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
         <span class="n">raw</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">dialect</span>
         <span class="k">if</span> <span class="ow">not</span> <span class="n">raw</span> <span class="ow">and</span> <span class="bp">self</span><span class="o">.</span><span class="n">db_hook</span> <span class="ow">and</span> <span class="nb">hasattr</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">db_hook</span><span class="p">,</span> <span class="s2">"dialect_name"</span><span class="p">):</span>
             <span class="n">raw</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">db_hook</span><span class="o">.</span><span class="n">dialect_name</span>
-        <span class="k">return</span> <span class="n">resolve_sqlglot_dialect</span><span class="p">(</span><span class="n">raw</span><span class="p">)</span></div>
+        <span class="k">return</span> <span class="n">resolve_sqlglot_dialect</span><span class="p">(</span><span class="n">raw</span><span class="p">)</span>
+
+    <span class="nd">@property</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">_dialect_readings</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">tuple</span><span class="p">[</span><span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span><span class="p">,</span> <span class="o">...</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span><span class="p">:</span>
+<span class="w">        </span><span class="sd">"""</span>
+<span class="sd">        Readings for SQL given without a dialect.</span>
+
+<span class="sd">        Only SQL generated for a ``datasource_config`` alone is meant for DataFusion. With a</span>
+<span class="sd">        ``db_conn_id`` too, it may run on that database, so every reading is kept.</span>
+<span class="sd">        """</span>
+        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">datasource_config</span> <span class="ow">and</span> <span class="ow">not</span> <span class="bp">self</span><span class="o">.</span><span class="n">db_conn_id</span><span class="p">:</span>
+            <span class="k">return</span> <span class="n">DATAFUSION_DIALECT_READINGS</span>
+        <span class="k">return</span> <span class="kc">None</span></div>
 
 </pre></div>
 
@@ -1298,6 +1339,6 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
         <script src="../../../../../../_static/copybutton.js?v=f281be69"></script>
         <script src="../../../../../../_static/js/globaltoc.js?v=32f50df6"></script>
         <script src="../../../../../../_static/js/search.js"></script>
-        <script src="../../../../../../_static/design-tabs.js?v=f930bc37"></script>
+        <script data-sd-tabs-storage-prefix="sphinx-design-tab-id-" src="../../../../../../_static/design-tabs.js?v=fcb327ea"></script>
 </body>
 </html>

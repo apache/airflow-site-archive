@@ -156,7 +156,7 @@ The `@task.llm` decorator turns a function that returns a prompt string
 into a task that sends that prompt to the connection above and returns the
 response:
 
-Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_quickstart.py`](https://github.com/apache/airflow/blob/providers-common-ai/1.3.0/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_quickstart.py):
+Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_quickstart.py`](https://github.com/apache/airflow/blob/ac8ec9a44fe4c2d3653edf588c1702f8309d55dc/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_quickstart.py):
 
 ```python
 from airflow.sdk import dag, task
@@ -217,56 +217,99 @@ through `/v1/chat/completions` -- see its
 Its docs note that smaller models, or ones not trained for tool use,
 may return improperly formatted tool calls.
 
-`AgentOperator` can wrap an existing Airflow hook as a tool via
-`HookToolset`. This example wraps an HTTP connection named `my_api` --
-point it at any reachable HTTP endpoint that returns JSON:
+`AgentOperator` can call an HTTP endpoint through a small toolset of your own.
+This example uses an HTTP connection named `my_api` -- point it at the same
+server that runs your model, using the same base URL as the `pydanticai`
+connection but without the trailing `/v1`, because the tool adds
+`/v1/models` itself:
+
+### Ollama
 
 ```bash
-export AIRFLOW_CONN_MY_API='{"conn_type": "http", "host": "<your reachable API base URL>"}'
+export AIRFLOW_CONN_MY_API='{"conn_type": "http", "host": "http://localhost:11434"}'
 ```
 
-Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_agent.py`](https://github.com/apache/airflow/blob/providers-common-ai/1.3.0/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_agent.py):
+### vLLM
+
+```bash
+export AIRFLOW_CONN_MY_API='{"conn_type": "http", "host": "http://localhost:8000"}'
+```
+
+### LM Studio
+
+```bash
+export AIRFLOW_CONN_MY_API='{"conn_type": "http", "host": "http://localhost:1234"}'
+```
+
+Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_agent.py`](https://github.com/apache/airflow/blob/ac8ec9a44fe4c2d3653edf588c1702f8309d55dc/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_agent.py):
 
 ```python
+class ListModelsToolset(AirflowToolset):
+    """List the models the server hosts: a fixed ``GET /v1/models`` on an HTTP connection."""
+
+    agent_template_fields: Sequence[str] = ("http_conn_id",)
+
+    def __init__(self, http_conn_id: str = "my_api") -> None:
+        self.http_conn_id = http_conn_id
+
+    @property
+    def id(self) -> str:
+        return f"list-models-{self.http_conn_id}"
+
+    async def get_tools(self, ctx: RunContext[Any]) -> dict[str, ToolsetTool[Any]]:
+        return {
+            "list_models": ToolsetTool(
+                toolset=self,
+                tool_def=ToolDefinition(
+                    name="list_models",
+                    description="List the models the server hosts.",
+                    parameters_json_schema={"type": "object", "properties": {}},
+                ),
+                max_retries=ctx.max_retries,
+                args_validator=SchemaValidator(core_schema.typed_dict_schema({})),
+            )
+        }
+
+    async def execute_tool(
+        self,
+        name: str,
+        tool_args: dict[str, Any],
+        *,
+        ctx: RunContext[Any],
+        tool: ToolsetTool[Any],
+    ) -> Any:
+        # The method and the endpoint are fixed here; the model chooses neither.
+        hook = HttpHook(method="GET", http_conn_id=self.http_conn_id)
+        # run_blocking runs one hook call at a time, so a stalled request would hold up every
+        # other blocking call in the worker; bound it with a timeout.
+        response = await self.run_blocking(hook.run, "v1/models", extra_options={"timeout": 30})
+        return response.json()
+
+
 @dag(tags=["example"])
 def example_agent_self_hosted():
-    from airflow.providers.http.hooks.http import HttpHook
-
-    # The OpenAI-compatible model list (GET /v1/models) is GET-only; HttpHook defaults to POST.
-    http_hook = HttpHook(http_conn_id="my_api", method="GET")
-
     AgentOperator(
         task_id="list_models",
         prompt="Which models are available?",
         llm_conn_id="pydanticai_default",
-        system_prompt=(
-            "You are an API assistant. Use the tools to answer questions; "
-            "the server's model list is served at GET /v1/models."
-        ),
-        toolsets=[
-            HookToolset(
-                http_hook,
-                allowed_methods=["run"],
-                tool_prefix="http",
-            )
-        ],
+        system_prompt="You are an API assistant. Use the tools to answer questions.",
+        toolsets=[ListModelsToolset(http_conn_id="my_api")],
     )
 
 
 ```
 
-The hook above is constructed with `method="GET"` because the target
-endpoint -- the OpenAI-compatible model list (`/v1/models`) every one of
-these servers exposes -- is GET-only, while `HttpHook`
-defaults to `method="POST"`
-([`HttpHook`](https://airflow.apache.org/docs/apache-airflow-providers-http/stable/_api/airflow/providers/http/hooks/http/index.html#airflow.providers.http.hooks.http.HttpHook)) -- fixed once the
-hook is constructed, not something the model can change per call.
+The `list_models` tool takes no arguments. It fixes the method (`GET`) and
+the endpoint (`/v1/models`, the OpenAI-compatible model list every one of
+these servers exposes) itself, and returns the parsed JSON body, so the model
+reads the real response. See [Writing your own toolset](toolsets/custom.html.md#howto-toolset-custom) for how to write a
+toolset.
 
-The prompt itself just asks a natural question -- it's the `system_prompt`
-that tells the agent where to find the answer (`GET /v1/models`), so the
-model doesn't have to guess a path. That matters because `HttpHook` raises
-on any response outside the 2xx/3xx range: if the model guessed wrong, the
-task would fail outright rather than the agent recovering gracefully.
+Because the tool fixes the endpoint, the `system_prompt` does not need to
+tell the model where to look.
+
+If the server answers outside the 2xx/3xx range, the call raises and the task fails;
+the model does not get to retry (see [Writing your own toolset](toolsets/custom.html.md#howto-toolset-custom)).
 
 <a id="self-hosted-models-ensure-model-ready"></a>
 
@@ -432,8 +475,7 @@ Things to know:
 ## Routing through an AI gateway
 
 The same wiring routes through a bearer-token AI gateway instead of talking
-to the server directly -- swap three connection fields and nothing else
-changes:
+to the server directly -- swap three fields on the `pydanticai` connection:
 
 - `host` -- the gateway's base URL, with no `/v1` suffix; pydantic-ai's
   `openai` provider appends the API path itself.
@@ -445,6 +487,17 @@ Only `api_key` and `base_url` reach the provider class -- there is no
 extension point for custom headers. A gateway that authenticates with a
 bearer token works through this connection shape; one that requires
 additional custom headers does not.
+
+If you use the `list_models` tool from the example above, point the `my_api`
+connection at the gateway too, otherwise the tool keeps listing the models of the
+server it was set up against instead of the gateway's routes. Use the same
+host as the `pydanticai` connection (no `/v1`) and send the token as an
+`Authorization` header in `extra`. The HTTP connection's `password` is only
+used together with `login` for basic auth, so it does not carry a bearer token:
+
+```bash
+export AIRFLOW_CONN_MY_API='{"conn_type": "http", "host": "https://gateway.example.com", "extra": {"Authorization": "Bearer <your-token>"}}'
+```
 
 You can validate this pattern locally with any OpenAI-compatible proxy that
 speaks bearer-token auth -- for example, LiteLLM's proxy mode running in

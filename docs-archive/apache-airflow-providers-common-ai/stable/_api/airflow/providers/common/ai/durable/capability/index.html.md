@@ -87,4 +87,7 @@ Journal the leaf toolsets pydantic-ai's backend does not, then let the base wrap
 
 #### *async* wrap_run(ctx, \*, handler)
 
-Force sequential tool execution when required by a sequence-keyed durable engine.
+Refuse external-event waits the engine can't record, wait with durable_sleep, and force sequential tool execution when required by a sequence-keyed durable engine.
+
+An engine that supports waiting for external events installs its own waiter with
+external_event_scope before calling this, and that waiter is kept.

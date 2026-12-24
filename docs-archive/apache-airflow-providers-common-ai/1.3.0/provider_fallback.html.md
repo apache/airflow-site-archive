@@ -63,7 +63,7 @@ each connection type resolves a bare name.
 and the matching `@task.llm` / `@task.agent` decorators -- mirroring `model_id`,
 which is settable at the same two layers:
 
-Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm_fallback.py`](https://github.com/apache/airflow/blob/providers-common-ai/1.3.0/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm_fallback.py):
+Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm_fallback.py`](https://github.com/apache/airflow/blob/ac8ec9a44fe4c2d3653edf588c1702f8309d55dc/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm_fallback.py):
 
 ```python
 @dag(catchup=False, tags=["example", "fallback", "llm"])
@@ -92,7 +92,7 @@ inheriting it from however the connection is configured.
 directly, which is what a task that constructs the hook itself (rather than through an
 operator) should use:
 
-Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm_fallback.py`](https://github.com/apache/airflow/blob/providers-common-ai/1.3.0/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm_fallback.py):
+Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm_fallback.py`](https://github.com/apache/airflow/blob/ac8ec9a44fe4c2d3653edf588c1702f8309d55dc/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm_fallback.py):
 
 ```python
 @dag(catchup=False, tags=["example", "fallback", "llm"])
@@ -226,7 +226,7 @@ should still succeed, and the run summary in its log names the model that answer
 That line is how a failover is noticed at all: it reports the model that actually served
 the request, not the chain. Repeat the drill whenever the topology changes.
 
-Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm_fallback.py`](https://github.com/apache/airflow/blob/providers-common-ai/1.3.0/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm_fallback.py):
+Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm_fallback.py`](https://github.com/apache/airflow/blob/ac8ec9a44fe4c2d3653edf588c1702f8309d55dc/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm_fallback.py):
 
 ```python
 

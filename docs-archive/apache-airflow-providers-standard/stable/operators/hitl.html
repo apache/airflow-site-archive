@@ -18,7 +18,7 @@
             <link rel="stylesheet" type="text/css" href="../_static/_gen/css/main-custom.min.css?v=63a05bb6" />
             <link rel="stylesheet" type="text/css" href="../_static/css/pagefind.css" />
             <link rel="stylesheet" type="text/css" href="../_static/graphviz.css?v=4ae1632d" />
-            <link rel="stylesheet" type="text/css" href="../_static/sphinx-design.min.css?v=95c83b7e" />
+            <link rel="stylesheet" type="text/css" href="../_static/sphinx-design.min.css?v=6a604523" />
             <link rel="stylesheet" type="text/css" href="../_static/custom.css?v=b9dc6846" />
             <link rel="index" title="Index" href="../genindex.html" />
             <link rel="search" title="Search" href="../search.html" />
@@ -369,7 +369,7 @@
 <div id="docs-version-selector" class="docs-version-selector sidebar__version-selector">
     <a class="dropdown-toggle" href="#" id="versionDropdown" role="button" data-bs-toggle="dropdown" aria-haspopup="true"
        aria-expanded="false">
-        <span class="version-label">Version: </span><span class="version">1.22.1</span>
+        <span class="version-label">Version: </span><span class="version">1.23.0</span>
     </a>
     <div class="dropdown-menu" aria-labelledby="versionDropdown">
         <div class="version-filter-wrapper">
@@ -478,7 +478,7 @@
 <div id="docs-version-selector" class="docs-version-selector sidebar__version-selector">
     <a class="dropdown-toggle" href="#" id="versionDropdown" role="button" data-bs-toggle="dropdown" aria-haspopup="true"
        aria-expanded="false">
-        <span class="version-label">Version: </span><span class="version">1.22.1</span>
+        <span class="version-label">Version: </span><span class="version">1.23.0</span>
     </a>
     <div class="dropdown-menu" aria-labelledby="versionDropdown">
         <div class="version-filter-wrapper">
@@ -739,6 +739,54 @@ client answering through the REST API gets the same protection only if it sends 
 whatever request is waiting.</p></li>
 </ul>
 </section>
+<section id="asking-a-person-only-when-a-condition-is-met">
+<span id="howto-operator-hitl-conditional-branch"></span><h2>Asking a person only when a condition is met<a class="headerlink" href="#asking-a-person-only-when-a-condition-is-met" title="Link to this heading">¶</a></h2>
+<p>Sometimes a branch can be picked by a rule most of the time, and only some cases need a person. For
+example, a small price change is applied right away, and a large one waits for approval. Call
+<code class="docutils literal notranslate"><span class="pre">request_input()</span></code> inside a <code class="docutils literal notranslate"><span class="pre">&#64;task.branch</span></code> callable, after the check:</p>
+<div class="example-block-wrapper compound">
+<p class="example-header example-header--with-button"><span class="example-title">airflow/providers/standard/example_dags/example_hitl_conditional_branch.py</span><a class="example-header-button viewcode-button reference internal" href="../_modules/airflow/providers/standard/example_dags/example_hitl_conditional_branch.html"><span class="viewcode-link">[source]</span></a></p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span>    <span class="nd">@task</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">compute_change</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="nb">float</span><span class="p">:</span>
+        <span class="n">old_price</span><span class="p">,</span> <span class="n">new_price</span> <span class="o">=</span> <span class="mf">100.0</span><span class="p">,</span> <span class="mf">112.0</span>
+        <span class="k">return</span> <span class="p">(</span><span class="n">new_price</span> <span class="o">-</span> <span class="n">old_price</span><span class="p">)</span> <span class="o">/</span> <span class="n">old_price</span>
+
+    <span class="nd">@task</span><span class="o">.</span><span class="n">branch</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">route</span><span class="p">(</span><span class="n">change</span><span class="p">:</span> <span class="nb">float</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
+        <span class="k">if</span> <span class="nb">abs</span><span class="p">(</span><span class="n">change</span><span class="p">)</span> <span class="o">&lt;</span> <span class="mf">0.05</span><span class="p">:</span>
+            <span class="k">return</span> <span class="s2">"apply_change"</span>
+        <span class="n">answer</span> <span class="o">=</span> <span class="n">request_input</span><span class="p">(</span>
+            <span class="n">subject</span><span class="o">=</span><span class="s2">"Price change needs review"</span><span class="p">,</span>
+            <span class="n">body</span><span class="o">=</span><span class="sa">f</span><span class="s2">"The price changed by </span><span class="si">{</span><span class="n">change</span><span class="si">:</span><span class="s2">.1%</span><span class="si">}</span><span class="s2">, above the 5% limit."</span><span class="p">,</span>
+            <span class="n">options</span><span class="o">=</span><span class="p">[</span><span class="s2">"Approve"</span><span class="p">,</span> <span class="s2">"Reject"</span><span class="p">],</span>
+            <span class="n">defaults</span><span class="o">=</span><span class="s2">"Reject"</span><span class="p">,</span>
+            <span class="n">timeout</span><span class="o">=</span><span class="n">datetime</span><span class="o">.</span><span class="n">timedelta</span><span class="p">(</span><span class="n">days</span><span class="o">=</span><span class="mi">3</span><span class="p">),</span>
+        <span class="p">)</span>
+        <span class="k">return</span> <span class="s2">"apply_change"</span> <span class="k">if</span> <span class="n">answer</span><span class="p">[</span><span class="s2">"chosen_options"</span><span class="p">]</span> <span class="o">==</span> <span class="p">[</span><span class="s2">"Approve"</span><span class="p">]</span> <span class="k">else</span> <span class="s2">"keep_current"</span>
+
+    <span class="nd">@task</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">apply_change</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="nb">print</span><span class="p">(</span><span class="s2">"Price updated"</span><span class="p">)</span>
+
+    <span class="nd">@task</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">keep_current</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="nb">print</span><span class="p">(</span><span class="s2">"Price left as it is"</span><span class="p">)</span>
+
+    <span class="n">route</span><span class="p">(</span><span class="n">compute_change</span><span class="p">())</span> <span class="o">&gt;&gt;</span> <span class="p">[</span><span class="n">apply_change</span><span class="p">(),</span> <span class="n">keep_current</span><span class="p">()]</span>
+</pre></div>
+</div>
+</div>
+<p>When the change is under 5%, the task returns <code class="docutils literal notranslate"><span class="pre">apply_change</span></code> and never pauses. Otherwise it waits
+on the Required Actions page, and the reviewer’s answer picks the branch. Without an answer in three
+days, <code class="docutils literal notranslate"><span class="pre">defaults</span></code> applies <code class="docutils literal notranslate"><span class="pre">Reject</span></code>.</p>
+<p>Compute the value the check uses in an upstream task, as <code class="docutils literal notranslate"><span class="pre">compute_change</span></code> does here, and pass it
+in. The branch callable runs again from the top after the answer arrives, so anything it computes
+itself is computed twice, and may come out different the second time.</p>
+<p>On Airflow versions before 3.4, which don’t have <code class="docutils literal notranslate"><span class="pre">request_input()</span></code>, split the step into two tasks:
+a <code class="docutils literal notranslate"><span class="pre">&#64;task.branch</span></code> that returns the automatic branch or the ID of a
+<a class="reference internal" href="../_api/airflow/providers/standard/operators/hitl/index.html#airflow.providers.standard.operators.hitl.HITLBranchOperator" title="airflow.providers.standard.operators.hitl.HITLBranchOperator"><code class="xref py py-class docutils literal notranslate"><span class="pre">HITLBranchOperator</span></code></a> task, and that
+<code class="docutils literal notranslate"><span class="pre">HITLBranchOperator</span></code>.</p>
+</section>
 </section>
 
 
@@ -820,6 +868,7 @@ whatever request is waiting.</p></li>
 <li><a class="reference internal" href="#available-hitl-operators">Available HITL operators</a></li>
 <li><a class="reference internal" href="#usage-guide">Usage guide</a></li>
 <li><a class="reference internal" href="#asking-for-input-from-inside-a-python-task">Asking for input from inside a Python task</a></li>
+<li><a class="reference internal" href="#asking-a-person-only-when-a-condition-is-met">Asking a person only when a condition is met</a></li>
 </ul>
 </li>
 </ul>
@@ -1039,13 +1088,13 @@ whatever request is waiting.</p></li>
     <script src="../_static/_gen/external/js/jquery-3.4.1.min.js" integrity="sha256-CSXorXvZcTkaix6Yvo6HppcZGetbYMGWSFlBw8HfCJo=" crossorigin="anonymous"></script>
     <script src="../_static/_gen/external/js/popper-2.11.8.min.js"></script>
     <script src="../_static/_gen/external/js/bootstrap-5.3.3.min.js"></script>
-        <script src="../_static/documentation_options.js?v=6dbce55c"></script>
+        <script src="../_static/documentation_options.js?v=b8112b1c"></script>
         <script src="../_static/doctools.js?v=fd6eb6e6"></script>
         <script src="../_static/sphinx_highlight.js?v=6ffebe34"></script>
         <script src="../_static/clipboard.min.js?v=a7894cd8"></script>
         <script src="../_static/copybutton.js?v=f281be69"></script>
         <script src="../_static/js/globaltoc.js?v=32f50df6"></script>
         <script src="../_static/js/search.js"></script>
-        <script src="../_static/design-tabs.js?v=f930bc37"></script>
+        <script data-sd-tabs-storage-prefix="sphinx-design-tab-id-" src="../_static/design-tabs.js?v=fcb327ea"></script>
 </body>
 </html>

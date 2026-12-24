@@ -13,6 +13,8 @@ Each DAG covers a single pattern. The docs reference these via
 
 Chunk + embed a directory of documents and persist the index locally.
 
+With `durable=True`, a retry reuses the batches an earlier attempt finished.
+
 ### airflow.providers.common.ai.example_dags.example_llamaindex_hook.example_llamaindex_retrieve()
 
 Load a persisted index and run similarity search.

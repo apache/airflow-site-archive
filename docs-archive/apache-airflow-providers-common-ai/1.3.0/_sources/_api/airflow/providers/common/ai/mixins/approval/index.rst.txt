@@ -10,6 +10,7 @@ Attributes
 .. autoapisummary::
 
    airflow.providers.common.ai.mixins.approval.log
+   airflow.providers.common.ai.mixins.approval.TOOL_APPROVAL_TIMEOUT_DENIAL
 
 
 Classes
@@ -27,12 +28,18 @@ Functions
 .. autoapisummary::
 
    airflow.providers.common.ai.mixins.approval.normalize_assigned_users
+   airflow.providers.common.ai.mixins.approval.validate_tool_approval_timeout
+   airflow.providers.common.ai.mixins.approval.skip_downstream_on_reject
 
 
 Module Contents
 ---------------
 
 .. py:data:: log
+
+.. py:data:: TOOL_APPROVAL_TIMEOUT_DENIAL
+   :value: 'No reviewer answered within the approval timeout, so this call was not run.'
+
 
 .. py:function:: normalize_assigned_users(value, *, param)
 
@@ -41,6 +48,20 @@ Module Contents
    Accepts ``None``, a single user dict, or an iterable of them, and raises ``TypeError``
    naming *param* for anything else, so a malformed list fails when the Dag is parsed
    rather than when the task first asks for a review.
+
+
+.. py:function:: validate_tool_approval_timeout(timeout, on_timeout)
+
+   Raise ``ValueError`` when ``tool_approval_timeout`` and ``on_tool_approval_timeout`` cannot work together.
+
+
+.. py:function:: skip_downstream_on_reject(operator, context, error, *, ignore_downstream_trigger_rules)
+
+   Skip the downstream tasks of a rejected review, except teardowns.
+
+   Skips every downstream task with *ignore_downstream_trigger_rules*, else only the direct ones.
+   On an unmapped task ``skip()`` hands the skip to the supervisor by raising; on a mapped one it
+   records the skip in XCom and returns.
 
 
 .. py:class:: DeferForApprovalProtocol
@@ -129,10 +150,13 @@ Module Contents
    - ``require_approval`` (``bool``)
    - ``allow_modifications`` (``bool``)
    - ``approval_timeout`` (``timedelta | None``)
-   - ``on_approval_timeout`` (``Literal["fail", "approve", "reject"]``)
-   - ``approval_notifiers`` (``Sequence[BaseNotifier]``)
-   - ``approval_assigned_users`` (``list[HITLUser]``)
    - ``prompt`` (``str`` or ``Sequence[UserContent]``)
+
+   These attributes are optional:
+
+   - ``on_approval_timeout`` (``Literal["fail", "approve", "reject"]``), default ``"fail"``
+   - ``approval_notifiers`` (``Sequence[BaseNotifier]``), default empty
+   - ``approval_assigned_users`` (``list[HITLUser]``), default empty
 
 
    .. py:attribute:: APPROVE
@@ -147,6 +171,24 @@ Module Contents
 
    .. py:attribute:: TIMEOUT_DEFAULTS
       :type:  ClassVar[dict[str, list[str]]]
+
+
+   .. py:attribute:: on_approval_timeout
+      :type:  Literal['fail', 'approve', 'reject']
+      :value: 'fail'
+
+
+
+   .. py:attribute:: approval_notifiers
+      :type:  collections.abc.Sequence[airflow.providers.common.compat.notifier.BaseNotifier]
+      :value: ()
+
+
+
+   .. py:attribute:: approval_assigned_users
+      :type:  list[airflow.sdk.execution_time.hitl.HITLUser]
+      :value: []
+
 
 
    .. py:method:: validate_approval_prompt()

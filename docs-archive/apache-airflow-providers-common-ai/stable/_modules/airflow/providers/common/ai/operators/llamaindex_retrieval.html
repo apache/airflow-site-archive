@@ -17,7 +17,7 @@
             <link rel="stylesheet" type="text/css" href="../../../../../../_static/_gen/css/main-custom.min.css?v=63a05bb6" />
             <link rel="stylesheet" type="text/css" href="../../../../../../_static/css/pagefind.css" />
             <link rel="stylesheet" type="text/css" href="../../../../../../_static/graphviz.css?v=4ae1632d" />
-            <link rel="stylesheet" type="text/css" href="../../../../../../_static/sphinx-design.min.css?v=95c83b7e" />
+            <link rel="stylesheet" type="text/css" href="../../../../../../_static/sphinx-design.min.css?v=6a604523" />
             <link rel="stylesheet" type="text/css" href="../../../../../../_static/custom.css?v=b9dc6846" />
             <link rel="index" title="Index" href="../../../../../../genindex.html" />
             <link rel="search" title="Search" href="../../../../../../search.html" />
@@ -705,14 +705,15 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
 <span class="c1"># KIND, either express or implied.  See the License for the</span>
 <span class="c1"># specific language governing permissions and limitations</span>
 <span class="c1"># under the License.</span>
-<span class="sd">"""Operator for semantic retrieval via a persisted LlamaIndex index."""</span>
+<span class="sd">"""Operator for semantic retrieval from a LlamaIndex vector store or persisted index."""</span>
 
 <span class="kn">from</span><span class="w"> </span><span class="nn">__future__</span><span class="w"> </span><span class="kn">import</span> <span class="n">annotations</span>
 
-<span class="kn">from</span><span class="w"> </span><span class="nn">collections.abc</span><span class="w"> </span><span class="kn">import</span> <span class="n">Sequence</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">collections.abc</span><span class="w"> </span><span class="kn">import</span> <span class="n">Callable</span><span class="p">,</span> <span class="n">Sequence</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">pathlib</span><span class="w"> </span><span class="kn">import</span> <span class="n">Path</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">TYPE_CHECKING</span><span class="p">,</span> <span class="n">Any</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">TYPE_CHECKING</span><span class="p">,</span> <span class="n">Any</span><span class="p">,</span> <span class="n">cast</span>
 
+<span class="kn">from</span><span class="w"> </span><span class="nn">airflow.providers.common.ai.utils.vector_store</span><span class="w"> </span><span class="kn">import</span> <span class="n">check_vector_store_factory</span><span class="p">,</span> <span class="n">open_vector_store</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">airflow.providers.common.compat.sdk</span><span class="w"> </span><span class="kn">import</span> <span class="p">(</span>
     <span class="n">AirflowOptionalProviderFeatureException</span><span class="p">,</span>
     <span class="n">BaseOperator</span><span class="p">,</span>
@@ -720,6 +721,8 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
 
 <span class="k">if</span> <span class="n">TYPE_CHECKING</span><span class="p">:</span>
     <span class="kn">from</span><span class="w"> </span><span class="nn">llama_index.core.base.embeddings.base</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseEmbedding</span>
+    <span class="kn">from</span><span class="w"> </span><span class="nn">llama_index.core.indices.base</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseIndex</span>
+    <span class="kn">from</span><span class="w"> </span><span class="nn">llama_index.core.vector_stores.types</span><span class="w"> </span><span class="kn">import</span> <span class="n">BasePydanticVectorStore</span>
 
     <span class="kn">from</span><span class="w"> </span><span class="nn">airflow.sdk</span><span class="w"> </span><span class="kn">import</span> <span class="n">Context</span>
 
@@ -728,21 +731,21 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
 <a class="viewcode-back" href="../../../../../../_api/airflow/providers/common/ai/operators/llamaindex_retrieval/index.html#airflow.providers.common.ai.operators.llamaindex_retrieval.LlamaIndexRetrievalOperator">[docs]</a>
 <span class="k">class</span><span class="w"> </span><span class="nc">LlamaIndexRetrievalOperator</span><span class="p">(</span><span class="n">BaseOperator</span><span class="p">):</span>
 <span class="w">    </span><span class="sd">"""</span>
-<span class="sd">    Retrieve relevant document chunks from a persisted LlamaIndex index.</span>
+<span class="sd">    Retrieve relevant document chunks from a LlamaIndex vector store or persisted index.</span>
 
 <span class="sd">    .. note::</span>
 
 <span class="sd">        Experimental: this can change or be removed in a minor release of this provider.</span>
 <span class="sd">        See :ref:`howto/stability`.</span>
 
-<span class="sd">    Loads a previously persisted vector store index (from</span>
-<span class="sd">    ``LlamaIndexEmbeddingOperator(persist_dir=...)``) and performs similarity search</span>
-<span class="sd">    against the provided query. Output is a list of chunks with text,</span>
+<span class="sd">    Searches a LlamaIndex vector store, such as Postgres with pgvector (``vector_store``),</span>
+<span class="sd">    or loads a previously persisted index (from</span>
+<span class="sd">    ``LlamaIndexEmbeddingOperator(persist_dir=...)``, ``index_persist_dir``), and runs a</span>
+<span class="sd">    similarity search against the provided query. Output is a list of chunks with text,</span>
 <span class="sd">    score, metadata, and node id, ready for downstream synthesis via</span>
 <span class="sd">    :class:`~airflow.providers.common.ai.operators.llm.LLMOperator`.</span>
 
-<span class="sd">    Passes the embedding model **directly** to</span>
-<span class="sd">    ``load_index_from_storage(..., embed_model=...)`` -- no LlamaIndex</span>
+<span class="sd">    Passes the embedding model **directly** to the index -- no LlamaIndex</span>
 <span class="sd">    ``Settings`` mutation, so concurrent tasks in the same worker don't</span>
 <span class="sd">    race on shared state.</span>
 
@@ -750,9 +753,14 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
 <span class="sd">    :param index_persist_dir: Local path or storage URI (``s3://``,</span>
 <span class="sd">        ``gs://``, ...) pointing at the persisted LlamaIndex index.</span>
 <span class="sd">        Resolved via :class:`~airflow.sdk.ObjectStoragePath` when a URI</span>
-<span class="sd">        scheme is present.</span>
+<span class="sd">        scheme is present. Pass this or ``vector_store``.</span>
 <span class="sd">    :param persist_conn_id: Airflow connection ID for cloud-storage</span>
 <span class="sd">        credentials when ``index_persist_dir`` is a URI.</span>
+<span class="sd">    :param vector_store: A function that takes no arguments and returns the LlamaIndex</span>
+<span class="sd">        vector store to search, such as a ``PGVectorStore``: the store</span>
+<span class="sd">        ``LlamaIndexEmbeddingOperator`` added the chunks to. The operator calls it when</span>
+<span class="sd">        the task runs, so a connection read inside it is read then, not when the Dag file</span>
+<span class="sd">        is parsed. Pass this or ``index_persist_dir``.</span>
 <span class="sd">    :param embed_model: Either:</span>
 
 <span class="sd">        * a string model name (e.g. ``"text-embedding-3-small"``) -- the</span>
@@ -796,8 +804,9 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
         <span class="bp">self</span><span class="p">,</span>
         <span class="o">*</span><span class="p">,</span>
         <span class="n">query</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
-        <span class="n">index_persist_dir</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
+        <span class="n">index_persist_dir</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
         <span class="n">persist_conn_id</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+        <span class="n">vector_store</span><span class="p">:</span> <span class="n">Callable</span><span class="p">[[],</span> <span class="n">BasePydanticVectorStore</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
         <span class="n">embed_model</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="n">BaseEmbedding</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
         <span class="n">llm_conn_id</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
         <span class="n">embed_conn_id</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
@@ -806,6 +815,9 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
         <span class="o">**</span><span class="n">kwargs</span><span class="p">:</span> <span class="n">Any</span><span class="p">,</span>
     <span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
         <span class="nb">super</span><span class="p">()</span><span class="o">.</span><span class="fm">__init__</span><span class="p">(</span><span class="o">**</span><span class="n">kwargs</span><span class="p">)</span>
+        <span class="n">check_vector_store_factory</span><span class="p">(</span><span class="n">vector_store</span><span class="p">)</span>
+        <span class="k">if</span> <span class="p">(</span><span class="n">index_persist_dir</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">)</span> <span class="o">==</span> <span class="p">(</span><span class="n">vector_store</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">):</span>
+            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">"Pass either index_persist_dir or vector_store."</span><span class="p">)</span>
 <div class="viewcode-block" id="LlamaIndexRetrievalOperator.query">
 <a class="viewcode-back" href="../../../../../../_api/airflow/providers/common/ai/operators/llamaindex_retrieval/index.html#airflow.providers.common.ai.operators.llamaindex_retrieval.LlamaIndexRetrievalOperator.query">[docs]</a>
         <span class="bp">self</span><span class="o">.</span><span class="n">query</span> <span class="o">=</span> <span class="n">query</span></div>
@@ -817,6 +829,10 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
 <div class="viewcode-block" id="LlamaIndexRetrievalOperator.persist_conn_id">
 <a class="viewcode-back" href="../../../../../../_api/airflow/providers/common/ai/operators/llamaindex_retrieval/index.html#airflow.providers.common.ai.operators.llamaindex_retrieval.LlamaIndexRetrievalOperator.persist_conn_id">[docs]</a>
         <span class="bp">self</span><span class="o">.</span><span class="n">persist_conn_id</span> <span class="o">=</span> <span class="n">persist_conn_id</span></div>
+
+<div class="viewcode-block" id="LlamaIndexRetrievalOperator.vector_store">
+<a class="viewcode-back" href="../../../../../../_api/airflow/providers/common/ai/operators/llamaindex_retrieval/index.html#airflow.providers.common.ai.operators.llamaindex_retrieval.LlamaIndexRetrievalOperator.vector_store">[docs]</a>
+        <span class="bp">self</span><span class="o">.</span><span class="n">vector_store</span> <span class="o">=</span> <span class="n">vector_store</span></div>
 
 <div class="viewcode-block" id="LlamaIndexRetrievalOperator.embed_model">
 <a class="viewcode-back" href="../../../../../../_api/airflow/providers/common/ai/operators/llamaindex_retrieval/index.html#airflow.providers.common.ai.operators.llamaindex_retrieval.LlamaIndexRetrievalOperator.embed_model">[docs]</a>
@@ -843,13 +859,21 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
 <a class="viewcode-back" href="../../../../../../_api/airflow/providers/common/ai/operators/llamaindex_retrieval/index.html#airflow.providers.common.ai.operators.llamaindex_retrieval.LlamaIndexRetrievalOperator.execute">[docs]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">execute</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">context</span><span class="p">:</span> <span class="n">Context</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]:</span>
         <span class="k">try</span><span class="p">:</span>
-            <span class="kn">from</span><span class="w"> </span><span class="nn">llama_index.core</span><span class="w"> </span><span class="kn">import</span> <span class="n">StorageContext</span><span class="p">,</span> <span class="n">load_index_from_storage</span>
+            <span class="kn">from</span><span class="w"> </span><span class="nn">llama_index.core</span><span class="w"> </span><span class="kn">import</span> <span class="n">StorageContext</span><span class="p">,</span> <span class="n">VectorStoreIndex</span><span class="p">,</span> <span class="n">load_index_from_storage</span>
         <span class="k">except</span> <span class="ne">ImportError</span> <span class="k">as</span> <span class="n">e</span><span class="p">:</span>
             <span class="k">raise</span> <span class="n">AirflowOptionalProviderFeatureException</span><span class="p">(</span><span class="n">e</span><span class="p">)</span>
 
         <span class="n">embed_model</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_resolve_embed_model</span><span class="p">()</span>
-        <span class="n">storage_context</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_open_storage_context</span><span class="p">(</span><span class="n">StorageContext</span><span class="p">)</span>
-        <span class="n">index</span> <span class="o">=</span> <span class="n">load_index_from_storage</span><span class="p">(</span><span class="n">storage_context</span><span class="p">,</span> <span class="n">embed_model</span><span class="o">=</span><span class="n">embed_model</span><span class="p">)</span>
+        <span class="n">index</span><span class="p">:</span> <span class="n">BaseIndex</span>
+        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">vector_store</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="n">index</span> <span class="o">=</span> <span class="n">VectorStoreIndex</span><span class="o">.</span><span class="n">from_vector_store</span><span class="p">(</span>
+                <span class="n">open_vector_store</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">vector_store</span><span class="p">),</span> <span class="n">embed_model</span><span class="o">=</span><span class="n">embed_model</span>
+            <span class="p">)</span>
+        <span class="k">else</span><span class="p">:</span>
+            <span class="c1"># ``__init__`` makes sure there is one when there is no vector store.</span>
+            <span class="n">persist_dir</span> <span class="o">=</span> <span class="n">cast</span><span class="p">(</span><span class="s2">"str"</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">index_persist_dir</span><span class="p">)</span>
+            <span class="n">storage_context</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_open_storage_context</span><span class="p">(</span><span class="n">StorageContext</span><span class="p">,</span> <span class="n">persist_dir</span><span class="p">)</span>
+            <span class="n">index</span> <span class="o">=</span> <span class="n">load_index_from_storage</span><span class="p">(</span><span class="n">storage_context</span><span class="p">,</span> <span class="n">embed_model</span><span class="o">=</span><span class="n">embed_model</span><span class="p">)</span>
 
         <span class="n">retriever</span> <span class="o">=</span> <span class="n">index</span><span class="o">.</span><span class="n">as_retriever</span><span class="p">(</span><span class="n">similarity_top_k</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">top_k</span><span class="p">)</span>
         <span class="n">results</span> <span class="o">=</span> <span class="n">retriever</span><span class="o">.</span><span class="n">retrieve</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">query</span><span class="p">)</span>
@@ -913,15 +937,15 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
             <span class="sa">f</span><span class="s2">"``BaseEmbedding`` instance, or None. Got </span><span class="si">{</span><span class="nb">type</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">embed_model</span><span class="p">)</span><span class="o">.</span><span class="vm">__name__</span><span class="si">!r}</span><span class="s2">."</span>
         <span class="p">)</span>
 
-    <span class="k">def</span><span class="w"> </span><span class="nf">_open_storage_context</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">storage_context_cls</span><span class="p">:</span> <span class="n">Any</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Any</span><span class="p">:</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">_open_storage_context</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">storage_context_cls</span><span class="p">:</span> <span class="n">Any</span><span class="p">,</span> <span class="n">persist_dir</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Any</span><span class="p">:</span>
 <span class="w">        </span><span class="sd">"""Open a ``StorageContext`` from a local path or storage URI."""</span>
-        <span class="k">if</span> <span class="s2">"://"</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">index_persist_dir</span><span class="p">:</span>
+        <span class="k">if</span> <span class="s2">"://"</span> <span class="ow">in</span> <span class="n">persist_dir</span><span class="p">:</span>
             <span class="kn">from</span><span class="w"> </span><span class="nn">airflow.providers.common.compat.sdk</span><span class="w"> </span><span class="kn">import</span> <span class="n">ObjectStoragePath</span>
 
-            <span class="n">source</span> <span class="o">=</span> <span class="n">ObjectStoragePath</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">index_persist_dir</span><span class="p">,</span> <span class="n">conn_id</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">persist_conn_id</span><span class="p">)</span>
+            <span class="n">source</span> <span class="o">=</span> <span class="n">ObjectStoragePath</span><span class="p">(</span><span class="n">persist_dir</span><span class="p">,</span> <span class="n">conn_id</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">persist_conn_id</span><span class="p">)</span>
             <span class="k">if</span> <span class="ow">not</span> <span class="n">source</span><span class="o">.</span><span class="n">is_dir</span><span class="p">():</span>
                 <span class="k">raise</span> <span class="ne">FileNotFoundError</span><span class="p">(</span>
-                    <span class="sa">f</span><span class="s2">"Persisted LlamaIndex index not found at '</span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">index_persist_dir</span><span class="si">}</span><span class="s2">'. "</span>
+                    <span class="sa">f</span><span class="s2">"Persisted LlamaIndex index not found at '</span><span class="si">{</span><span class="n">persist_dir</span><span class="si">}</span><span class="s2">'. "</span>
                     <span class="s2">"Did you run LlamaIndexEmbeddingOperator with the same persist_dir first?"</span>
                 <span class="p">)</span>
             <span class="c1"># ``str(source)`` returns ``s3://&lt;conn_id&gt;@&lt;bucket&gt;/...`` when</span>
@@ -929,16 +953,16 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
             <span class="c1"># fsspec misinterprets. Pass the raw user URI as the path string</span>
             <span class="c1"># and the authenticated filesystem separately.</span>
             <span class="k">return</span> <span class="n">storage_context_cls</span><span class="o">.</span><span class="n">from_defaults</span><span class="p">(</span>
-                <span class="n">persist_dir</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">index_persist_dir</span><span class="p">,</span>
+                <span class="n">persist_dir</span><span class="o">=</span><span class="n">persist_dir</span><span class="p">,</span>
                 <span class="n">fs</span><span class="o">=</span><span class="n">source</span><span class="o">.</span><span class="n">fs</span><span class="p">,</span>
             <span class="p">)</span>
 
-        <span class="k">if</span> <span class="ow">not</span> <span class="n">Path</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">index_persist_dir</span><span class="p">)</span><span class="o">.</span><span class="n">is_dir</span><span class="p">():</span>
+        <span class="k">if</span> <span class="ow">not</span> <span class="n">Path</span><span class="p">(</span><span class="n">persist_dir</span><span class="p">)</span><span class="o">.</span><span class="n">is_dir</span><span class="p">():</span>
             <span class="k">raise</span> <span class="ne">FileNotFoundError</span><span class="p">(</span>
-                <span class="sa">f</span><span class="s2">"Persisted LlamaIndex index not found at '</span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">index_persist_dir</span><span class="si">}</span><span class="s2">'. "</span>
+                <span class="sa">f</span><span class="s2">"Persisted LlamaIndex index not found at '</span><span class="si">{</span><span class="n">persist_dir</span><span class="si">}</span><span class="s2">'. "</span>
                 <span class="s2">"Did you run LlamaIndexEmbeddingOperator with the same persist_dir first?"</span>
             <span class="p">)</span>
-        <span class="k">return</span> <span class="n">storage_context_cls</span><span class="o">.</span><span class="n">from_defaults</span><span class="p">(</span><span class="n">persist_dir</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">index_persist_dir</span><span class="p">)</span></div>
+        <span class="k">return</span> <span class="n">storage_context_cls</span><span class="o">.</span><span class="n">from_defaults</span><span class="p">(</span><span class="n">persist_dir</span><span class="o">=</span><span class="n">persist_dir</span><span class="p">)</span></div>
 
 </pre></div>
 
@@ -1206,6 +1230,6 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
         <script src="../../../../../../_static/copybutton.js?v=f281be69"></script>
         <script src="../../../../../../_static/js/globaltoc.js?v=32f50df6"></script>
         <script src="../../../../../../_static/js/search.js"></script>
-        <script src="../../../../../../_static/design-tabs.js?v=f930bc37"></script>
+        <script data-sd-tabs-storage-prefix="sphinx-design-tab-id-" src="../../../../../../_static/design-tabs.js?v=fcb327ea"></script>
 </body>
 </html>

@@ -15,6 +15,8 @@
 * [airflow.providers.common.ai.utils.query_results](query_results/index.html.md)
 * [airflow.providers.common.ai.utils.readiness_errors](readiness_errors/index.html.md)
 * [airflow.providers.common.ai.utils.schema_context](schema_context/index.html.md)
+* [airflow.providers.common.ai.utils.skill_files](skill_files/index.html.md)
+* [airflow.providers.common.ai.utils.skills_xcom](skills_xcom/index.html.md)
 * [airflow.providers.common.ai.utils.sql_search](sql_search/index.html.md)
 * [airflow.providers.common.ai.utils.sql_validation](sql_validation/index.html.md)
 * [airflow.providers.common.ai.utils.task_logger](task_logger/index.html.md)
@@ -26,3 +28,4 @@
 * [airflow.providers.common.ai.utils.usage](usage/index.html.md)
 * [airflow.providers.common.ai.utils.usage_budget](usage_budget/index.html.md)
 * [airflow.providers.common.ai.utils.validation](validation/index.html.md)
+* [airflow.providers.common.ai.utils.vector_store](vector_store/index.html.md)

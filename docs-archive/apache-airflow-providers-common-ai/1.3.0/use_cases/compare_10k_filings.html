@@ -20,7 +20,7 @@
             <link rel="stylesheet" type="text/css" href="../_static/_gen/css/main-custom.min.css?v=63a05bb6" />
             <link rel="stylesheet" type="text/css" href="../_static/css/pagefind.css" />
             <link rel="stylesheet" type="text/css" href="../_static/graphviz.css?v=4ae1632d" />
-            <link rel="stylesheet" type="text/css" href="../_static/sphinx-design.min.css?v=95c83b7e" />
+            <link rel="stylesheet" type="text/css" href="../_static/sphinx-design.min.css?v=6a604523" />
             <link rel="stylesheet" type="text/css" href="../_static/custom.css?v=b9dc6846" />
             <link rel="index" title="Index" href="../genindex.html" />
             <link rel="search" title="Search" href="../search.html" />
@@ -723,14 +723,18 @@ window.PAGEFIND_PATH = '../_pagefind/pagefind.js';
 <h1 data-pagefind-weight="9.0">Compare companies’ 10-K filings<a class="headerlink" href="#compare-companies-10-k-filings" title="Link to this heading">¶</a></h1>
 <p>An analyst wants to know which of several companies carries the most concentrated risk and
 which is growing fastest, grounded in the filings rather than the model’s memory. A weekly
-Dag fetches each latest 10-K from SEC EDGAR and indexes it. An on-demand Dag has the model
-split the question per company, retrieves against each index in its own task so a missing
-index retries alone, and writes a structured report. A human edits the question on the way
-in and approves the report on the way out.</p>
+Dag saves each company’s latest 10-K from SEC EDGAR as a file, loads it with
+<code class="docutils literal notranslate"><span class="pre">DocumentLoaderOperator</span></code>, checks it against a document spec, and indexes the items the
+spec requires. An on-demand Dag has the model split the question per company, retrieves against each index in its own task so a missing
+index retries alone, and writes a structured report. On Airflow 3.1+, a human edits the
+question on the way in and approves the report on the way out.</p>
 <p>Two variants build the same graph: LlamaIndex operators, or LangChain with FAISS.</p>
 <section id="what-this-demonstrates">
 <h2>What this demonstrates<a class="headerlink" href="#what-this-demonstrates" title="Link to this heading">¶</a></h2>
 <ul class="simple">
+<li><p><a class="reference internal" href="../operators/document_loader.html"><span class="doc">Load documents: DocumentLoaderOperator</span></a> – one mapped task per filing parses its HTML. A
+filing saved by an earlier run is not downloaded again, and one that cannot be parsed is
+skipped and listed in the <code class="docutils literal notranslate"><span class="pre">skipped_files</span></code> XCom.</p></li>
 <li><p><a class="reference internal" href="../operators/llamaindex_embedding.html"><span class="doc">Embed documents: LlamaIndexEmbeddingOperator</span></a> and
 <a class="reference internal" href="../operators/llamaindex_retrieval.html"><span class="doc">Retrieve context: LlamaIndexRetrievalOperator</span></a> – index per ticker on a schedule, retrieve
 per sub-question on demand.</p></li>
@@ -738,10 +742,16 @@ per sub-question on demand.</p></li>
 <code class="docutils literal notranslate"><span class="pre">LLMOperator</span></code> bounded by <code class="docutils literal notranslate"><span class="pre">UsageLimits</span></code> for synthesis.</p></li>
 <li><p><a class="reference external" href="/docs/apache-airflow/stable/authoring-and-scheduling/dynamic-task-mapping.html" title="(in apache-airflow v3.5.0)"><span>Mapped tasks</span></a> – the model decides
 how many sub-questions there are; the Dag maps over them at runtime.</p></li>
-<li><p><a class="reference external" href="/docs/apache-airflow-providers-standard/stable/operators/hitl.html" title="(in apache-airflow-providers-standard v1.22.1)"><span>Human in the Loop (HITL) Operators</span></a> – <code class="docutils literal notranslate"><span class="pre">HITLEntryOperator</span></code> on the
-way in, <code class="docutils literal notranslate"><span class="pre">ApprovalOperator</span></code> on the way out.</p></li>
+<li><p><a class="reference external" href="/docs/apache-airflow-providers-standard/stable/operators/hitl.html" title="(in apache-airflow-providers-standard v1.23.0)"><span>Human in the Loop (HITL) Operators</span></a> – <code class="docutils literal notranslate"><span class="pre">HITLEntryOperator</span></code> on the
+way in, <code class="docutils literal notranslate"><span class="pre">ApprovalOperator</span></code> on the way out (Airflow 3.1+).</p></li>
 <li><p><a class="reference internal" href="../hooks/langchain.html"><span class="doc">LangChain models: LangChainHook</span></a> – the LangChain variant does indexing and retrieval in plain
 <code class="docutils literal notranslate"><span class="pre">&#64;task</span></code> functions over <code class="docutils literal notranslate"><span class="pre">LangChainHook</span></code> and FAISS.</p></li>
+<li><p>A document spec, <code class="docutils literal notranslate"><span class="pre">filings_10k.spec.yaml</span></code>, read by <code class="docutils literal notranslate"><span class="pre">document_spec.py</span></code> – where filings
+come from (its <code class="docutils literal notranslate"><span class="pre">source</span></code> section, which <code class="docutils literal notranslate"><span class="pre">sec_edgar.py</span></code> follows), the metadata each filing
+must carry, and the items (Business, Risk Factors, MD&amp;A, Financial Statements) it must
+contain. A filing that breaks it is held back, with the reasons in the task log and in
+<code class="docutils literal notranslate"><span class="pre">check_filings</span></code>’ <code class="docutils literal notranslate"><span class="pre">held_back</span></code> XCom, and its company keeps its last good index instead of
+having the filing’s cover pages indexed.</p></li>
 </ul>
 </section>
 <section id="run-it">
@@ -756,8 +766,9 @@ variant):</p>
 <li><p>Create a <code class="docutils literal notranslate"><span class="pre">llamaindex</span></code> connection named <code class="docutils literal notranslate"><span class="pre">llamaindex_default</span></code> for embedding and
 retrieval (see <a class="reference internal" href="../connections/llamaindex.html"><span class="doc">LlamaIndex connection</span></a>); <code class="docutils literal notranslate"><span class="pre">pydanticai_default</span></code> does
 decomposition and synthesis.</p></li>
-<li><p>Set <code class="docutils literal notranslate"><span class="pre">EDGAR_USER_AGENT</span></code> in the file to your name and email. SEC requires a contact
-address on every EDGAR request. No API key is needed.</p></li>
+<li><p>Set the <code class="docutils literal notranslate"><span class="pre">EDGAR_USER_AGENT</span></code> environment variable to your name and email, or replace its
+default in the example Dag. SEC requires a contact address on every EDGAR request. No API
+key is needed.</p></li>
 <li><p>Run the indexing Dag once, then trigger the analysis:</p>
 <div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>airflow<span class="w"> </span>dags<span class="w"> </span><span class="nb">test</span><span class="w"> </span>example_llamaindex_10k_index
 airflow<span class="w"> </span>dags<span class="w"> </span><span class="nb">test</span><span class="w"> </span>example_llamaindex_10k_analysis
@@ -765,25 +776,95 @@ airflow<span class="w"> </span>dags<span class="w"> </span><span class="nb">test
 </div>
 </li>
 </ol>
-<p>The run pauses at <code class="docutils literal notranslate"><span class="pre">analyst_input</span></code> to confirm the question and tickers, and at
-<code class="docutils literal notranslate"><span class="pre">review_report</span></code>. Answer both from Required Actions in the UI (see the note on
-<a class="reference internal" href="index.html"><span class="doc">What you can build</span></a>). The <code class="docutils literal notranslate"><span class="pre">synthesize_report</span></code> XCom holds the <code class="docutils literal notranslate"><span class="pre">AnalysisReport</span></code>.</p>
+<p>On Airflow 3.1+ the analysis run pauses at <code class="docutils literal notranslate"><span class="pre">analyst_input</span></code>, where the analyst enters the
+question and tickers, and at <code class="docutils literal notranslate"><span class="pre">review_report</span></code>. Answer both from Required Actions in the UI
+(see the note on <a class="reference internal" href="index.html"><span class="doc">What you can build</span></a>). The analysis Dag’s params aren’t used on 3.1+. On earlier
+versions its question and tickers come from its params (<code class="docutils literal notranslate"><span class="pre">--conf</span> <span class="pre">'{&quot;question&quot;:</span> <span class="pre">&quot;...&quot;}'</span></code>
+with <code class="docutils literal notranslate"><span class="pre">airflow</span> <span class="pre">dags</span> <span class="pre">test</span></code>), and the run finishes without the review step. The
+<code class="docutils literal notranslate"><span class="pre">synthesize_report</span></code> XCom holds the <code class="docutils literal notranslate"><span class="pre">AnalysisReport</span></code>.</p>
 <p>The Dags share only the index path <code class="docutils literal notranslate"><span class="pre">INDEX_BASE_DIR/&lt;lowercased</span> <span class="pre">ticker&gt;</span></code>, so index a
-ticker before analyzing it.</p>
+ticker before analyzing it. Filings are saved under the index Dag’s <code class="docutils literal notranslate"><span class="pre">filings_path</span></code> param,
+one file per filing at <code class="docutils literal notranslate"><span class="pre">&lt;CIK&gt;/&lt;accession</span> <span class="pre">number&gt;/&lt;document&gt;</span></code>. The default is a local
+folder; when tasks run on more than one machine, use object storage, such as
+<code class="docutils literal notranslate"><span class="pre">s3://aws_default&#64;bucket/filings/10k</span></code>, so the task that loads a filing can read what the
+task that saved it wrote.</p>
+</section>
+<section id="the-document-spec">
+<h2>The document spec<a class="headerlink" href="#the-document-spec" title="Link to this heading">¶</a></h2>
+<p>Every filing is fetched and checked as this file says. Its <code class="docutils literal notranslate"><span class="pre">source</span></code> section says what to
+fetch from EDGAR; the rest says what each filing must carry and contain:</p>
+<div class="highlight-yaml notranslate"><div class="highlight"><pre><span></span><span class="c1"># The rules for 10-K filings, kept apart from the Dag code and used by the 10-K examples. It covers</span>
+<span class="c1"># complete annual reports, 10-K and 10-KT. A 10-K/A often holds only Part III or exhibits, so</span>
+<span class="c1"># amendments need a spec of their own. Validated by DocumentSpec in document_spec.py.</span>
+<span class="nn">---</span>
+<span class="nt">document_type</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">form_10k</span>
+<span class="nt">version</span><span class="p">:</span><span class="w"> </span><span class="s">"0.2"</span><span class="w">  </span><span class="c1"># quoted, so YAML keeps it a string</span>
+
+<span class="c1"># Where the 10-K examples fetch filings from: the latest filing of these forms on SEC EDGAR, with</span>
+<span class="c1"># EDGAR's fields filling the metadata below. What to fetch is kept apart from what to accept</span>
+<span class="c1"># (vocabularies), so changing one cannot change the other. The checks don't read this section.</span>
+<span class="nt">source</span><span class="p">:</span>
+<span class="w">  </span><span class="nt">sec_edgar</span><span class="p">:</span>
+<span class="w">    </span><span class="nt">forms</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="s">"10-K"</span><span class="p p-Indicator">,</span><span class="w"> </span><span class="s">"10-KT"</span><span class="p p-Indicator">]</span>
+<span class="w">    </span><span class="nt">metadata</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">form_type</span><span class="p">:</span><span class="w"> </span><span class="nv">form</span><span class="p p-Indicator">,</span><span class="nt"> fiscal_period_end</span><span class="p">:</span><span class="w"> </span><span class="nv">reportDate</span><span class="p p-Indicator">,</span><span class="nt"> filing_date</span><span class="p">:</span><span class="w"> </span><span class="nv">filingDate</span><span class="p p-Indicator">}</span>
+
+<span class="c1"># Metadata every filing must carry. The SEC identifies a filer by its CIK and the period by the</span>
+<span class="c1"># date the fiscal year ended; the ticker is for the label, since tickers change.</span>
+<span class="nt">required_metadata</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">cik</span><span class="p p-Indicator">,</span><span class="w"> </span><span class="nv">ticker</span><span class="p p-Indicator">,</span><span class="w"> </span><span class="nv">fiscal_period_end</span><span class="p p-Indicator">,</span><span class="w"> </span><span class="nv">form_type</span><span class="p p-Indicator">]</span>
+
+<span class="c1"># Allowed values for metadata fields. A 10-KT is the annual report for a changed fiscal year end.</span>
+<span class="nt">vocabularies</span><span class="p">:</span>
+<span class="w">  </span><span class="nt">form_type</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="s">"10-K"</span><span class="p p-Indicator">,</span><span class="w"> </span><span class="s">"10-KT"</span><span class="p p-Indicator">]</span>
+
+<span class="c1"># Items every filing must contain, from the SEC's Form 10-K. The 10-K examples embed these items.</span>
+<span class="c1"># A filer may title an item another way, as ServiceNow titles Item 8; other_titles lists those.</span>
+<span class="nt">required_sections</span><span class="p">:</span>
+<span class="w">  </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">item</span><span class="p">:</span><span class="w"> </span><span class="s">"1"</span><span class="p p-Indicator">,</span><span class="nt"> title</span><span class="p">:</span><span class="w"> </span><span class="nv">Business</span><span class="p p-Indicator">}</span>
+<span class="w">  </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">item</span><span class="p">:</span><span class="w"> </span><span class="s">"1A"</span><span class="p p-Indicator">,</span><span class="nt"> title</span><span class="p">:</span><span class="w"> </span><span class="nv">Risk Factors</span><span class="p p-Indicator">}</span>
+<span class="w">  </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">item</span><span class="p">:</span><span class="w"> </span><span class="s">"7"</span>
+<span class="w">    </span><span class="nt">title</span><span class="p">:</span><span class="w"> </span><span class="s">"Management's</span><span class="nv"> </span><span class="s">Discussion</span><span class="nv"> </span><span class="s">and</span><span class="nv"> </span><span class="s">Analysis</span><span class="nv"> </span><span class="s">of</span><span class="nv"> </span><span class="s">Financial</span><span class="nv"> </span><span class="s">Condition</span><span class="nv"> </span><span class="s">and</span><span class="nv"> </span><span class="s">Results</span><span class="nv"> </span><span class="s">of</span><span class="nv"> </span><span class="s">Operations"</span>
+<span class="w">  </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">item</span><span class="p">:</span><span class="w"> </span><span class="s">"8"</span>
+<span class="w">    </span><span class="nt">title</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">Financial Statements and Supplementary Data</span>
+<span class="w">    </span><span class="nt">other_titles</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">Consolidated Financial Statements and Supplementary Data</span><span class="p p-Indicator">]</span>
+
+<span class="c1"># An item counts only when its text is at least this long. That rules out a table of contents</span>
+<span class="c1"># line, and an item that only points elsewhere: a row of a cross-reference index, such as</span>
+<span class="c1"># Intel's "| Item 7. | Management's Discussion and Analysis ... | Pages 18-29 |", or one sentence,</span>
+<span class="c1"># such as NVIDIA's Item 8, "The information required by this Item is set forth in our Consolidated</span>
+<span class="c1"># Financial Statements ...". Those run to a few hundred characters; the items of a large</span>
+<span class="c1"># company's 10-K run to well over 10,000. An item that is short even when written out, such as</span>
+<span class="c1"># Item 7A, on market risk (Lyft's is 1,823 characters), sets its own min_chars.</span>
+<span class="nt">min_section_chars</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">2000</span>
+
+<span class="c1"># How chunks are labeled for embedding, so similar filings from different years stay apart.</span>
+<span class="nt">chunk_label</span><span class="p">:</span><span class="w"> </span><span class="s">"{ticker}</span><span class="nv"> </span><span class="s">|</span><span class="nv"> </span><span class="s">{form_type}</span><span class="nv"> </span><span class="s">|</span><span class="nv"> </span><span class="s">fiscal</span><span class="nv"> </span><span class="s">year</span><span class="nv"> </span><span class="s">ended</span><span class="nv"> </span><span class="s">{fiscal_period_end}"</span>
+</pre></div>
+</div>
+<p>Raise <code class="docutils literal notranslate"><span class="pre">version</span></code> when you change the rules. The indexes don’t record it yet: a company whose
+new filing is held back keeps the index built under the earlier version, and nothing in that
+index says so.</p>
 </section>
 <section id="the-indexing-dag">
 <h2>The indexing Dag<a class="headerlink" href="#the-indexing-dag" title="Link to this heading">¶</a></h2>
-<p>One mapped <code class="docutils literal notranslate"><span class="pre">LlamaIndexEmbeddingOperator</span></code> per ticker, weekly:</p>
+<p>Weekly: one task saves the filings, one mapped <code class="docutils literal notranslate"><span class="pre">DocumentLoaderOperator</span></code> per filing parses
+them, one task checks them against the spec, and one mapped <code class="docutils literal notranslate"><span class="pre">LlamaIndexEmbeddingOperator</span></code>
+per ticker indexes the items:</p>
 <div class="example-block-wrapper compound">
 <p class="example-header example-header--with-button"><span class="example-title">airflow/providers/common/ai/example_dags/example_llamaindex_10k.py</span><a class="example-header-button viewcode-button reference internal" href="../_modules/airflow/providers/common/ai/example_dags/example_llamaindex_10k.html"><span class="viewcode-link">[source]</span></a></p>
 <div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="nd">@dag</span><span class="p">(</span>
     <span class="n">schedule</span><span class="o">=</span><span class="s2">"@weekly"</span><span class="p">,</span>
+    <span class="n">start_date</span><span class="o">=</span><span class="n">datetime</span><span class="p">(</span><span class="mi">2025</span><span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="mi">1</span><span class="p">),</span>
     <span class="n">catchup</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span>
     <span class="n">params</span><span class="o">=</span><span class="p">{</span>
         <span class="s2">"tickers"</span><span class="p">:</span> <span class="n">Param</span><span class="p">(</span>
             <span class="n">DEFAULT_TICKERS</span><span class="p">,</span>
             <span class="nb">type</span><span class="o">=</span><span class="s2">"string"</span><span class="p">,</span>
             <span class="n">description</span><span class="o">=</span><span class="s2">"Comma-separated stock tickers to fetch and index (e.g. AAPL,MSFT,UBER)"</span><span class="p">,</span>
+        <span class="p">),</span>
+        <span class="s2">"filings_path"</span><span class="p">:</span> <span class="n">Param</span><span class="p">(</span>
+            <span class="n">FILINGS_PATH</span><span class="p">,</span>
+            <span class="nb">type</span><span class="o">=</span><span class="s2">"string"</span><span class="p">,</span>
+            <span class="n">description</span><span class="o">=</span><span class="s2">"Folder or object storage path where filings are saved, one file per filing"</span><span class="p">,</span>
         <span class="p">),</span>
     <span class="p">},</span>
     <span class="n">tags</span><span class="o">=</span><span class="p">[</span><span class="s2">"example"</span><span class="p">,</span> <span class="s2">"llamaindex"</span><span class="p">,</span> <span class="s2">"10k"</span><span class="p">],</span>
@@ -797,27 +878,51 @@ ticker before analyzing it.</p>
 
 <span class="sd">    Task graph::</span>
 
-<span class="sd">        fetch_filings (@task, live from SEC EDGAR)</span>
-<span class="sd">            -&gt; build_index (LlamaIndexEmbeddingOperator x N companies)</span>
+<span class="sd">        download_filings (@task, each company's latest 10-K from SEC EDGAR, saved as a file)</span>
+<span class="sd">            -&gt; load_filings  (DocumentLoaderOperator x N filings)</span>
+<span class="sd">            -&gt; check_filings (@task, checked against the 10-K spec, cut into its items)</span>
+<span class="sd">            -&gt; build_index   (LlamaIndexEmbeddingOperator x N companies)</span>
 <span class="sd">    """</span>
 
     <span class="c1"># [START 10k_index_dtm]</span>
     <span class="nd">@task</span>
-    <span class="k">def</span><span class="w"> </span><span class="nf">fetch_filings</span><span class="p">(</span><span class="n">params</span><span class="p">:</span> <span class="nb">dict</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">[</span><span class="nb">dict</span><span class="p">]:</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">download_filings</span><span class="p">(</span><span class="n">params</span><span class="p">:</span> <span class="nb">dict</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">[</span><span class="nb">dict</span><span class="p">]:</span>
         <span class="n">tickers</span> <span class="o">=</span> <span class="p">[</span><span class="n">t</span><span class="o">.</span><span class="n">strip</span><span class="p">()</span><span class="o">.</span><span class="n">upper</span><span class="p">()</span> <span class="k">for</span> <span class="n">t</span> <span class="ow">in</span> <span class="n">params</span><span class="p">[</span><span class="s2">"tickers"</span><span class="p">]</span><span class="o">.</span><span class="n">split</span><span class="p">(</span><span class="s2">","</span><span class="p">)</span> <span class="k">if</span> <span class="n">t</span><span class="o">.</span><span class="n">strip</span><span class="p">()]</span>
-        <span class="n">result</span> <span class="o">=</span> <span class="p">[]</span>
-        <span class="k">for</span> <span class="n">ticker</span> <span class="ow">in</span> <span class="n">tickers</span><span class="p">:</span>
-            <span class="n">cik</span><span class="p">,</span> <span class="n">company_name</span> <span class="o">=</span> <span class="n">_resolve_ticker</span><span class="p">(</span><span class="n">ticker</span><span class="p">)</span>
-            <span class="n">doc_url</span><span class="p">,</span> <span class="n">filing_date</span> <span class="o">=</span> <span class="n">_find_latest_10k</span><span class="p">(</span><span class="n">cik</span><span class="p">)</span>
-            <span class="n">html</span> <span class="o">=</span> <span class="n">_edgar_get_text</span><span class="p">(</span><span class="n">doc_url</span><span class="p">)</span>
-            <span class="n">plain_text</span> <span class="o">=</span> <span class="n">_strip_html_tags</span><span class="p">(</span><span class="n">html</span><span class="p">)</span>
-            <span class="n">documents</span> <span class="o">=</span> <span class="n">_extract_filing_sections</span><span class="p">(</span><span class="n">plain_text</span><span class="p">,</span> <span class="n">ticker</span><span class="p">,</span> <span class="n">company_name</span><span class="p">,</span> <span class="n">filing_date</span><span class="p">)</span>
-            <span class="n">result</span><span class="o">.</span><span class="n">append</span><span class="p">(</span>
-                <span class="p">{</span>
-                    <span class="s2">"documents"</span><span class="p">:</span> <span class="n">documents</span><span class="p">,</span>
-                    <span class="s2">"persist_dir"</span><span class="p">:</span> <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">INDEX_BASE_DIR</span><span class="si">}</span><span class="s2">/</span><span class="si">{</span><span class="n">ticker</span><span class="o">.</span><span class="n">lower</span><span class="p">()</span><span class="si">}</span><span class="s2">"</span><span class="p">,</span>
-                <span class="p">}</span>
-            <span class="p">)</span>
+        <span class="k">return</span> <span class="p">[</span><span class="n">download_filing</span><span class="p">(</span><span class="n">ticker</span><span class="p">,</span> <span class="n">params</span><span class="p">[</span><span class="s2">"filings_path"</span><span class="p">],</span> <span class="n">SPEC</span><span class="p">,</span> <span class="n">EDGAR_USER_AGENT</span><span class="p">)</span> <span class="k">for</span> <span class="n">ticker</span> <span class="ow">in</span> <span class="n">tickers</span><span class="p">]</span>
+
+    <span class="c1"># One task per filing. A file that cannot be parsed is skipped and listed in the</span>
+    <span class="c1"># ``skipped_files`` XCom; a stray byte that is not UTF-8 is replaced rather than failing it.</span>
+    <span class="n">load_filings</span> <span class="o">=</span> <span class="n">DocumentLoaderOperator</span><span class="o">.</span><span class="n">partial</span><span class="p">(</span>
+        <span class="n">task_id</span><span class="o">=</span><span class="s2">"load_filings"</span><span class="p">,</span>
+        <span class="n">encoding_errors</span><span class="o">=</span><span class="s2">"replace"</span><span class="p">,</span>
+        <span class="n">on_file_error</span><span class="o">=</span><span class="s2">"skip"</span><span class="p">,</span>
+    <span class="p">)</span><span class="o">.</span><span class="n">expand_kwargs</span><span class="p">(</span><span class="n">download_filings</span><span class="p">())</span>
+
+    <span class="nd">@task</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">check_filings</span><span class="p">(</span><span class="n">loaded</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="nb">list</span><span class="p">[</span><span class="nb">dict</span><span class="p">]],</span> <span class="n">ti</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">[</span><span class="nb">dict</span><span class="p">]:</span>
+        <span class="n">result</span><span class="p">,</span> <span class="n">held_back</span> <span class="o">=</span> <span class="p">[],</span> <span class="p">[]</span>
+        <span class="k">for</span> <span class="n">documents</span> <span class="ow">in</span> <span class="n">loaded</span><span class="p">:</span>
+            <span class="c1"># A company whose filing was skipped or breaks the spec is left out, so it keeps its</span>
+            <span class="c1"># last good index.</span>
+            <span class="k">if</span> <span class="ow">not</span> <span class="n">documents</span><span class="p">:</span>
+                <span class="k">continue</span>
+            <span class="n">check</span> <span class="o">=</span> <span class="n">check_filing</span><span class="p">(</span><span class="n">documents</span><span class="p">,</span> <span class="n">SPEC</span><span class="p">)</span>
+            <span class="k">if</span> <span class="n">check</span><span class="o">.</span><span class="n">held_back</span><span class="p">:</span>
+                <span class="n">held_back</span> <span class="o">+=</span> <span class="p">[</span>
+                    <span class="p">{</span>
+                        <span class="s2">"ticker"</span><span class="p">:</span> <span class="n">documents</span><span class="p">[</span><span class="mi">0</span><span class="p">][</span><span class="s2">"metadata"</span><span class="p">]</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"ticker"</span><span class="p">),</span>
+                        <span class="s2">"file_name"</span><span class="p">:</span> <span class="n">file_name</span><span class="p">,</span>
+                        <span class="s2">"reasons"</span><span class="p">:</span> <span class="n">reasons</span><span class="p">,</span>
+                    <span class="p">}</span>
+                    <span class="k">for</span> <span class="n">file_name</span><span class="p">,</span> <span class="n">reasons</span> <span class="ow">in</span> <span class="n">check</span><span class="o">.</span><span class="n">held_back</span><span class="o">.</span><span class="n">items</span><span class="p">()</span>
+                <span class="p">]</span>
+            <span class="k">else</span><span class="p">:</span>
+                <span class="n">ticker</span> <span class="o">=</span> <span class="n">documents</span><span class="p">[</span><span class="mi">0</span><span class="p">][</span><span class="s2">"metadata"</span><span class="p">][</span><span class="s2">"ticker"</span><span class="p">]</span>
+                <span class="n">result</span><span class="o">.</span><span class="n">append</span><span class="p">(</span>
+                    <span class="p">{</span><span class="s2">"documents"</span><span class="p">:</span> <span class="n">check</span><span class="o">.</span><span class="n">passed</span><span class="p">,</span> <span class="s2">"persist_dir"</span><span class="p">:</span> <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">INDEX_BASE_DIR</span><span class="si">}</span><span class="s2">/</span><span class="si">{</span><span class="n">ticker</span><span class="o">.</span><span class="n">lower</span><span class="p">()</span><span class="si">}</span><span class="s2">"</span><span class="p">}</span>
+                <span class="p">)</span>
+        <span class="c1"># Why each filing was held back, to read without opening the task log.</span>
+        <span class="n">ti</span><span class="o">.</span><span class="n">xcom_push</span><span class="p">(</span><span class="n">key</span><span class="o">=</span><span class="s2">"held_back"</span><span class="p">,</span> <span class="n">value</span><span class="o">=</span><span class="n">held_back</span><span class="p">)</span>
         <span class="k">return</span> <span class="n">result</span>
 
     <span class="n">LlamaIndexEmbeddingOperator</span><span class="o">.</span><span class="n">partial</span><span class="p">(</span>
@@ -826,7 +931,7 @@ ticker before analyzing it.</p>
         <span class="n">llm_conn_id</span><span class="o">=</span><span class="n">LLAMAINDEX_CONN_ID</span><span class="p">,</span>
         <span class="n">chunk_size</span><span class="o">=</span><span class="mi">512</span><span class="p">,</span>
         <span class="n">chunk_overlap</span><span class="o">=</span><span class="mi">50</span><span class="p">,</span>
-    <span class="p">)</span><span class="o">.</span><span class="n">expand_kwargs</span><span class="p">(</span><span class="n">fetch_filings</span><span class="p">())</span>
+    <span class="p">)</span><span class="o">.</span><span class="n">expand_kwargs</span><span class="p">(</span><span class="n">check_filings</span><span class="p">(</span><span class="n">load_filings</span><span class="o">.</span><span class="n">output</span><span class="p">))</span>
     <span class="c1"># [END 10k_index_dtm]</span>
 
 
@@ -877,7 +982,18 @@ decomposition step, and <code class="docutils literal notranslate"><span class="
         <span class="s2">"tickers"</span><span class="p">:</span> <span class="n">Param</span><span class="p">(</span>
             <span class="n">DEFAULT_TICKERS</span><span class="p">,</span>
             <span class="nb">type</span><span class="o">=</span><span class="s2">"string"</span><span class="p">,</span>
-            <span class="n">description</span><span class="o">=</span><span class="s2">"Comma-separated stock tickers (must match indexed companies)"</span><span class="p">,</span>
+            <span class="n">description</span><span class="o">=</span><span class="p">(</span>
+                <span class="s2">"Comma-separated stock tickers (must match indexed companies). Used only before "</span>
+                <span class="s2">"Airflow 3.1; on 3.1+ the analyst enters them in Required Actions."</span>
+            <span class="p">),</span>
+        <span class="p">),</span>
+        <span class="s2">"question"</span><span class="p">:</span> <span class="n">Param</span><span class="p">(</span>
+            <span class="n">DEFAULT_QUESTION</span><span class="p">,</span>
+            <span class="nb">type</span><span class="o">=</span><span class="s2">"string"</span><span class="p">,</span>
+            <span class="n">description</span><span class="o">=</span><span class="p">(</span>
+                <span class="s2">"Financial comparison question. Used only before Airflow 3.1; "</span>
+                <span class="s2">"on 3.1+ the analyst enters it in Required Actions."</span>
+            <span class="p">),</span>
         <span class="p">),</span>
     <span class="p">},</span>
     <span class="n">tags</span><span class="o">=</span><span class="p">[</span><span class="s2">"example"</span><span class="p">,</span> <span class="s2">"llamaindex"</span><span class="p">,</span> <span class="s2">"10k"</span><span class="p">],</span>
@@ -892,9 +1008,12 @@ decomposition step, and <code class="docutils literal notranslate"><span class="
 <span class="sd">    Dynamic Task Mapping, and the results are synthesized into a structured</span>
 <span class="sd">    report for human review.</span>
 
+<span class="sd">    On Airflow 3.1+ the analyst enters the question and approves the report in the UI.</span>
+<span class="sd">    Before 3.1 the question comes from the Dag params and the report is left in XCom.</span>
+
 <span class="sd">    Task graph::</span>
 
-<span class="sd">        analyst_input     (HITLEntryOperator, tickers + question)</span>
+<span class="sd">        analyst_input     (HITLEntryOperator, tickers + question; Airflow 3.1+)</span>
 <span class="sd">            -&gt; get_question        (@task)</span>
 <span class="sd">            -&gt; get_tickers         (@task)</span>
 <span class="sd">            -&gt; decompose_question  (@task.llm, structured output)</span>
@@ -904,43 +1023,50 @@ decomposition step, and <code class="docutils literal notranslate"><span class="
 <span class="sd">            -&gt; collect_results      (@task)</span>
 <span class="sd">            -&gt; synthesize_report    (LLMOperator, UsageLimits + AnalysisReport)</span>
 <span class="sd">            -&gt; format_report        (@task, readable text for reviewer)</span>
-<span class="sd">            -&gt; review_report        (ApprovalOperator)</span>
+<span class="sd">            -&gt; review_report        (ApprovalOperator; Airflow 3.1+)</span>
 <span class="sd">    """</span>
 
     <span class="c1"># ------------------------------------------------------------------</span>
     <span class="c1"># Step 1: Analyst submits the comparison question via HITL.</span>
     <span class="c1"># ------------------------------------------------------------------</span>
     <span class="c1"># [START 10k_hitl_entry]</span>
-    <span class="n">analyst_input</span> <span class="o">=</span> <span class="n">HITLEntryOperator</span><span class="p">(</span>
-        <span class="n">task_id</span><span class="o">=</span><span class="s2">"analyst_input"</span><span class="p">,</span>
-        <span class="n">subject</span><span class="o">=</span><span class="s2">"Enter a 10-K comparison question"</span><span class="p">,</span>
-        <span class="n">params</span><span class="o">=</span><span class="p">{</span>
-            <span class="s2">"tickers"</span><span class="p">:</span> <span class="n">Param</span><span class="p">(</span>
-                <span class="n">DEFAULT_TICKERS</span><span class="p">,</span>
-                <span class="nb">type</span><span class="o">=</span><span class="s2">"string"</span><span class="p">,</span>
-                <span class="n">description</span><span class="o">=</span><span class="s2">"Comma-separated stock tickers to compare (must match indexed companies)"</span><span class="p">,</span>
-            <span class="p">),</span>
-            <span class="s2">"question"</span><span class="p">:</span> <span class="n">Param</span><span class="p">(</span>
-                <span class="n">DEFAULT_QUESTION</span><span class="p">,</span>
-                <span class="nb">type</span><span class="o">=</span><span class="s2">"string"</span><span class="p">,</span>
-                <span class="n">description</span><span class="o">=</span><span class="s2">"Financial comparison question across the selected companies"</span><span class="p">,</span>
-            <span class="p">),</span>
-        <span class="p">},</span>
-        <span class="n">response_timeout</span><span class="o">=</span><span class="n">timedelta</span><span class="p">(</span><span class="n">hours</span><span class="o">=</span><span class="mi">1</span><span class="p">),</span>
-    <span class="p">)</span>
+    <span class="n">analyst_response</span> <span class="o">=</span> <span class="kc">None</span>
+    <span class="k">if</span> <span class="n">AIRFLOW_V_3_1_PLUS</span><span class="p">:</span>
+        <span class="n">analyst_input</span> <span class="o">=</span> <span class="n">HITLEntryOperator</span><span class="p">(</span>
+            <span class="n">task_id</span><span class="o">=</span><span class="s2">"analyst_input"</span><span class="p">,</span>
+            <span class="n">subject</span><span class="o">=</span><span class="s2">"Enter a 10-K comparison question"</span><span class="p">,</span>
+            <span class="n">params</span><span class="o">=</span><span class="p">{</span>
+                <span class="s2">"tickers"</span><span class="p">:</span> <span class="n">Param</span><span class="p">(</span>
+                    <span class="n">DEFAULT_TICKERS</span><span class="p">,</span>
+                    <span class="nb">type</span><span class="o">=</span><span class="s2">"string"</span><span class="p">,</span>
+                    <span class="n">description</span><span class="o">=</span><span class="s2">"Comma-separated stock tickers to compare (must match indexed companies)"</span><span class="p">,</span>
+                <span class="p">),</span>
+                <span class="s2">"question"</span><span class="p">:</span> <span class="n">Param</span><span class="p">(</span>
+                    <span class="n">DEFAULT_QUESTION</span><span class="p">,</span>
+                    <span class="nb">type</span><span class="o">=</span><span class="s2">"string"</span><span class="p">,</span>
+                    <span class="n">description</span><span class="o">=</span><span class="s2">"Financial comparison question across the selected companies"</span><span class="p">,</span>
+                <span class="p">),</span>
+            <span class="p">},</span>
+            <span class="n">response_timeout</span><span class="o">=</span><span class="n">timedelta</span><span class="p">(</span><span class="n">hours</span><span class="o">=</span><span class="mi">1</span><span class="p">),</span>
+        <span class="p">)</span>
+        <span class="n">analyst_response</span> <span class="o">=</span> <span class="n">analyst_input</span><span class="o">.</span><span class="n">output</span>
     <span class="c1"># [END 10k_hitl_entry]</span>
 
     <span class="nd">@task</span>
-    <span class="k">def</span><span class="w"> </span><span class="nf">get_question</span><span class="p">(</span><span class="n">hitl_response</span><span class="p">:</span> <span class="nb">dict</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
-        <span class="k">return</span> <span class="n">hitl_response</span><span class="p">[</span><span class="s2">"params_input"</span><span class="p">][</span><span class="s2">"question"</span><span class="p">]</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">get_question</span><span class="p">(</span><span class="n">hitl_response</span><span class="p">:</span> <span class="nb">dict</span> <span class="o">|</span> <span class="kc">None</span><span class="p">,</span> <span class="o">**</span><span class="n">context</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
+        <span class="k">if</span> <span class="n">hitl_response</span><span class="p">:</span>
+            <span class="k">return</span> <span class="n">hitl_response</span><span class="p">[</span><span class="s2">"params_input"</span><span class="p">][</span><span class="s2">"question"</span><span class="p">]</span>
+        <span class="k">return</span> <span class="n">context</span><span class="p">[</span><span class="s2">"params"</span><span class="p">][</span><span class="s2">"question"</span><span class="p">]</span>
 
-    <span class="n">question</span> <span class="o">=</span> <span class="n">get_question</span><span class="p">(</span><span class="n">analyst_input</span><span class="o">.</span><span class="n">output</span><span class="p">)</span>
+    <span class="n">question</span> <span class="o">=</span> <span class="n">get_question</span><span class="p">(</span><span class="n">analyst_response</span><span class="p">)</span>
 
     <span class="nd">@task</span>
-    <span class="k">def</span><span class="w"> </span><span class="nf">get_tickers</span><span class="p">(</span><span class="n">hitl_response</span><span class="p">:</span> <span class="nb">dict</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
-        <span class="k">return</span> <span class="n">hitl_response</span><span class="p">[</span><span class="s2">"params_input"</span><span class="p">][</span><span class="s2">"tickers"</span><span class="p">]</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">get_tickers</span><span class="p">(</span><span class="n">hitl_response</span><span class="p">:</span> <span class="nb">dict</span> <span class="o">|</span> <span class="kc">None</span><span class="p">,</span> <span class="o">**</span><span class="n">context</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
+        <span class="k">if</span> <span class="n">hitl_response</span><span class="p">:</span>
+            <span class="k">return</span> <span class="n">hitl_response</span><span class="p">[</span><span class="s2">"params_input"</span><span class="p">][</span><span class="s2">"tickers"</span><span class="p">]</span>
+        <span class="k">return</span> <span class="n">context</span><span class="p">[</span><span class="s2">"params"</span><span class="p">][</span><span class="s2">"tickers"</span><span class="p">]</span>
 
-    <span class="n">tickers</span> <span class="o">=</span> <span class="n">get_tickers</span><span class="p">(</span><span class="n">analyst_input</span><span class="o">.</span><span class="n">output</span><span class="p">)</span>
+    <span class="n">tickers</span> <span class="o">=</span> <span class="n">get_tickers</span><span class="p">(</span><span class="n">analyst_response</span><span class="p">)</span>
 
     <span class="c1"># ------------------------------------------------------------------</span>
     <span class="c1"># Step 2: LLM decomposes the question into company-specific</span>
@@ -1083,12 +1209,13 @@ decomposition step, and <code class="docutils literal notranslate"><span class="
     <span class="c1"># investment committee.</span>
     <span class="c1"># ------------------------------------------------------------------</span>
     <span class="c1"># [START 10k_hitl_approval]</span>
-    <span class="n">ApprovalOperator</span><span class="p">(</span>
-        <span class="n">task_id</span><span class="o">=</span><span class="s2">"review_report"</span><span class="p">,</span>
-        <span class="n">subject</span><span class="o">=</span><span class="s2">"Review 10-K comparison report before sharing"</span><span class="p">,</span>
-        <span class="n">body</span><span class="o">=</span><span class="n">review_body</span><span class="p">,</span>
-        <span class="n">response_timeout</span><span class="o">=</span><span class="n">timedelta</span><span class="p">(</span><span class="n">hours</span><span class="o">=</span><span class="mi">24</span><span class="p">),</span>
-    <span class="p">)</span>
+    <span class="k">if</span> <span class="n">AIRFLOW_V_3_1_PLUS</span><span class="p">:</span>
+        <span class="n">ApprovalOperator</span><span class="p">(</span>
+            <span class="n">task_id</span><span class="o">=</span><span class="s2">"review_report"</span><span class="p">,</span>
+            <span class="n">subject</span><span class="o">=</span><span class="s2">"Review 10-K comparison report before sharing"</span><span class="p">,</span>
+            <span class="n">body</span><span class="o">=</span><span class="n">review_body</span><span class="p">,</span>
+            <span class="n">response_timeout</span><span class="o">=</span><span class="n">timedelta</span><span class="p">(</span><span class="n">hours</span><span class="o">=</span><span class="mi">24</span><span class="p">),</span>
+        <span class="p">)</span>
     <span class="c1"># [END 10k_hitl_approval]</span>
 
 
@@ -1101,11 +1228,42 @@ retries.</p>
 </section>
 <section id="adapting-it">
 <h2>Adapting it<a class="headerlink" href="#adapting-it" title="Link to this heading">¶</a></h2>
-<ul class="simple">
-<li><p>Change <code class="docutils literal notranslate"><span class="pre">DEFAULT_TICKERS</span></code> or pass <code class="docutils literal notranslate"><span class="pre">tickers</span></code> as a Dag param. Any US-listed company
-works; EDGAR resolves the ticker.</p></li>
-<li><p>Replace <code class="docutils literal notranslate"><span class="pre">fetch_filings</span></code> with your own document source; nothing downstream cares where
-the text came from.</p></li>
+<ul>
+<li><p>Change <code class="docutils literal notranslate"><span class="pre">DEFAULT_TICKERS</span></code>, or pass <code class="docutils literal notranslate"><span class="pre">tickers</span></code> as a param of the index Dag. The analysis
+Dag takes them as a param only before Airflow 3.1; on 3.1+ the analyst enters them. Any
+US-listed company works; EDGAR resolves the ticker.</p></li>
+<li><p>Replace <code class="docutils literal notranslate"><span class="pre">download_filings</span></code> with your own document source: save each document as a file
+and pass the metadata the spec requires as the loader’s <code class="docutils literal notranslate"><span class="pre">metadata_fields</span></code>. The spec check
+runs in <code class="docutils literal notranslate"><span class="pre">check_filings</span></code>, so nothing unchecked is embedded. PDF and DOCX files work the same
+way as HTML once the provider’s <code class="docutils literal notranslate"><span class="pre">pdf</span></code> or <code class="docutils literal notranslate"><span class="pre">docx</span></code> extra is installed, such as
+<code class="docutils literal notranslate"><span class="pre">apache-airflow-providers-common-ai[openai,llamaindex,pdf]</span></code>. Without it, every
+<code class="docutils literal notranslate"><span class="pre">load_filings</span></code> task fails, even with <code class="docutils literal notranslate"><span class="pre">on_file_error=&quot;skip&quot;</span></code>: a missing extra is not a
+problem with the file.</p></li>
+<li><p>Edit <code class="docutils literal notranslate"><span class="pre">filings_10k.spec.yaml</span></code> to require other items, such as <code class="docutils literal notranslate"><span class="pre">Item</span> <span class="pre">1C.</span> <span class="pre">Cybersecurity</span></code>; the
+examples embed whichever items the spec requires. An item must be written out in the filing,
+under the Form 10-K’s title or one the spec lists in <code class="docutils literal notranslate"><span class="pre">other_titles</span></code>, or the whole filing is
+held back. An item that only points elsewhere is under <code class="docutils literal notranslate"><span class="pre">min_section_chars</span></code>, so it holds the
+filing back too: some filers state Item 7A, on market risk, in one line that points into
+MD&amp;A; NVIDIA’s Item 8 is one sentence that points to statements printed under Item 15; and
+Intel names its items only in a cross-reference index. Some items are short even when written
+out: Lyft’s Item 7A runs to 1,823 characters and Broadcom’s to 1,460. Give such an item a
+minimum of its own with <code class="docutils literal notranslate"><span class="pre">min_chars</span></code>. AMD and ServiceNow word Item 7A’s title differently,
+so list their wording in <code class="docutils literal notranslate"><span class="pre">other_titles</span></code>:</p>
+<div class="highlight-yaml notranslate"><div class="highlight"><pre><span></span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">item</span><span class="p">:</span><span class="w"> </span><span class="s">"7A"</span>
+<span class="w">  </span><span class="nt">title</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">Quantitative and Qualitative Disclosures About Market Risk</span>
+<span class="w">  </span><span class="nt">other_titles</span><span class="p">:</span>
+<span class="w">    </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">Quantitative and Qualitative Disclosure About Market Risk</span>
+<span class="w">    </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">Qualitative and Quantitative Disclosures About Market Risk</span>
+<span class="w">  </span><span class="nt">min_chars</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">1000</span>
+</pre></div>
+</div>
+</li>
+<li><p>To fetch other EDGAR forms, give them a spec of their own with a <code class="docutils literal notranslate"><span class="pre">source</span></code> section that
+names the forms and how EDGAR’s fields fill its metadata; <code class="docutils literal notranslate"><span class="pre">sec_edgar.py</span></code> fetches whatever
+the spec names.</p></li>
+<li><p>To copy an example into your own Dags folder, copy <code class="docutils literal notranslate"><span class="pre">filings_10k.spec.yaml</span></code> next to it: the
+Dag reads the spec from its own folder. <code class="docutils literal notranslate"><span class="pre">document_spec.py</span></code> and <code class="docutils literal notranslate"><span class="pre">sec_edgar.py</span></code> are
+imported from the provider, so copy them only to change them.</p></li>
 <li><p>Tighten <code class="docutils literal notranslate"><span class="pre">UsageLimits</span></code> on <code class="docutils literal notranslate"><span class="pre">synthesize_report</span></code> to cap spend per run.</p></li>
 <li><p>The LangChain build is <code class="docutils literal notranslate"><span class="pre">example_langchain_10k.py</span></code> (Dag ids <code class="docutils literal notranslate"><span class="pre">example_langchain_10k_index</span></code>
 and <code class="docutils literal notranslate"><span class="pre">example_langchain_10k_analysis</span></code>); it adds a <code class="docutils literal notranslate"><span class="pre">langchain_default</span></code> connection for
@@ -1192,6 +1350,7 @@ embeddings.</p></li>
 <li><a class="reference internal" href="#">Compare companies’ 10-K filings</a><ul>
 <li><a class="reference internal" href="#what-this-demonstrates">What this demonstrates</a></li>
 <li><a class="reference internal" href="#run-it">Run it</a></li>
+<li><a class="reference internal" href="#the-document-spec">The document spec</a></li>
 <li><a class="reference internal" href="#the-indexing-dag">The indexing Dag</a></li>
 <li><a class="reference internal" href="#the-analysis-dag">The analysis Dag</a></li>
 <li><a class="reference internal" href="#adapting-it">Adapting it</a></li>
@@ -1421,6 +1580,6 @@ embeddings.</p></li>
         <script src="../_static/copybutton.js?v=f281be69"></script>
         <script src="../_static/js/globaltoc.js?v=32f50df6"></script>
         <script src="../_static/js/search.js"></script>
-        <script src="../_static/design-tabs.js?v=f930bc37"></script>
+        <script data-sd-tabs-storage-prefix="sphinx-design-tab-id-" src="../_static/design-tabs.js?v=fcb327ea"></script>
 </body>
 </html>

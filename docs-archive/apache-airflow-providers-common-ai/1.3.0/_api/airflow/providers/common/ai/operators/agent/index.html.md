@@ -32,9 +32,9 @@ Link to external system.
 * **Return type:**
   [str](https://docs.python.org/3/builtins/stdtypes.html#str)
 
-### *class* airflow.providers.common.ai.operators.agent.AgentOperator(\*, prompt, llm_conn_id, model_id=None, fallback_conn_ids=None, system_prompt='', output_type=str, toolsets=None, capabilities=None, enable_tool_logging=True, agent_params=None, usage_limits=None, durable=None, cache_prompt=True, message_history=None, emit_message_history=None, enable_hitl_review=False, max_hitl_iterations=5, hitl_timeout=None, hitl_poll_interval=10.0, serialize_output=False, tool_approval_timeout=None, on_tool_approval_timeout='fail', tool_approval_assigned_users=None, \*\*kwargs)
+### *class* airflow.providers.common.ai.operators.agent.AgentOperator(\*, prompt, llm_conn_id, model_id=None, fallback_conn_ids=None, system_prompt='', output_type=str, toolsets=None, capabilities=None, enable_tool_logging=True, agent_params=None, usage_limits=None, durable=None, cache_prompt=True, message_history=None, emit_message_history=None, enable_hitl_review=False, max_hitl_iterations=5, hitl_timeout=None, hitl_poll_interval=10.0, hitl_assigned_users=None, fail_on_reject=True, ignore_downstream_trigger_rules=False, serialize_output=False, tool_approval_timeout=None, on_tool_approval_timeout='fail', tool_approval_assigned_users=None, \*\*kwargs)
 
-Bases: [`airflow.providers.common.ai.mixins.cancellable_run.CancellableAgentRunMixin`](../../mixins/cancellable_run/index.html.md#airflow.providers.common.ai.mixins.cancellable_run.CancellableAgentRunMixin), [`airflow.providers.common.compat.sdk.BaseOperator`](https://airflow.apache.org/docs/task-sdk/stable/api.html#airflow.sdk.BaseOperator), [`airflow.providers.common.ai.mixins.hitl_review.HITLReviewMixin`](../../mixins/hitl_review/index.html.md#airflow.providers.common.ai.mixins.hitl_review.HITLReviewMixin), [`airflow.providers.common.ai.mixins.usage_budget.UsageBudgetMixin`](../../mixins/usage_budget/index.html.md#airflow.providers.common.ai.mixins.usage_budget.UsageBudgetMixin)
+Bases: [`airflow.providers.common.ai.mixins.cancellable_run.CancellableAgentRunMixin`](../../mixins/cancellable_run/index.html.md#airflow.providers.common.ai.mixins.cancellable_run.CancellableAgentRunMixin), [`airflow.providers.common.compat.sdk.BaseOperator`](https://airflow.apache.org/docs/task-sdk/stable/api.html#airflow.sdk.BaseOperator), [`airflow.providers.common.ai.mixins.hitl_review.HITLReviewMixin`](../../mixins/hitl_review/index.html.md#airflow.providers.common.ai.mixins.hitl_review.HITLReviewMixin), [`airflow.providers.common.ai.mixins.usage_budget.UsageBudgetMixin`](../../mixins/usage_budget/index.html.md#airflow.providers.common.ai.mixins.usage_budget.UsageBudgetMixin), [`airflow.providers.common.compat.sdk.SkipMixin`](https://airflow.apache.org/docs/apache-airflow-providers-standard/stable/_api/airflow/providers/standard/utils/skipmixin/index.html#airflow.providers.standard.utils.skipmixin.SkipMixin)
 
 Run a pydantic-ai Agent with tools and multi-turn reasoning.
 
@@ -88,9 +88,10 @@ initial model run, not the human-feedback regenerations.
     how `SandboxToolset(attach_to="{{ ti.xcom_pull('provision') }}")`
     receives the sandbox an upstream task created. Each task instance renders
     its own copy and logs the rendered toolset id; the toolset object in the
-    Dag file is not modified. Derive the connection ID from values the Dag
-    controls rather than `params` or `dag_run.conf`, which whoever triggers
-    the Dag controls.
+    Dag file is not modified. `SQLToolset.hook_params` is templated the same
+    way and is part of that toolset's id. Derive the connection ID and
+    `hook_params` from values the Dag controls rather than `params` or
+    `dag_run.conf`, which whoever triggers the Dag controls.
   * **capabilities** ([*list*](https://docs.python.org/3/builtins/stdtypes.html#list) *[**pydantic_ai.capabilities.AgentCapability* *[**Any* *]* *]*  *|* *None*) -- pydantic-ai capabilities for the agent, e.g.
     `[Thinking(effort="high"), WebSearch()]`. A capability bundles tools,
     instructions, model settings and lifecycle hooks; pydantic-ai wraps their
@@ -227,14 +228,15 @@ initial model run, not the human-feedback regenerations.
     `message_history` so the next run can resume. Persisting that transcript
     under a session key (e.g. in object storage) is the DAG's responsibility.
     The transcript is cumulative and grows each turn; for long sessions use an
-    object-storage XCom backend or trim old turns. Not supported together with
-    `enable_hitl_review` (raises) -- the post-review transcript is not yet
-    recoverable.
+    object-storage XCom backend or trim old turns. With `enable_hitl_review`,
+    the transcript is pushed once the reviewer approves, and includes each
+    feedback turn and the answers to it.
   * **emit_message_history** ([*bool*](https://docs.python.org/3/builtins/functions.html#bool) *|* *None*) -- Push the post-run transcript to XCom under the key
     `message_history`. Defaults to `True` when `message_history` is set and `False`
     otherwise. Set `True` to record a single-turn run without seeding it, or `False`
-    to keep a seeded run from pushing it. Not supported together with
-    `enable_hitl_review` (raises).
+    to keep a seeded run from pushing it. With `enable_hitl_review`, the transcript
+    of the approved output is pushed, and nothing is pushed when the review ends
+    without an approval.
 
 **HITL Review parameters** (requires the `hitl_review` plugin):
 
@@ -266,6 +268,20 @@ initial model run, not the human-feedback regenerations.
   * **hitl_poll_interval** ([*float*](https://docs.python.org/3/builtins/functions.html#float)) -- Seconds between XCom polls
     while waiting for a human response on Airflow before 3.3; not used
     on Airflow 3.3+, where the task parks instead.  Default `10`.
+  * **hitl_assigned_users** (*airflow.sdk.execution_time.hitl.HITLUser* *|* [*collections.abc.Iterable*](https://docs.python.org/3/library/collections.abc.html#collections.abc.Iterable) *[**airflow.sdk.execution_time.hitl.HITLUser* *]*  *|* *None*) -- Users allowed to answer the review, as
+    `{"id": ..., "name": ...}` dicts where `id` is the auth manager's
+    user id.  `None` (default) lets any user with the permission respond.
+    On Airflow 3.3 the list is fixed when the review is first created; on
+    3.4+ a cleared or retried task replaces it.  Needs Airflow 3.3+.
+  * **fail_on_reject** ([*bool*](https://docs.python.org/3/builtins/functions.html#bool)) -- If `False`, a rejected review skips the direct
+    downstream tasks except teardowns and the task succeeds, as
+    [`ApprovalOperator`](https://airflow.apache.org/docs/apache-airflow-providers-standard/stable/_api/airflow/providers/standard/operators/hitl/index.html#airflow.providers.standard.operators.hitl.ApprovalOperator)
+    does.  Only takes effect with `enable_hitl_review`.  Default `True`:
+    a rejection fails the task.
+  * **ignore_downstream_trigger_rules** ([*bool*](https://docs.python.org/3/builtins/functions.html#bool)) -- If `True`, a rejected review that
+    does not fail the task skips every downstream task except teardowns
+    rather than only the direct ones.  Only takes effect with
+    `enable_hitl_review`.  Default `False`.
 
 **Per-tool approval** (Airflow 3.3+):
 
@@ -349,6 +365,12 @@ sandbox another task owns is fine: the sandbox outlives the pause.
 
 #### hitl_poll_interval *= 10.0*
 
+#### hitl_assigned_users *: [list](https://docs.python.org/3/builtins/stdtypes.html#list)[airflow.sdk.execution_time.hitl.HITLUser]*
+
+#### fail_on_reject *= True*
+
+#### ignore_downstream_trigger_rules *= False*
+
 #### tool_approval_timeout *= None*
 
 #### on_tool_approval_timeout *= 'fail'*
@@ -358,6 +380,22 @@ sandbox another task owns is fine: the sandbox outlives the pause.
 #### *property* llm_hook *: [airflow.providers.common.ai.hooks.pydantic_ai.PydanticAIHook](../../hooks/pydantic_ai/index.html.md#airflow.providers.common.ai.hooks.pydantic_ai.PydanticAIHook)*
 
 Return PydanticAIHook for the configured LLM connection.
+
+#### build_agent()
+
+Build the pydantic-ai Agent this task runs, from the operator's config.
+
+An eval or test can call this on a task from a Dag (for example
+`dag.get_task("triage").build_agent()`) to run the same agent as `execute`, with
+the same connection, instructions, toolsets and capabilities. Each call builds a new
+agent. A subclass that changes how the agent is built should override
+`_build_agent`, which both this and `execute` call.
+
+Template fields are only rendered during a task run, so outside one every template
+field (`system_prompt`, `llm_conn_id`, `model_id` and the rest) is used as
+written. Only `execute` acts on tool approval, so outside a task, a run that calls a
+tool requiring approval ends with a `DeferredToolRequests` as its output instead of
+an answer.
 
 #### execute(context)
 

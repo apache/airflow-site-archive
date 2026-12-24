@@ -17,7 +17,7 @@
             <link rel="stylesheet" type="text/css" href="../../../../../../_static/_gen/css/main-custom.min.css?v=63a05bb6" />
             <link rel="stylesheet" type="text/css" href="../../../../../../_static/css/pagefind.css" />
             <link rel="stylesheet" type="text/css" href="../../../../../../_static/graphviz.css?v=4ae1632d" />
-            <link rel="stylesheet" type="text/css" href="../../../../../../_static/sphinx-design.min.css?v=95c83b7e" />
+            <link rel="stylesheet" type="text/css" href="../../../../../../_static/sphinx-design.min.css?v=6a604523" />
             <link rel="stylesheet" type="text/css" href="../../../../../../_static/custom.css?v=b9dc6846" />
             <link rel="index" title="Index" href="../../../../../../genindex.html" />
             <link rel="search" title="Search" href="../../../../../../search.html" />
@@ -722,19 +722,14 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
 <span class="kn">from</span><span class="w"> </span><span class="nn">__future__</span><span class="w"> </span><span class="kn">import</span> <span class="n">annotations</span>
 
 <span class="kn">import</span><span class="w"> </span><span class="nn">dataclasses</span>
-<span class="kn">import</span><span class="w"> </span><span class="nn">logging</span>
-<span class="kn">import</span><span class="w"> </span><span class="nn">os</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">collections</span><span class="w"> </span><span class="kn">import</span> <span class="n">Counter</span><span class="p">,</span> <span class="n">defaultdict</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">warnings</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">importlib</span><span class="w"> </span><span class="kn">import</span> <span class="n">metadata</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">pathlib</span><span class="w"> </span><span class="kn">import</span> <span class="n">Path</span><span class="p">,</span> <span class="n">PurePosixPath</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">TYPE_CHECKING</span><span class="p">,</span> <span class="n">Any</span>
 
-<span class="kn">from</span><span class="w"> </span><span class="nn">pydantic_ai.messages</span><span class="w"> </span><span class="kn">import</span> <span class="n">ToolCallPart</span><span class="p">,</span> <span class="n">ToolReturnPart</span>
-
+<span class="kn">from</span><span class="w"> </span><span class="nn">airflow.exceptions</span><span class="w"> </span><span class="kn">import</span> <span class="n">AirflowProviderDeprecationWarning</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">airflow.providers.common.ai.skills</span><span class="w"> </span><span class="kn">import</span> <span class="n">SkillSource</span><span class="p">,</span> <span class="n">_materialize_skills</span><span class="p">,</span> <span class="n">_SkillsLocation</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">airflow.providers.common.ai.utils.logging</span><span class="w"> </span><span class="kn">import</span> <span class="n">SKILLS_XCOM_KEY</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">airflow.providers.common.ai.utils.skills_xcom</span><span class="w"> </span><span class="kn">import</span> <span class="n">OfferedSkill</span><span class="p">,</span> <span class="n">publish_skills_xcom</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">airflow.providers.common.ai.utils.toolset_base</span><span class="w"> </span><span class="kn">import</span> <span class="n">validate_max_retries</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">airflow.providers.common.compat.sdk</span><span class="w"> </span><span class="kn">import</span> <span class="n">get_current_context</span>
 
 <span class="c1"># pydantic-ai-skills 2.0 removed SkillsToolset, leaving only SkillsCapability, so the</span>
 <span class="c1"># ``skills`` extra caps it below 2.</span>
@@ -752,63 +747,22 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
     <span class="kn">from</span><span class="w"> </span><span class="nn">collections.abc</span><span class="w"> </span><span class="kn">import</span> <span class="n">Callable</span><span class="p">,</span> <span class="n">Sequence</span>
 
     <span class="kn">from</span><span class="w"> </span><span class="nn">pydantic_ai._run_context</span><span class="w"> </span><span class="kn">import</span> <span class="n">RunContext</span>
-    <span class="kn">from</span><span class="w"> </span><span class="nn">pydantic_ai.messages</span><span class="w"> </span><span class="kn">import</span> <span class="n">InstructionPart</span><span class="p">,</span> <span class="n">ModelMessage</span>
+    <span class="kn">from</span><span class="w"> </span><span class="nn">pydantic_ai.messages</span><span class="w"> </span><span class="kn">import</span> <span class="n">InstructionPart</span><span class="p">,</span> <span class="n">ModelMessage</span><span class="p">,</span> <span class="n">ToolCallPart</span>
     <span class="kn">from</span><span class="w"> </span><span class="nn">pydantic_ai.toolsets.abstract</span><span class="w"> </span><span class="kn">import</span> <span class="n">ToolsetTool</span>
-
-<div class="viewcode-block" id="log">
-<a class="viewcode-back" href="../../../../../../_api/airflow/providers/common/ai/toolsets/skills/index.html#airflow.providers.common.ai.toolsets.skills.log">[docs]</a>
-<span class="n">log</span> <span class="o">=</span> <span class="n">logging</span><span class="o">.</span><span class="n">getLogger</span><span class="p">(</span><span class="vm">__name__</span><span class="p">)</span></div>
-
 
 <span class="c1"># The pydantic-ai-skills tools that act on one skill, named by their ``skill_name`` argument.</span>
 <span class="n">_PER_SKILL_TOOLS</span> <span class="o">=</span> <span class="nb">frozenset</span><span class="p">({</span><span class="s2">"load_skill"</span><span class="p">,</span> <span class="s2">"read_skill_resource"</span><span class="p">,</span> <span class="s2">"run_skill_script"</span><span class="p">})</span>
 
 
-<span class="k">def</span><span class="w"> </span><span class="nf">_describe_skill_source</span><span class="p">(</span><span class="n">skill_uri</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">locations</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="n">_SkillsLocation</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]:</span>
-<span class="w">    </span><span class="sd">"""Name where a discovered skill came from: its local path, or its repository, path and commit."""</span>
-    <span class="n">skill_dir</span> <span class="o">=</span> <span class="n">os</span><span class="o">.</span><span class="n">path</span><span class="o">.</span><span class="n">realpath</span><span class="p">(</span><span class="n">skill_uri</span><span class="p">)</span>
-    <span class="c1"># Nested sources can both contain the skill; the deepest one is where it came from.</span>
-    <span class="n">owner</span><span class="p">,</span> <span class="n">owner_root</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span> <span class="s2">""</span>
-    <span class="k">for</span> <span class="n">location</span> <span class="ow">in</span> <span class="n">locations</span><span class="p">:</span>
-        <span class="n">root</span> <span class="o">=</span> <span class="n">os</span><span class="o">.</span><span class="n">path</span><span class="o">.</span><span class="n">realpath</span><span class="p">(</span><span class="n">location</span><span class="o">.</span><span class="n">directory</span><span class="p">)</span>
-        <span class="k">if</span> <span class="n">os</span><span class="o">.</span><span class="n">path</span><span class="o">.</span><span class="n">commonpath</span><span class="p">([</span><span class="n">skill_dir</span><span class="p">,</span> <span class="n">root</span><span class="p">])</span> <span class="o">==</span> <span class="n">root</span> <span class="ow">and</span> <span class="nb">len</span><span class="p">(</span><span class="n">root</span><span class="p">)</span> <span class="o">&gt;</span> <span class="nb">len</span><span class="p">(</span><span class="n">owner_root</span><span class="p">):</span>
-            <span class="n">owner</span><span class="p">,</span> <span class="n">owner_root</span> <span class="o">=</span> <span class="n">location</span><span class="p">,</span> <span class="n">root</span>
-    <span class="k">if</span> <span class="n">owner</span> <span class="ow">is</span> <span class="kc">None</span> <span class="ow">or</span> <span class="n">owner</span><span class="o">.</span><span class="n">git</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
-        <span class="k">return</span> <span class="p">{</span><span class="s2">"path"</span><span class="p">:</span> <span class="n">skill_dir</span><span class="p">}</span>
-    <span class="k">return</span> <span class="p">{</span>
-        <span class="c1"># GitSkills rejects a repo_url carrying credentials, so it is safe to publish.</span>
-        <span class="s2">"repo_url"</span><span class="p">:</span> <span class="n">owner</span><span class="o">.</span><span class="n">git</span><span class="o">.</span><span class="n">repo_url</span><span class="p">,</span>
-        <span class="s2">"path"</span><span class="p">:</span> <span class="n">PurePosixPath</span><span class="p">(</span><span class="n">owner</span><span class="o">.</span><span class="n">git</span><span class="o">.</span><span class="n">path</span><span class="p">,</span> <span class="n">Path</span><span class="p">(</span><span class="n">skill_dir</span><span class="p">)</span><span class="o">.</span><span class="n">relative_to</span><span class="p">(</span><span class="n">owner_root</span><span class="p">)</span><span class="o">.</span><span class="n">as_posix</span><span class="p">())</span><span class="o">.</span><span class="n">as_posix</span><span class="p">(),</span>
-        <span class="s2">"branch"</span><span class="p">:</span> <span class="n">owner</span><span class="o">.</span><span class="n">git</span><span class="o">.</span><span class="n">branch</span><span class="p">,</span>
-        <span class="s2">"commit"</span><span class="p">:</span> <span class="n">owner</span><span class="o">.</span><span class="n">commit</span><span class="p">,</span>
-    <span class="p">}</span>
-
-
-<span class="k">def</span><span class="w"> </span><span class="nf">_count_skill_calls</span><span class="p">(</span><span class="n">messages</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="n">ModelMessage</span><span class="p">],</span> <span class="n">run_id</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">defaultdict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Counter</span><span class="p">[</span><span class="nb">str</span><span class="p">]]:</span>
-<span class="w">    </span><span class="sd">"""Count, per skill, the calls to each per-skill tool that succeeded in the agent run ``run_id``."""</span>
-    <span class="n">calls</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">ToolCallPart</span><span class="p">]</span> <span class="o">=</span> <span class="p">{}</span>
-    <span class="n">counts</span><span class="p">:</span> <span class="n">defaultdict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Counter</span><span class="p">[</span><span class="nb">str</span><span class="p">]]</span> <span class="o">=</span> <span class="n">defaultdict</span><span class="p">(</span><span class="n">Counter</span><span class="p">)</span>
-    <span class="k">for</span> <span class="n">message</span> <span class="ow">in</span> <span class="n">messages</span><span class="p">:</span>
-        <span class="k">for</span> <span class="n">part</span> <span class="ow">in</span> <span class="n">message</span><span class="o">.</span><span class="n">parts</span><span class="p">:</span>
-            <span class="c1"># A call approved after a pause was made in the paused run, so calls are matched across</span>
-            <span class="c1"># the whole transcript while only this run's returns are counted.</span>
-            <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">part</span><span class="p">,</span> <span class="n">ToolCallPart</span><span class="p">):</span>
-                <span class="n">calls</span><span class="p">[</span><span class="n">part</span><span class="o">.</span><span class="n">tool_call_id</span><span class="p">]</span> <span class="o">=</span> <span class="n">part</span>
-            <span class="k">elif</span> <span class="p">(</span>
-                <span class="nb">isinstance</span><span class="p">(</span><span class="n">part</span><span class="p">,</span> <span class="n">ToolReturnPart</span><span class="p">)</span>
-                <span class="ow">and</span> <span class="n">message</span><span class="o">.</span><span class="n">run_id</span> <span class="o">==</span> <span class="n">run_id</span>
-                <span class="c1"># A denied, failed or interrupted call never ran the skill tool to completion.</span>
-                <span class="ow">and</span> <span class="n">part</span><span class="o">.</span><span class="n">outcome</span> <span class="o">==</span> <span class="s2">"success"</span>
-                <span class="ow">and</span> <span class="p">(</span><span class="n">call</span> <span class="o">:=</span> <span class="n">calls</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">part</span><span class="o">.</span><span class="n">tool_call_id</span><span class="p">))</span>
-            <span class="p">):</span>
-                <span class="c1"># Two skills toolsets on one agent need ``prefixed()`` to keep their tool names apart.</span>
-                <span class="n">tool</span> <span class="o">=</span> <span class="nb">next</span><span class="p">(</span>
-                    <span class="p">(</span><span class="n">t</span> <span class="k">for</span> <span class="n">t</span> <span class="ow">in</span> <span class="n">_PER_SKILL_TOOLS</span> <span class="k">if</span> <span class="n">call</span><span class="o">.</span><span class="n">tool_name</span> <span class="o">==</span> <span class="n">t</span> <span class="ow">or</span> <span class="n">call</span><span class="o">.</span><span class="n">tool_name</span><span class="o">.</span><span class="n">endswith</span><span class="p">(</span><span class="sa">f</span><span class="s2">"_</span><span class="si">{</span><span class="n">t</span><span class="si">}</span><span class="s2">"</span><span class="p">)),</span>
-                    <span class="kc">None</span><span class="p">,</span>
-                <span class="p">)</span>
-                <span class="k">if</span> <span class="n">tool</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="ow">and</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">skill_name</span> <span class="o">:=</span> <span class="n">call</span><span class="o">.</span><span class="n">args_as_dict</span><span class="p">()</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"skill_name"</span><span class="p">),</span> <span class="nb">str</span><span class="p">):</span>
-                    <span class="n">counts</span><span class="p">[</span><span class="n">skill_name</span><span class="p">][</span><span class="n">tool</span><span class="p">]</span> <span class="o">+=</span> <span class="mi">1</span>
-    <span class="k">return</span> <span class="n">counts</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">_attribute_pydantic_ai_skills_call</span><span class="p">(</span><span class="n">call</span><span class="p">:</span> <span class="n">ToolCallPart</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">tuple</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span><span class="p">:</span>
+    <span class="c1"># Two skills toolsets on one agent need ``prefixed()`` to keep their tool names apart.</span>
+    <span class="n">tool</span> <span class="o">=</span> <span class="nb">next</span><span class="p">(</span>
+        <span class="p">(</span><span class="n">t</span> <span class="k">for</span> <span class="n">t</span> <span class="ow">in</span> <span class="n">_PER_SKILL_TOOLS</span> <span class="k">if</span> <span class="n">call</span><span class="o">.</span><span class="n">tool_name</span> <span class="o">==</span> <span class="n">t</span> <span class="ow">or</span> <span class="n">call</span><span class="o">.</span><span class="n">tool_name</span><span class="o">.</span><span class="n">endswith</span><span class="p">(</span><span class="sa">f</span><span class="s2">"_</span><span class="si">{</span><span class="n">t</span><span class="si">}</span><span class="s2">"</span><span class="p">)),</span>
+        <span class="kc">None</span><span class="p">,</span>
+    <span class="p">)</span>
+    <span class="k">if</span> <span class="n">tool</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="ow">and</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">skill_name</span> <span class="o">:=</span> <span class="n">call</span><span class="o">.</span><span class="n">args_as_dict</span><span class="p">()</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"skill_name"</span><span class="p">),</span> <span class="nb">str</span><span class="p">):</span>
+        <span class="k">return</span> <span class="n">skill_name</span><span class="p">,</span> <span class="n">tool</span>
+    <span class="k">return</span> <span class="kc">None</span>
 
 
 <div class="viewcode-block" id="AgentSkillsToolset">
@@ -821,6 +775,13 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
 
 <span class="sd">        Experimental: this can change or be removed in a minor release of this provider.</span>
 <span class="sd">        See :ref:`howto/stability`.</span>
+
+<span class="sd">    .. deprecated::</span>
+<span class="sd">        ``AgentSkillsToolset`` wraps ``SkillsToolset``, which ``pydantic-ai-skills`` 2.0 removed, so it</span>
+<span class="sd">        needs ``pydantic-ai-skills`` below 2. Use</span>
+<span class="sd">        :class:`~airflow.providers.common.ai.skills.AgentSkills` with</span>
+<span class="sd">        ``AgentOperator(capabilities=[...])`` instead. This toolset will be removed in a future</span>
+<span class="sd">        release, and the ``pydantic-ai-skills`` package it needs will then leave the ``skills`` extra.</span>
 
 <span class="sd">    Sources are local directory paths and/or</span>
 <span class="sd">    :class:`~airflow.providers.common.ai.skills.GitSkills`.</span>
@@ -854,6 +815,14 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
         <span class="n">exclude_resources</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
         <span class="n">max_retries</span><span class="p">:</span> <span class="nb">int</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
     <span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="n">warnings</span><span class="o">.</span><span class="n">warn</span><span class="p">(</span>
+            <span class="s2">"AgentSkillsToolset is deprecated because it wraps SkillsToolset, which pydantic-ai-skills 2.0 "</span>
+            <span class="s2">"removed, so it only works with pydantic-ai-skills below 2 and will be removed in a future "</span>
+            <span class="s2">"release. Use airflow.providers.common.ai.skills.AgentSkills with "</span>
+            <span class="s2">"AgentOperator(capabilities=[...]) instead."</span><span class="p">,</span>
+            <span class="n">category</span><span class="o">=</span><span class="n">AirflowProviderDeprecationWarning</span><span class="p">,</span>
+            <span class="n">stacklevel</span><span class="o">=</span><span class="mi">2</span><span class="p">,</span>
+        <span class="p">)</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_sources</span> <span class="o">=</span> <span class="nb">list</span><span class="p">(</span><span class="n">sources</span><span class="p">)</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_exclude_tools</span> <span class="o">=</span> <span class="n">exclude_tools</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_exclude_resources</span> <span class="o">=</span> <span class="n">exclude_resources</span>
@@ -883,12 +852,15 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
         <span class="c1"># Per-run isolation: pydantic-ai shares one toolset instance across runs,</span>
         <span class="c1"># but we hold per-run clone/cleanup state on __aenter__/__aexit__. Hand</span>
         <span class="c1"># each run its own instance so concurrent runs never clobber each other.</span>
-        <span class="k">return</span> <span class="n">AgentSkillsToolset</span><span class="p">(</span>
-            <span class="bp">self</span><span class="o">.</span><span class="n">_sources</span><span class="p">,</span>
-            <span class="n">exclude_tools</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">_exclude_tools</span><span class="p">,</span>
-            <span class="n">exclude_resources</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">_exclude_resources</span><span class="p">,</span>
-            <span class="n">max_retries</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">_max_retries</span><span class="p">,</span>
-        <span class="p">)</span></div>
+        <span class="k">with</span> <span class="n">warnings</span><span class="o">.</span><span class="n">catch_warnings</span><span class="p">():</span>
+            <span class="c1"># The user was warned when they built the toolset; this copy is internal.</span>
+            <span class="n">warnings</span><span class="o">.</span><span class="n">simplefilter</span><span class="p">(</span><span class="s2">"ignore"</span><span class="p">,</span> <span class="n">AirflowProviderDeprecationWarning</span><span class="p">)</span>
+            <span class="k">return</span> <span class="n">AgentSkillsToolset</span><span class="p">(</span>
+                <span class="bp">self</span><span class="o">.</span><span class="n">_sources</span><span class="p">,</span>
+                <span class="n">exclude_tools</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">_exclude_tools</span><span class="p">,</span>
+                <span class="n">exclude_resources</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">_exclude_resources</span><span class="p">,</span>
+                <span class="n">max_retries</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">_max_retries</span><span class="p">,</span>
+            <span class="p">)</span></div>
 
 
 <div class="viewcode-block" id="AgentSkillsToolset.__aenter__">
@@ -948,46 +920,15 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
 
     <span class="k">def</span><span class="w"> </span><span class="nf">_push_skills_xcom</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
 <span class="w">        </span><span class="sd">"""Publish the skills offered to the agent and the skill tools it called, for the AI Model tab."""</span>
-        <span class="k">try</span><span class="p">:</span>
-            <span class="n">context</span> <span class="o">=</span> <span class="n">get_current_context</span><span class="p">()</span>
-        <span class="k">except</span> <span class="ne">RuntimeError</span><span class="p">:</span>
-            <span class="c1"># Used outside an Airflow task: there is no task instance to publish on.</span>
-            <span class="k">return</span>
-        <span class="n">run_id</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_run_id</span>
-        <span class="k">if</span> <span class="n">run_id</span> <span class="ow">is</span> <span class="kc">None</span> <span class="ow">or</span> <span class="ow">not</span> <span class="n">context</span><span class="p">[</span><span class="s2">"ti"</span><span class="p">]</span><span class="o">.</span><span class="n">task</span><span class="o">.</span><span class="n">do_xcom_push</span><span class="p">:</span>
-            <span class="k">return</span>
-        <span class="c1"># Telemetry only: a failure here must not fail the run or skip the clean-up after it.</span>
-        <span class="k">try</span><span class="p">:</span>
-            <span class="c1"># Only this run's calls: history seeded from another task holds that task's calls.</span>
-            <span class="n">counts</span> <span class="o">=</span> <span class="n">_count_skill_calls</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_messages</span><span class="p">,</span> <span class="n">run_id</span><span class="p">)</span>
-            <span class="c1"># An earlier run of this try (before an approval pause or a review regeneration), or</span>
-            <span class="c1"># another skills toolset on this run's agent, may have published already. Calls are kept</span>
-            <span class="c1"># per run: another toolset of this run counts the same calls and replaces them, while an</span>
-            <span class="c1"># earlier run's stay. XComs from an earlier try are cleared before this one starts.</span>
-            <span class="n">ti</span> <span class="o">=</span> <span class="n">context</span><span class="p">[</span><span class="s2">"ti"</span><span class="p">]</span>
-            <span class="n">stored</span> <span class="o">=</span> <span class="p">{</span>
-                <span class="n">entry</span><span class="p">[</span><span class="s2">"name"</span><span class="p">]:</span> <span class="n">entry</span>
-                <span class="k">for</span> <span class="n">entry</span> <span class="ow">in</span> <span class="n">ti</span><span class="o">.</span><span class="n">xcom_pull</span><span class="p">(</span><span class="n">key</span><span class="o">=</span><span class="n">SKILLS_XCOM_KEY</span><span class="p">,</span> <span class="n">task_ids</span><span class="o">=</span><span class="n">ti</span><span class="o">.</span><span class="n">task_id</span><span class="p">,</span> <span class="n">map_indexes</span><span class="o">=</span><span class="n">ti</span><span class="o">.</span><span class="n">map_index</span><span class="p">)</span>
-                <span class="ow">or</span> <span class="p">[]</span>
-            <span class="p">}</span>
-            <span class="n">skills</span> <span class="o">=</span> <span class="p">{}</span>
-            <span class="k">for</span> <span class="n">name</span><span class="p">,</span> <span class="n">skill</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">_inner</span><span class="o">.</span><span class="n">skills</span><span class="o">.</span><span class="n">items</span><span class="p">():</span>
-                <span class="n">calls_by_run</span> <span class="o">=</span> <span class="nb">dict</span><span class="p">(</span><span class="n">stored</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">name</span><span class="p">,</span> <span class="p">{})</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"calls_by_run"</span><span class="p">,</span> <span class="p">{}))</span>
-                <span class="c1"># A run that made no call to the skill is left out, so the XCom grows with calls,</span>
-                <span class="c1"># not with every resume of a paused run.</span>
-                <span class="k">if</span> <span class="n">calls</span> <span class="o">:=</span> <span class="n">counts</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">name</span><span class="p">):</span>
-                    <span class="n">calls_by_run</span><span class="p">[</span><span class="n">run_id</span><span class="p">]</span> <span class="o">=</span> <span class="nb">dict</span><span class="p">(</span><span class="n">calls</span><span class="p">)</span>
-                <span class="n">skills</span><span class="p">[</span><span class="n">name</span><span class="p">]</span> <span class="o">=</span> <span class="p">{</span>
-                    <span class="s2">"name"</span><span class="p">:</span> <span class="n">name</span><span class="p">,</span>
-                    <span class="s2">"description"</span><span class="p">:</span> <span class="n">skill</span><span class="o">.</span><span class="n">description</span><span class="p">,</span>
-                    <span class="s2">"source"</span><span class="p">:</span> <span class="n">_describe_skill_source</span><span class="p">(</span><span class="n">skill</span><span class="o">.</span><span class="n">uri</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">_locations</span><span class="p">),</span>
-                    <span class="s2">"calls"</span><span class="p">:</span> <span class="nb">dict</span><span class="p">(</span><span class="nb">sum</span><span class="p">((</span><span class="n">Counter</span><span class="p">(</span><span class="n">calls</span><span class="p">)</span> <span class="k">for</span> <span class="n">calls</span> <span class="ow">in</span> <span class="n">calls_by_run</span><span class="o">.</span><span class="n">values</span><span class="p">()),</span> <span class="n">Counter</span><span class="p">())),</span>
-                    <span class="s2">"calls_by_run"</span><span class="p">:</span> <span class="n">calls_by_run</span><span class="p">,</span>
-                <span class="p">}</span>
-            <span class="n">merged</span> <span class="o">=</span> <span class="n">stored</span> <span class="o">|</span> <span class="n">skills</span>
-            <span class="n">ti</span><span class="o">.</span><span class="n">xcom_push</span><span class="p">(</span><span class="n">key</span><span class="o">=</span><span class="n">SKILLS_XCOM_KEY</span><span class="p">,</span> <span class="n">value</span><span class="o">=</span><span class="p">[</span><span class="n">merged</span><span class="p">[</span><span class="n">name</span><span class="p">]</span> <span class="k">for</span> <span class="n">name</span> <span class="ow">in</span> <span class="nb">sorted</span><span class="p">(</span><span class="n">merged</span><span class="p">)])</span>
-        <span class="k">except</span> <span class="ne">Exception</span><span class="p">:</span>
-            <span class="n">log</span><span class="o">.</span><span class="n">warning</span><span class="p">(</span><span class="s2">"Failed to push the skills XCom"</span><span class="p">,</span> <span class="n">exc_info</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+        <span class="n">publish_skills_xcom</span><span class="p">(</span>
+            <span class="n">run_id</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">_run_id</span><span class="p">,</span>
+            <span class="n">messages</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">_messages</span><span class="p">,</span>
+            <span class="n">attribute</span><span class="o">=</span><span class="n">_attribute_pydantic_ai_skills_call</span><span class="p">,</span>
+            <span class="n">list_offered</span><span class="o">=</span><span class="k">lambda</span><span class="p">:</span> <span class="p">(</span>
+                <span class="n">OfferedSkill</span><span class="p">(</span><span class="n">name</span><span class="p">,</span> <span class="n">skill</span><span class="o">.</span><span class="n">description</span><span class="p">,</span> <span class="n">skill</span><span class="o">.</span><span class="n">uri</span><span class="p">)</span> <span class="k">for</span> <span class="n">name</span><span class="p">,</span> <span class="n">skill</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">_inner</span><span class="o">.</span><span class="n">skills</span><span class="o">.</span><span class="n">items</span><span class="p">()</span>
+            <span class="p">),</span>
+            <span class="n">locations</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">_locations</span><span class="p">,</span>
+        <span class="p">)</span>
 
     <span class="k">def</span><span class="w"> </span><span class="nf">_require_inner</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Any</span><span class="p">:</span>
         <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">_inner</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
@@ -1291,6 +1232,6 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
         <script src="../../../../../../_static/copybutton.js?v=f281be69"></script>
         <script src="../../../../../../_static/js/globaltoc.js?v=32f50df6"></script>
         <script src="../../../../../../_static/js/search.js"></script>
-        <script src="../../../../../../_static/design-tabs.js?v=f930bc37"></script>
+        <script data-sd-tabs-storage-prefix="sphinx-design-tab-id-" src="../../../../../../_static/design-tabs.js?v=fcb327ea"></script>
 </body>
 </html>

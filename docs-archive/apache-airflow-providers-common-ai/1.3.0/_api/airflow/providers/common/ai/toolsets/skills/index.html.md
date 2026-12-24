@@ -20,8 +20,6 @@ removed when the toolset context exits.
 
 ### airflow.providers.common.ai.toolsets.skills.AbstractToolset
 
-### airflow.providers.common.ai.toolsets.skills.log
-
 ### *class* airflow.providers.common.ai.toolsets.skills.AgentSkillsToolset(sources, \*, exclude_tools=None, exclude_resources=None, max_retries=None)
 
 Bases: `pydantic_ai.toolsets.abstract.AbstractToolset`
@@ -32,6 +30,14 @@ A pydantic-ai toolset that loads Agent Skills, with Git credentials from Airflow
 > 
 > Experimental: this can change or be removed in a minor release of this provider.
 > See [Stable and experimental features](../../../../../../../stability.html.md#howto-stability).
+
+> **Deprecated:**
+> 
+> Deprecated since version \`\`AgentSkillsToolset\`\`: wraps `SkillsToolset`, which `pydantic-ai-skills` 2.0 removed, so it
+> needs `pydantic-ai-skills` below 2. Use
+> [`AgentSkills`](../../skills/index.html.md#airflow.providers.common.ai.skills.AgentSkills) with
+> `AgentOperator(capabilities=[...])` instead. This toolset will be removed in a future
+> release, and the `pydantic-ai-skills` package it needs will then leave the `skills` extra.
 
 Sources are local directory paths and/or
 [`GitSkills`](../../skills/index.html.md#airflow.providers.common.ai.skills.GitSkills).

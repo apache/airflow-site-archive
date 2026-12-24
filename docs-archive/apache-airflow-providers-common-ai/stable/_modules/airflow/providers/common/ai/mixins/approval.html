@@ -17,7 +17,7 @@
             <link rel="stylesheet" type="text/css" href="../../../../../../_static/_gen/css/main-custom.min.css?v=63a05bb6" />
             <link rel="stylesheet" type="text/css" href="../../../../../../_static/css/pagefind.css" />
             <link rel="stylesheet" type="text/css" href="../../../../../../_static/graphviz.css?v=4ae1632d" />
-            <link rel="stylesheet" type="text/css" href="../../../../../../_static/sphinx-design.min.css?v=95c83b7e" />
+            <link rel="stylesheet" type="text/css" href="../../../../../../_static/sphinx-design.min.css?v=6a604523" />
             <link rel="stylesheet" type="text/css" href="../../../../../../_static/custom.css?v=b9dc6846" />
             <link rel="index" title="Index" href="../../../../../../genindex.html" />
             <link rel="search" title="Search" href="../../../../../../search.html" />
@@ -730,12 +730,19 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
 <span class="n">log</span> <span class="o">=</span> <span class="n">logging</span><span class="o">.</span><span class="n">getLogger</span><span class="p">(</span><span class="vm">__name__</span><span class="p">)</span></div>
 
 
+<div class="viewcode-block" id="TOOL_APPROVAL_TIMEOUT_DENIAL">
+<a class="viewcode-back" href="../../../../../../_api/airflow/providers/common/ai/mixins/approval/index.html#airflow.providers.common.ai.mixins.approval.TOOL_APPROVAL_TIMEOUT_DENIAL">[docs]</a>
+<span class="n">TOOL_APPROVAL_TIMEOUT_DENIAL</span> <span class="o">=</span> <span class="s2">"No reviewer answered within the approval timeout, so this call was not run."</span></div>
+
+
 <span class="k">if</span> <span class="n">TYPE_CHECKING</span><span class="p">:</span>
     <span class="kn">from</span><span class="w"> </span><span class="nn">collections.abc</span><span class="w"> </span><span class="kn">import</span> <span class="n">Sequence</span>
 
     <span class="kn">from</span><span class="w"> </span><span class="nn">pydantic_ai.messages</span><span class="w"> </span><span class="kn">import</span> <span class="n">UserContent</span>
 
     <span class="kn">from</span><span class="w"> </span><span class="nn">airflow.providers.common.compat.notifier</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseNotifier</span>
+    <span class="kn">from</span><span class="w"> </span><span class="nn">airflow.providers.common.compat.sdk</span><span class="w"> </span><span class="kn">import</span> <span class="n">SkipMixin</span>
+    <span class="kn">from</span><span class="w"> </span><span class="nn">airflow.providers.standard.exceptions</span><span class="w"> </span><span class="kn">import</span> <span class="n">HITLRejectException</span>
     <span class="kn">from</span><span class="w"> </span><span class="nn">airflow.sdk</span><span class="w"> </span><span class="kn">import</span> <span class="n">Context</span>
     <span class="kn">from</span><span class="w"> </span><span class="nn">airflow.sdk.execution_time.hitl</span><span class="w"> </span><span class="kn">import</span> <span class="n">HITLUser</span>
 
@@ -803,6 +810,46 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
         <span class="p">):</span>
             <span class="k">raise</span> <span class="ne">TypeError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">param</span><span class="si">}</span><span class="s2"> entries must be </span><span class="se">{{</span><span class="s2">'id': str, 'name': str</span><span class="se">}}</span><span class="s2"> dicts, got </span><span class="si">{</span><span class="n">user</span><span class="si">!r}</span><span class="s2">"</span><span class="p">)</span>
     <span class="k">return</span> <span class="n">users</span></div>
+
+
+
+<div class="viewcode-block" id="validate_tool_approval_timeout">
+<a class="viewcode-back" href="../../../../../../_api/airflow/providers/common/ai/mixins/approval/index.html#airflow.providers.common.ai.mixins.approval.validate_tool_approval_timeout">[docs]</a>
+<span class="k">def</span><span class="w"> </span><span class="nf">validate_tool_approval_timeout</span><span class="p">(</span><span class="n">timeout</span><span class="p">:</span> <span class="n">timedelta</span> <span class="o">|</span> <span class="kc">None</span><span class="p">,</span> <span class="n">on_timeout</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">"""Raise ``ValueError`` when ``tool_approval_timeout`` and ``on_tool_approval_timeout`` cannot work together."""</span>
+    <span class="k">if</span> <span class="n">on_timeout</span> <span class="ow">not</span> <span class="ow">in</span> <span class="p">(</span><span class="s2">"fail"</span><span class="p">,</span> <span class="s2">"deny"</span><span class="p">):</span>
+        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"on_tool_approval_timeout must be 'fail' or 'deny', got </span><span class="si">{</span><span class="n">on_timeout</span><span class="si">!r}</span><span class="s2">."</span><span class="p">)</span>
+    <span class="k">if</span> <span class="n">timeout</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="ow">and</span> <span class="n">timeout</span> <span class="o">&lt;=</span> <span class="n">timedelta</span><span class="p">(</span><span class="mi">0</span><span class="p">):</span>
+        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"tool_approval_timeout must be positive, got </span><span class="si">{</span><span class="n">timeout</span><span class="si">!r}</span><span class="s2">."</span><span class="p">)</span>
+    <span class="k">if</span> <span class="n">on_timeout</span> <span class="o">==</span> <span class="s2">"deny"</span> <span class="ow">and</span> <span class="n">timeout</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">"on_tool_approval_timeout='deny' needs a tool_approval_timeout to fire."</span><span class="p">)</span></div>
+
+
+
+<div class="viewcode-block" id="skip_downstream_on_reject">
+<a class="viewcode-back" href="../../../../../../_api/airflow/providers/common/ai/mixins/approval/index.html#airflow.providers.common.ai.mixins.approval.skip_downstream_on_reject">[docs]</a>
+<span class="k">def</span><span class="w"> </span><span class="nf">skip_downstream_on_reject</span><span class="p">(</span>
+    <span class="n">operator</span><span class="p">:</span> <span class="n">SkipMixin</span><span class="p">,</span>
+    <span class="n">context</span><span class="p">:</span> <span class="n">Context</span><span class="p">,</span>
+    <span class="n">error</span><span class="p">:</span> <span class="n">HITLRejectException</span><span class="p">,</span>
+    <span class="o">*</span><span class="p">,</span>
+    <span class="n">ignore_downstream_trigger_rules</span><span class="p">:</span> <span class="nb">bool</span><span class="p">,</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">"""</span>
+<span class="sd">    Skip the downstream tasks of a rejected review, except teardowns.</span>
+
+<span class="sd">    Skips every downstream task with *ignore_downstream_trigger_rules*, else only the direct ones.</span>
+<span class="sd">    On an unmapped task ``skip()`` hands the skip to the supervisor by raising; on a mapped one it</span>
+<span class="sd">    records the skip in XCom and returns.</span>
+<span class="sd">    """</span>
+    <span class="n">operator</span><span class="o">.</span><span class="n">log</span><span class="o">.</span><span class="n">info</span><span class="p">(</span><span class="s2">"</span><span class="si">%s</span><span class="s2"> Skipping downstream tasks..."</span><span class="p">,</span> <span class="n">error</span><span class="p">)</span>
+    <span class="n">task</span> <span class="o">=</span> <span class="n">context</span><span class="p">[</span><span class="s2">"task"</span><span class="p">]</span>
+    <span class="n">tasks</span> <span class="o">=</span> <span class="p">(</span>
+        <span class="n">task</span><span class="o">.</span><span class="n">get_flat_relatives</span><span class="p">(</span><span class="n">upstream</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+        <span class="k">if</span> <span class="n">ignore_downstream_trigger_rules</span>
+        <span class="k">else</span> <span class="n">task</span><span class="o">.</span><span class="n">get_direct_relatives</span><span class="p">(</span><span class="n">upstream</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+    <span class="p">)</span>
+    <span class="n">operator</span><span class="o">.</span><span class="n">skip</span><span class="p">(</span><span class="n">ti</span><span class="o">=</span><span class="n">context</span><span class="p">[</span><span class="s2">"ti"</span><span class="p">],</span> <span class="n">tasks</span><span class="o">=</span><span class="p">(</span><span class="n">t</span> <span class="k">for</span> <span class="n">t</span> <span class="ow">in</span> <span class="n">tasks</span> <span class="k">if</span> <span class="ow">not</span> <span class="n">t</span><span class="o">.</span><span class="n">is_teardown</span><span class="p">))</span></div>
 
 
 
@@ -896,10 +943,13 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
 <span class="sd">    - ``require_approval`` (``bool``)</span>
 <span class="sd">    - ``allow_modifications`` (``bool``)</span>
 <span class="sd">    - ``approval_timeout`` (``timedelta | None``)</span>
-<span class="sd">    - ``on_approval_timeout`` (``Literal["fail", "approve", "reject"]``)</span>
-<span class="sd">    - ``approval_notifiers`` (``Sequence[BaseNotifier]``)</span>
-<span class="sd">    - ``approval_assigned_users`` (``list[HITLUser]``)</span>
 <span class="sd">    - ``prompt`` (``str`` or ``Sequence[UserContent]``)</span>
+
+<span class="sd">    These attributes are optional:</span>
+
+<span class="sd">    - ``on_approval_timeout`` (``Literal["fail", "approve", "reject"]``), default ``"fail"``</span>
+<span class="sd">    - ``approval_notifiers`` (``Sequence[BaseNotifier]``), default empty</span>
+<span class="sd">    - ``approval_assigned_users`` (``list[HITLUser]``), default empty</span>
 <span class="sd">    """</span>
 
 <div class="viewcode-block" id="LLMApprovalMixin.APPROVE">
@@ -913,6 +963,19 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
 <div class="viewcode-block" id="LLMApprovalMixin.TIMEOUT_DEFAULTS">
 <a class="viewcode-back" href="../../../../../../_api/airflow/providers/common/ai/mixins/approval/index.html#airflow.providers.common.ai.mixins.approval.LLMApprovalMixin.TIMEOUT_DEFAULTS">[docs]</a>
     <span class="n">TIMEOUT_DEFAULTS</span><span class="p">:</span> <span class="n">ClassVar</span><span class="p">[</span><span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">list</span><span class="p">[</span><span class="nb">str</span><span class="p">]]]</span> <span class="o">=</span> <span class="p">{</span><span class="s2">"approve"</span><span class="p">:</span> <span class="p">[</span><span class="n">APPROVE</span><span class="p">],</span> <span class="s2">"reject"</span><span class="p">:</span> <span class="p">[</span><span class="n">REJECT</span><span class="p">]}</span></div>
+
+
+<div class="viewcode-block" id="LLMApprovalMixin.on_approval_timeout">
+<a class="viewcode-back" href="../../../../../../_api/airflow/providers/common/ai/mixins/approval/index.html#airflow.providers.common.ai.mixins.approval.LLMApprovalMixin.on_approval_timeout">[docs]</a>
+    <span class="n">on_approval_timeout</span><span class="p">:</span> <span class="n">Literal</span><span class="p">[</span><span class="s2">"fail"</span><span class="p">,</span> <span class="s2">"approve"</span><span class="p">,</span> <span class="s2">"reject"</span><span class="p">]</span> <span class="o">=</span> <span class="s2">"fail"</span></div>
+
+<div class="viewcode-block" id="LLMApprovalMixin.approval_notifiers">
+<a class="viewcode-back" href="../../../../../../_api/airflow/providers/common/ai/mixins/approval/index.html#airflow.providers.common.ai.mixins.approval.LLMApprovalMixin.approval_notifiers">[docs]</a>
+    <span class="n">approval_notifiers</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="n">BaseNotifier</span><span class="p">]</span> <span class="o">=</span> <span class="p">()</span></div>
+
+<div class="viewcode-block" id="LLMApprovalMixin.approval_assigned_users">
+<a class="viewcode-back" href="../../../../../../_api/airflow/providers/common/ai/mixins/approval/index.html#airflow.providers.common.ai.mixins.approval.LLMApprovalMixin.approval_assigned_users">[docs]</a>
+    <span class="n">approval_assigned_users</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="n">HITLUser</span><span class="p">]</span> <span class="o">=</span> <span class="p">[]</span></div>
 
 
 <div class="viewcode-block" id="LLMApprovalMixin.validate_approval_prompt">
@@ -1419,6 +1482,6 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
         <script src="../../../../../../_static/copybutton.js?v=f281be69"></script>
         <script src="../../../../../../_static/js/globaltoc.js?v=32f50df6"></script>
         <script src="../../../../../../_static/js/search.js"></script>
-        <script src="../../../../../../_static/design-tabs.js?v=f930bc37"></script>
+        <script data-sd-tabs-storage-prefix="sphinx-design-tab-id-" src="../../../../../../_static/design-tabs.js?v=fcb327ea"></script>
 </body>
 </html>

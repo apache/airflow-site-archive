@@ -38,7 +38,7 @@ The `synthesize` XCom holds the answer with `[n]` references into the excerpts t
 
 ## The indexing Dag
 
-Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llamaindex_rag.py`](https://github.com/apache/airflow/blob/providers-common-ai/1.3.0/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llamaindex_rag.py):
+Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llamaindex_rag.py`](https://github.com/apache/airflow/blob/ac8ec9a44fe4c2d3653edf588c1702f8309d55dc/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llamaindex_rag.py):
 
 ```python
 @dag(schedule="@weekly", tags=["example"])
@@ -69,7 +69,7 @@ def example_llamaindex_index_pdf():
 
 ## The query Dag
 
-Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llamaindex_rag.py`](https://github.com/apache/airflow/blob/providers-common-ai/1.3.0/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llamaindex_rag.py):
+Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llamaindex_rag.py`](https://github.com/apache/airflow/blob/ac8ec9a44fe4c2d3653edf588c1702f8309d55dc/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llamaindex_rag.py):
 
 ```python
 @dag(
@@ -127,7 +127,7 @@ question. Run it once to see the chain end to end.
 it came from through `metadata_fields`, and embeds them into one index so retrieval can
 filter by source later:
 
-Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llamaindex_rag.py`](https://github.com/apache/airflow/blob/providers-common-ai/1.3.0/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llamaindex_rag.py):
+Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llamaindex_rag.py`](https://github.com/apache/airflow/blob/ac8ec9a44fe4c2d3653edf588c1702f8309d55dc/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llamaindex_rag.py):
 
 ```python
 @dag(schedule=None, tags=["example"])

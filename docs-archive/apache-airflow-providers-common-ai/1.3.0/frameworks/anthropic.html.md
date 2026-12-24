@@ -21,7 +21,7 @@ human review; see [Agent frameworks](index.html.md).
 This task answers a question about a database. The client's API key, and a gateway URL
 if you route through one, come from an Airflow connection:
 
-Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_anthropic_tool_runner.py`](https://github.com/apache/airflow/blob/providers-common-ai/1.3.0/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_anthropic_tool_runner.py):
+Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_anthropic_tool_runner.py`](https://github.com/apache/airflow/blob/ac8ec9a44fe4c2d3653edf588c1702f8309d55dc/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_anthropic_tool_runner.py):
 
 ```python
 @dag(tags=["example"])
@@ -130,9 +130,9 @@ It then listed the tables, found `orders`, and answered from it. `SQLToolset`,
 `HookToolset` and `ObjectStorageToolset` allow one correction unless you pass the
 toolset `max_retries`: a tool that fails in two model turns in a row ends the run with
 `ToolCallError: query kept failing after 1 correction(s): ...`. Each turn counts once,
-however many of its calls failed. `SQLToolset` treats every database error as
-correctable, so a query rejected because the connection's credentials are wrong ends the
-run on its second failure.
+however many of its calls failed. `SQLToolset` does not hand a failure to connect to
+the database, such as rejected credentials or an unreachable host, to the model: it ends
+the run on the first call.
 
 Any other failure, such as a hook raising, ends the run. `tools.run` raises
 [`ToolCallError`](../_api/airflow/providers/common/ai/tools/index.html.md#airflow.providers.common.ai.tools.ToolCallError) before the next model

@@ -8,7 +8,7 @@
 > See [Stable and experimental features](stability.html.md#howto-stability).
 
 A retrieval pipeline in this provider is three ordinary tasks. [Load documents: DocumentLoaderOperator](operators/document_loader.html.md)
-parses files (text, CSV, JSON, PDF, DOCX) into a list of `{"text", "metadata"}` dicts with
+parses files (text, CSV, JSON, PDF, DOCX, HTML) into a list of `{"text", "metadata"}` dicts with
 no AI framework involved. [Embed documents: LlamaIndexEmbeddingOperator](operators/llamaindex_embedding.html.md) chunks those documents and
 produces embedding vectors. [Retrieve context: LlamaIndexRetrievalOperator](operators/llamaindex_retrieval.html.md) pulls the closest chunks back
 out for a question, ready to drop into an [LLMOperator](operators/llm.html.md) prompt. Each step

@@ -17,7 +17,7 @@
             <link rel="stylesheet" type="text/css" href="../../../../../../_static/_gen/css/main-custom.min.css?v=63a05bb6" />
             <link rel="stylesheet" type="text/css" href="../../../../../../_static/css/pagefind.css" />
             <link rel="stylesheet" type="text/css" href="../../../../../../_static/graphviz.css?v=4ae1632d" />
-            <link rel="stylesheet" type="text/css" href="../../../../../../_static/sphinx-design.min.css?v=95c83b7e" />
+            <link rel="stylesheet" type="text/css" href="../../../../../../_static/sphinx-design.min.css?v=6a604523" />
             <link rel="stylesheet" type="text/css" href="../../../../../../_static/custom.css?v=b9dc6846" />
             <link rel="index" title="Index" href="../../../../../../genindex.html" />
             <link rel="search" title="Search" href="../../../../../../search.html" />
@@ -709,20 +709,58 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
 
 <span class="kn">from</span><span class="w"> </span><span class="nn">__future__</span><span class="w"> </span><span class="kn">import</span> <span class="n">annotations</span>
 
+<span class="kn">import</span><span class="w"> </span><span class="nn">base64</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">hashlib</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">json</span>
 <span class="kn">import</span><span class="w"> </span><span class="nn">os</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">collections.abc</span><span class="w"> </span><span class="kn">import</span> <span class="n">Sequence</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">sys</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">array</span><span class="w"> </span><span class="kn">import</span> <span class="n">array</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">collections.abc</span><span class="w"> </span><span class="kn">import</span> <span class="n">Callable</span><span class="p">,</span> <span class="n">Sequence</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">TYPE_CHECKING</span><span class="p">,</span> <span class="n">Any</span><span class="p">,</span> <span class="n">cast</span>
 
+<span class="kn">from</span><span class="w"> </span><span class="nn">airflow.providers.common.ai.durable.base</span><span class="w"> </span><span class="kn">import</span> <span class="n">DURABLE_KEY_PREFIX</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">airflow.providers.common.ai.durable.journal</span><span class="w"> </span><span class="kn">import</span> <span class="n">build_task_storage</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">airflow.providers.common.ai.exceptions</span><span class="w"> </span><span class="kn">import</span> <span class="n">DurableJournalError</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">airflow.providers.common.ai.utils.vector_store</span><span class="w"> </span><span class="kn">import</span> <span class="p">(</span>
+    <span class="n">check_vector_store_factory</span><span class="p">,</span>
+    <span class="n">open_vector_store</span><span class="p">,</span>
+    <span class="n">query_text_problem</span><span class="p">,</span>
+<span class="p">)</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">airflow.providers.common.compat.sdk</span><span class="w"> </span><span class="kn">import</span> <span class="p">(</span>
+    <span class="n">AirflowFailException</span><span class="p">,</span>
     <span class="n">AirflowOptionalProviderFeatureException</span><span class="p">,</span>
     <span class="n">BaseOperator</span><span class="p">,</span>
+    <span class="n">conf</span><span class="p">,</span>
 <span class="p">)</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">airflow.providers.common.compat.version_compat</span><span class="w"> </span><span class="kn">import</span> <span class="n">AIRFLOW_V_3_3_PLUS</span>
 
 <span class="k">if</span> <span class="n">TYPE_CHECKING</span><span class="p">:</span>
+    <span class="kn">from</span><span class="w"> </span><span class="nn">llama_index.core</span><span class="w"> </span><span class="kn">import</span> <span class="n">Document</span>
     <span class="kn">from</span><span class="w"> </span><span class="nn">llama_index.core.base.embeddings.base</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseEmbedding</span>
-    <span class="kn">from</span><span class="w"> </span><span class="nn">llama_index.core.schema</span><span class="w"> </span><span class="kn">import</span> <span class="n">TextNode</span>
+    <span class="kn">from</span><span class="w"> </span><span class="nn">llama_index.core.schema</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseNode</span><span class="p">,</span> <span class="n">TextNode</span>
+    <span class="kn">from</span><span class="w"> </span><span class="nn">llama_index.core.vector_stores.types</span><span class="w"> </span><span class="kn">import</span> <span class="n">BasePydanticVectorStore</span>
 
+    <span class="kn">from</span><span class="w"> </span><span class="nn">airflow.providers.common.ai.durable.base</span><span class="w"> </span><span class="kn">import</span> <span class="n">DurableStorageProtocol</span>
     <span class="kn">from</span><span class="w"> </span><span class="nn">airflow.sdk</span><span class="w"> </span><span class="kn">import</span> <span class="n">Context</span>
+
+<span class="c1"># One journal entry per batch, keyed by the batch's position; the entry's fingerprint decides</span>
+<span class="c1"># whether a later attempt can reuse it.</span>
+<span class="n">_BATCH_KEY_PREFIX</span> <span class="o">=</span> <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">DURABLE_KEY_PREFIX</span><span class="si">}</span><span class="s2">embed_batch_"</span>
+<span class="c1"># The most batches any attempt planned, so cleanup reaches every batch an attempt kept.</span>
+<span class="n">_BATCH_COUNT_KEY</span> <span class="o">=</span> <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">DURABLE_KEY_PREFIX</span><span class="si">}</span><span class="s2">embed_batch_count"</span>
+<span class="n">_UNREADABLE</span> <span class="o">=</span> <span class="s2">"Durable: could not read the kept batches, so this attempt embeds the rest without keeping them"</span>
+<span class="n">_UNRECORDED</span> <span class="o">=</span> <span class="s2">"Durable: could not record how many batches this attempt keeps, so it keeps none of them"</span>
+<span class="c1"># The metadata key that names the source a document came from. It becomes the ``ref_doc_id`` of</span>
+<span class="c1"># each of the document's chunks, the ID a vector store finds a document's chunks by, so a new</span>
+<span class="c1"># run replaces them. LlamaIndex writes the same ID under this name into a vector store's metadata.</span>
+<span class="n">_DOCUMENT_ID_KEY</span> <span class="o">=</span> <span class="s2">"document_id"</span>
+<span class="c1"># Left out of the embedded text by default: metadata DocumentLoaderOperator adds for bookkeeping</span>
+<span class="c1"># rather than content, the file's hash and size (``content_hash=True``) and whether a PDF page has</span>
+<span class="c1"># a text layer, and the document's ID. Embedded with every chunk, a 64-character hash adds noise to</span>
+<span class="c1"># the vector and takes room from the chunk's text.</span>
+<span class="n">_DEFAULT_EXCLUDED_METADATA_KEYS</span> <span class="o">=</span> <span class="p">(</span><span class="s2">"content_sha256"</span><span class="p">,</span> <span class="s2">"file_size"</span><span class="p">,</span> <span class="s2">"has_text"</span><span class="p">,</span> <span class="n">_DOCUMENT_ID_KEY</span><span class="p">)</span>
+<span class="c1"># Chunks per call to the vector store's ``add``, as LlamaIndex's own index inserts them.</span>
+<span class="n">_ADD_BATCH_SIZE</span> <span class="o">=</span> <span class="mi">2048</span>
 
 
 <div class="viewcode-block" id="LlamaIndexEmbeddingOperator">
@@ -740,7 +778,8 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
 <span class="sd">    :class:`~airflow.providers.common.ai.operators.document_loader.DocumentLoaderOperator`</span>
 <span class="sd">    output) and vector storage (pgvector, Pinecone, Weaviate, ...). Input is</span>
 <span class="sd">    ``list[dict]`` with ``text`` and ``metadata`` keys; output includes the</span>
-<span class="sd">    embedding vectors ready for downstream storage ingest.</span>
+<span class="sd">    embedding vectors ready for downstream storage ingest. With ``vector_store``,</span>
+<span class="sd">    the operator also adds the chunks to a LlamaIndex vector store itself.</span>
 
 <span class="sd">    The operator calls the embedding model **directly** (and passes it to</span>
 <span class="sd">    ``VectorStoreIndex(..., embed_model=...)`` when persisting) -- it does</span>
@@ -750,7 +789,10 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
 <span class="sd">    :param documents: List of dicts with ``text`` and ``metadata`` keys,</span>
 <span class="sd">        typically from ``DocumentLoaderOperator`` or a ``@task``. Templated,</span>
 <span class="sd">        so binding via ``my_loader.output`` (XCom direct) resolves to the</span>
-<span class="sd">        native ``list[dict]`` before ``execute`` runs.</span>
+<span class="sd">        native ``list[dict]`` before ``execute`` runs. A ``document_id`` in a</span>
+<span class="sd">        document's metadata becomes the ``ref_doc_id`` of each of its chunks, and</span>
+<span class="sd">        with ``vector_store`` they replace the chunks the store holds under that ID;</span>
+<span class="sd">        without one, the ``ref_doc_id`` is a new random ID on every run.</span>
 <span class="sd">    :param embed_model: Either:</span>
 
 <span class="sd">        * a string model name (e.g. ``"text-embedding-3-small"``) -- the</span>
@@ -774,11 +816,41 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
 <span class="sd">        input. Only pass trusted values.</span>
 <span class="sd">    :param chunk_size: Chunk size for the sentence splitter.</span>
 <span class="sd">    :param chunk_overlap: Overlap between chunks.</span>
+<span class="sd">    :param excluded_metadata_keys: Metadata keys to leave out of the text embedded with</span>
+<span class="sd">        each chunk. They are also left out of the metadata text an LLM reads from a</span>
+<span class="sd">        persisted index, so a query engine cannot cite them. Defaults to ``content_sha256``,</span>
+<span class="sd">        ``file_size`` and ``has_text``, which ``DocumentLoaderOperator`` adds for</span>
+<span class="sd">        bookkeeping, and ``document_id``. A list replaces the default, so name those keys</span>
+<span class="sd">        too to keep them out; ``[]`` embeds every key. Every other key is embedded with the</span>
+<span class="sd">        chunk as a ``key: value`` line. Left-out keys stay in each chunk's ``metadata`` in</span>
+<span class="sd">        the output.</span>
 <span class="sd">    :param persist_dir: Optional path to persist the index. Accepts local</span>
 <span class="sd">        paths and storage URIs (``s3://``, ``gs://``, ...) resolved via</span>
-<span class="sd">        :class:`~airflow.sdk.ObjectStoragePath`.</span>
+<span class="sd">        :class:`~airflow.sdk.ObjectStoragePath`. Not with ``vector_store``.</span>
 <span class="sd">    :param persist_conn_id: Airflow connection ID for cloud-storage</span>
 <span class="sd">        credentials when ``persist_dir`` is a URI.</span>
+<span class="sd">    :param vector_store: A function that takes no arguments and returns the LlamaIndex</span>
+<span class="sd">        vector store to add the chunks to, such as a ``PGVectorStore``. The operator</span>
+<span class="sd">        calls it when the task runs, so a connection read inside it is read then, not</span>
+<span class="sd">        when the Dag file is parsed. The chunks of a document with a ``document_id``</span>
+<span class="sd">        replace the ones the store holds under that ID: the new chunks are added first,</span>
+<span class="sd">        then the old ones are deleted, which needs a store that can list and delete</span>
+<span class="sd">        chunks by ID, as ``PGVectorStore`` can. Other documents' chunks are added. The</span>
+<span class="sd">        store must keep each chunk's text. Install the ``llama-index-vector-stores-*``</span>
+<span class="sd">        package for the store. Not with ``persist_dir``.</span>
+<span class="sd">    :param durable: Whether a retry reuses the batches an earlier attempt already</span>
+<span class="sd">        embedded instead of embedding them again. Off by default. On Airflow 3.3+ the</span>
+<span class="sd">        batches are kept in the task state store; before that, in a file under</span>
+<span class="sd">        ``[common.ai] durable_cache_path``. When there is nowhere to keep them, the task</span>
+<span class="sd">        logs why and embeds without keeping them. The kept batches are deleted once the</span>
+<span class="sd">        task succeeds.</span>
+<span class="sd">    :param durable_batch_size: Number of chunks embedded, and kept, per batch when</span>
+<span class="sd">        ``durable`` is on. A retry re-embeds only the batches an earlier attempt did not</span>
+<span class="sd">        finish. Must be above 0.</span>
+<span class="sd">    :param return_vectors: Whether each chunk in the output carries its ``vector``. By</span>
+<span class="sd">        default it does unless ``vector_store`` is given, since the store already holds the</span>
+<span class="sd">        vectors and they make the output large: over 30 KB of JSON per chunk at 1,536</span>
+<span class="sd">        dimensions.</span>
 <span class="sd">    """</span>
 
 <div class="viewcode-block" id="LlamaIndexEmbeddingOperator.template_fields">
@@ -804,11 +876,26 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
         <span class="n">embedding_kwargs</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
         <span class="n">chunk_size</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">512</span><span class="p">,</span>
         <span class="n">chunk_overlap</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">50</span><span class="p">,</span>
+        <span class="n">excluded_metadata_keys</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="n">_DEFAULT_EXCLUDED_METADATA_KEYS</span><span class="p">,</span>
         <span class="n">persist_dir</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
         <span class="n">persist_conn_id</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+        <span class="n">vector_store</span><span class="p">:</span> <span class="n">Callable</span><span class="p">[[],</span> <span class="n">BasePydanticVectorStore</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+        <span class="n">durable</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span>
+        <span class="n">durable_batch_size</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">100</span><span class="p">,</span>
+        <span class="n">return_vectors</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
         <span class="o">**</span><span class="n">kwargs</span><span class="p">:</span> <span class="n">Any</span><span class="p">,</span>
     <span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
         <span class="nb">super</span><span class="p">()</span><span class="o">.</span><span class="fm">__init__</span><span class="p">(</span><span class="o">**</span><span class="n">kwargs</span><span class="p">)</span>
+        <span class="k">if</span> <span class="n">durable_batch_size</span> <span class="o">&lt;=</span> <span class="mi">0</span><span class="p">:</span>
+            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"durable_batch_size must be above 0, got </span><span class="si">{</span><span class="n">durable_batch_size</span><span class="si">}</span><span class="s2">."</span><span class="p">)</span>
+        <span class="n">check_vector_store_factory</span><span class="p">(</span><span class="n">vector_store</span><span class="p">)</span>
+        <span class="k">if</span> <span class="n">persist_dir</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="ow">and</span> <span class="n">vector_store</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">"Pass persist_dir or vector_store, not both."</span><span class="p">)</span>
+        <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">excluded_metadata_keys</span><span class="p">,</span> <span class="nb">str</span><span class="p">):</span>
+            <span class="c1"># A string is a sequence too, of its letters, which would leave out the wrong keys.</span>
+            <span class="k">raise</span> <span class="ne">TypeError</span><span class="p">(</span>
+                <span class="sa">f</span><span class="s2">"excluded_metadata_keys must be a list of keys, got the string </span><span class="si">{</span><span class="n">excluded_metadata_keys</span><span class="si">!r}</span><span class="s2">."</span>
+            <span class="p">)</span>
 <div class="viewcode-block" id="LlamaIndexEmbeddingOperator.documents">
 <a class="viewcode-back" href="../../../../../../_api/airflow/providers/common/ai/operators/llamaindex_embedding/index.html#airflow.providers.common.ai.operators.llamaindex_embedding.LlamaIndexEmbeddingOperator.documents">[docs]</a>
         <span class="bp">self</span><span class="o">.</span><span class="n">documents</span> <span class="o">=</span> <span class="n">documents</span></div>
@@ -837,6 +924,10 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
 <a class="viewcode-back" href="../../../../../../_api/airflow/providers/common/ai/operators/llamaindex_embedding/index.html#airflow.providers.common.ai.operators.llamaindex_embedding.LlamaIndexEmbeddingOperator.chunk_overlap">[docs]</a>
         <span class="bp">self</span><span class="o">.</span><span class="n">chunk_overlap</span> <span class="o">=</span> <span class="n">chunk_overlap</span></div>
 
+<div class="viewcode-block" id="LlamaIndexEmbeddingOperator.excluded_metadata_keys">
+<a class="viewcode-back" href="../../../../../../_api/airflow/providers/common/ai/operators/llamaindex_embedding/index.html#airflow.providers.common.ai.operators.llamaindex_embedding.LlamaIndexEmbeddingOperator.excluded_metadata_keys">[docs]</a>
+        <span class="bp">self</span><span class="o">.</span><span class="n">excluded_metadata_keys</span> <span class="o">=</span> <span class="nb">list</span><span class="p">(</span><span class="n">excluded_metadata_keys</span><span class="p">)</span></div>
+
 <div class="viewcode-block" id="LlamaIndexEmbeddingOperator.persist_dir">
 <a class="viewcode-back" href="../../../../../../_api/airflow/providers/common/ai/operators/llamaindex_embedding/index.html#airflow.providers.common.ai.operators.llamaindex_embedding.LlamaIndexEmbeddingOperator.persist_dir">[docs]</a>
         <span class="bp">self</span><span class="o">.</span><span class="n">persist_dir</span> <span class="o">=</span> <span class="n">persist_dir</span></div>
@@ -844,6 +935,22 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
 <div class="viewcode-block" id="LlamaIndexEmbeddingOperator.persist_conn_id">
 <a class="viewcode-back" href="../../../../../../_api/airflow/providers/common/ai/operators/llamaindex_embedding/index.html#airflow.providers.common.ai.operators.llamaindex_embedding.LlamaIndexEmbeddingOperator.persist_conn_id">[docs]</a>
         <span class="bp">self</span><span class="o">.</span><span class="n">persist_conn_id</span> <span class="o">=</span> <span class="n">persist_conn_id</span></div>
+
+<div class="viewcode-block" id="LlamaIndexEmbeddingOperator.vector_store">
+<a class="viewcode-back" href="../../../../../../_api/airflow/providers/common/ai/operators/llamaindex_embedding/index.html#airflow.providers.common.ai.operators.llamaindex_embedding.LlamaIndexEmbeddingOperator.vector_store">[docs]</a>
+        <span class="bp">self</span><span class="o">.</span><span class="n">vector_store</span> <span class="o">=</span> <span class="n">vector_store</span></div>
+
+<div class="viewcode-block" id="LlamaIndexEmbeddingOperator.durable">
+<a class="viewcode-back" href="../../../../../../_api/airflow/providers/common/ai/operators/llamaindex_embedding/index.html#airflow.providers.common.ai.operators.llamaindex_embedding.LlamaIndexEmbeddingOperator.durable">[docs]</a>
+        <span class="bp">self</span><span class="o">.</span><span class="n">durable</span> <span class="o">=</span> <span class="n">durable</span></div>
+
+<div class="viewcode-block" id="LlamaIndexEmbeddingOperator.durable_batch_size">
+<a class="viewcode-back" href="../../../../../../_api/airflow/providers/common/ai/operators/llamaindex_embedding/index.html#airflow.providers.common.ai.operators.llamaindex_embedding.LlamaIndexEmbeddingOperator.durable_batch_size">[docs]</a>
+        <span class="bp">self</span><span class="o">.</span><span class="n">durable_batch_size</span> <span class="o">=</span> <span class="n">durable_batch_size</span></div>
+
+<div class="viewcode-block" id="LlamaIndexEmbeddingOperator.return_vectors">
+<a class="viewcode-back" href="../../../../../../_api/airflow/providers/common/ai/operators/llamaindex_embedding/index.html#airflow.providers.common.ai.operators.llamaindex_embedding.LlamaIndexEmbeddingOperator.return_vectors">[docs]</a>
+        <span class="bp">self</span><span class="o">.</span><span class="n">return_vectors</span> <span class="o">=</span> <span class="n">return_vectors</span></div>
 
 
 <div class="viewcode-block" id="LlamaIndexEmbeddingOperator.execute">
@@ -857,11 +964,36 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
             <span class="k">raise</span> <span class="n">AirflowOptionalProviderFeatureException</span><span class="p">(</span><span class="n">e</span><span class="p">)</span>
 
         <span class="n">embed_model</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_resolve_embed_model</span><span class="p">()</span>
+        <span class="c1"># Checked before any embedding call: that the function returns a vector store, and one that</span>
+        <span class="c1"># keeps each chunk's text. Opening a store does not always connect to it: PGVectorStore</span>
+        <span class="c1"># connects when it is first used, after the chunks are embedded, so a wrong password or a</span>
+        <span class="c1"># missing extension shows up then. With ``durable=True``, a retry reuses those vectors.</span>
+        <span class="n">vector_store</span> <span class="o">=</span> <span class="n">open_vector_store</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">vector_store</span><span class="p">)</span> <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">vector_store</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="k">else</span> <span class="kc">None</span>
 
-        <span class="n">llama_docs</span> <span class="o">=</span> <span class="p">[</span><span class="n">Document</span><span class="p">(</span><span class="n">text</span><span class="o">=</span><span class="n">doc</span><span class="p">[</span><span class="s2">"text"</span><span class="p">],</span> <span class="n">metadata</span><span class="o">=</span><span class="n">doc</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"metadata"</span><span class="p">,</span> <span class="p">{}))</span> <span class="k">for</span> <span class="n">doc</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">documents</span><span class="p">]</span>
+        <span class="n">excluded</span> <span class="o">=</span> <span class="nb">list</span><span class="p">(</span><span class="nb">dict</span><span class="o">.</span><span class="n">fromkeys</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">excluded_metadata_keys</span><span class="p">))</span>
+        <span class="c1"># Left out of the LLM's metadata text too: the splitter sizes each chunk by the longer of</span>
+        <span class="c1"># the two, so a key left out of only one would still take room from the chunk's text.</span>
+        <span class="c1"># Every chunk inherits both lists, and keeps them in a persisted index.</span>
+        <span class="n">llama_docs</span> <span class="o">=</span> <span class="p">[</span>
+            <span class="n">Document</span><span class="p">(</span>
+                <span class="n">text</span><span class="o">=</span><span class="n">doc</span><span class="p">[</span><span class="s2">"text"</span><span class="p">],</span>
+                <span class="n">metadata</span><span class="o">=</span><span class="n">doc</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"metadata"</span><span class="p">,</span> <span class="p">{}),</span>
+                <span class="n">excluded_embed_metadata_keys</span><span class="o">=</span><span class="nb">list</span><span class="p">(</span><span class="n">excluded</span><span class="p">),</span>
+                <span class="n">excluded_llm_metadata_keys</span><span class="o">=</span><span class="nb">list</span><span class="p">(</span><span class="n">excluded</span><span class="p">),</span>
+            <span class="p">)</span>
+            <span class="k">for</span> <span class="n">doc</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">documents</span>
+        <span class="p">]</span>
+        <span class="c1"># Each ID once, though several documents, such as the pages of one file, can share it.</span>
+        <span class="n">document_ids</span> <span class="o">=</span> <span class="nb">list</span><span class="p">(</span>
+            <span class="nb">dict</span><span class="o">.</span><span class="n">fromkeys</span><span class="p">(</span><span class="nb">filter</span><span class="p">(</span><span class="kc">None</span><span class="p">,</span> <span class="p">(</span><span class="n">_get_document_id</span><span class="p">(</span><span class="n">doc</span><span class="o">.</span><span class="n">metadata</span><span class="p">)</span> <span class="k">for</span> <span class="n">doc</span> <span class="ow">in</span> <span class="n">llama_docs</span><span class="p">)))</span>
+        <span class="p">)</span>
+        <span class="k">if</span> <span class="n">vector_store</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="ow">and</span> <span class="n">document_ids</span><span class="p">:</span>
+            <span class="c1"># Before embedding, so a store that cannot replace chunks costs nothing.</span>
+            <span class="n">_check_can_replace</span><span class="p">(</span><span class="n">vector_store</span><span class="p">,</span> <span class="n">document_ids</span><span class="p">)</span>
 
         <span class="n">splitter</span> <span class="o">=</span> <span class="n">SentenceSplitter</span><span class="p">(</span><span class="n">chunk_size</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">chunk_size</span><span class="p">,</span> <span class="n">chunk_overlap</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">chunk_overlap</span><span class="p">)</span>
         <span class="n">nodes</span> <span class="o">=</span> <span class="n">splitter</span><span class="o">.</span><span class="n">get_nodes_from_documents</span><span class="p">(</span><span class="n">llama_docs</span><span class="p">)</span>
+        <span class="n">_use_document_ids</span><span class="p">(</span><span class="n">llama_docs</span><span class="p">,</span> <span class="n">nodes</span><span class="p">)</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">log</span><span class="o">.</span><span class="n">info</span><span class="p">(</span><span class="s2">"Split </span><span class="si">%d</span><span class="s2"> documents into </span><span class="si">%d</span><span class="s2"> chunks"</span><span class="p">,</span> <span class="nb">len</span><span class="p">(</span><span class="n">llama_docs</span><span class="p">),</span> <span class="nb">len</span><span class="p">(</span><span class="n">nodes</span><span class="p">))</span>
 
         <span class="c1"># ``VectorStoreIndex(...)`` never sets ``.embedding`` on the nodes it</span>
@@ -873,7 +1005,12 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
         <span class="c1"># index embeds (includes metadata, respects</span>
         <span class="c1"># ``excluded_embed_metadata_keys``).</span>
         <span class="n">texts</span> <span class="o">=</span> <span class="p">[</span><span class="n">node</span><span class="o">.</span><span class="n">get_content</span><span class="p">(</span><span class="n">metadata_mode</span><span class="o">=</span><span class="n">MetadataMode</span><span class="o">.</span><span class="n">EMBED</span><span class="p">)</span> <span class="k">for</span> <span class="n">node</span> <span class="ow">in</span> <span class="n">nodes</span><span class="p">]</span>
-        <span class="n">vectors</span> <span class="o">=</span> <span class="n">embed_model</span><span class="o">.</span><span class="n">get_text_embedding_batch</span><span class="p">(</span><span class="n">texts</span><span class="p">,</span> <span class="n">show_progress</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+        <span class="n">storage</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_durable_storage</span><span class="p">(</span><span class="n">context</span><span class="p">)</span>
+        <span class="k">if</span> <span class="n">storage</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="n">vectors</span> <span class="o">=</span> <span class="n">embed_model</span><span class="o">.</span><span class="n">get_text_embedding_batch</span><span class="p">(</span><span class="n">texts</span><span class="p">,</span> <span class="n">show_progress</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+            <span class="n">batch_keys</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="p">[]</span>
+        <span class="k">else</span><span class="p">:</span>
+            <span class="n">vectors</span><span class="p">,</span> <span class="n">batch_keys</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_embed_durably</span><span class="p">(</span><span class="n">texts</span><span class="p">,</span> <span class="n">embed_model</span><span class="p">,</span> <span class="n">storage</span><span class="p">)</span>
         <span class="k">for</span> <span class="n">node</span><span class="p">,</span> <span class="n">vector</span> <span class="ow">in</span> <span class="nb">zip</span><span class="p">(</span><span class="n">nodes</span><span class="p">,</span> <span class="n">vectors</span><span class="p">,</span> <span class="n">strict</span><span class="o">=</span><span class="kc">True</span><span class="p">):</span>
             <span class="n">node</span><span class="o">.</span><span class="n">embedding</span> <span class="o">=</span> <span class="n">vector</span>
 
@@ -885,20 +1022,28 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
             <span class="n">index</span> <span class="o">=</span> <span class="n">VectorStoreIndex</span><span class="p">(</span><span class="n">nodes</span><span class="p">,</span> <span class="n">embed_model</span><span class="o">=</span><span class="n">embed_model</span><span class="p">,</span> <span class="n">show_progress</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
             <span class="bp">self</span><span class="o">.</span><span class="n">_persist</span><span class="p">(</span><span class="n">index</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">persist_dir</span><span class="p">)</span>
 
+        <span class="k">if</span> <span class="n">vector_store</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">_replace_in_store</span><span class="p">(</span><span class="n">vector_store</span><span class="p">,</span> <span class="n">document_ids</span><span class="p">,</span> <span class="n">nodes</span><span class="p">)</span>
+
+        <span class="k">if</span> <span class="n">storage</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="ow">and</span> <span class="n">batch_keys</span><span class="p">:</span>
+            <span class="c1"># Only now has every step a retry could replay succeeded.</span>
+            <span class="n">storage</span><span class="o">.</span><span class="n">delete_steps</span><span class="p">(</span><span class="n">batch_keys</span><span class="p">)</span>
+
         <span class="c1"># ``SentenceSplitter`` always returns ``TextNode`` instances, but the</span>
         <span class="c1"># base ``get_nodes_from_documents`` signature is typed as</span>
         <span class="c1"># ``list[BaseNode]`` (which has no ``.text``). Cast so mypy doesn't</span>
         <span class="c1"># flag the ``.text`` access; ``node.embedding`` is populated by the</span>
         <span class="c1"># pre-embed step above for every node.</span>
         <span class="n">text_nodes</span> <span class="o">=</span> <span class="n">cast</span><span class="p">(</span><span class="s2">"list[TextNode]"</span><span class="p">,</span> <span class="n">nodes</span><span class="p">)</span>
-        <span class="n">chunks</span> <span class="o">=</span> <span class="p">[</span>
-            <span class="p">{</span>
-                <span class="s2">"text"</span><span class="p">:</span> <span class="n">node</span><span class="o">.</span><span class="n">text</span><span class="p">,</span>
-                <span class="s2">"metadata"</span><span class="p">:</span> <span class="n">node</span><span class="o">.</span><span class="n">metadata</span><span class="p">,</span>
-                <span class="s2">"vector"</span><span class="p">:</span> <span class="n">node</span><span class="o">.</span><span class="n">embedding</span><span class="p">,</span>
-            <span class="p">}</span>
-            <span class="k">for</span> <span class="n">node</span> <span class="ow">in</span> <span class="n">text_nodes</span>
-        <span class="p">]</span>
+        <span class="c1"># A store already holds the vectors, and in XCom each one is over 30 KB of JSON at</span>
+        <span class="c1"># 1,536 dimensions, so by default they are only returned when there is no store.</span>
+        <span class="n">return_vectors</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">vector_store</span> <span class="ow">is</span> <span class="kc">None</span> <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">return_vectors</span> <span class="ow">is</span> <span class="kc">None</span> <span class="k">else</span> <span class="bp">self</span><span class="o">.</span><span class="n">return_vectors</span>
+        <span class="n">chunks</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="p">[]</span>
+        <span class="k">for</span> <span class="n">node</span> <span class="ow">in</span> <span class="n">text_nodes</span><span class="p">:</span>
+            <span class="n">chunk</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="p">{</span><span class="s2">"text"</span><span class="p">:</span> <span class="n">node</span><span class="o">.</span><span class="n">text</span><span class="p">,</span> <span class="s2">"metadata"</span><span class="p">:</span> <span class="n">node</span><span class="o">.</span><span class="n">metadata</span><span class="p">}</span>
+            <span class="k">if</span> <span class="n">return_vectors</span><span class="p">:</span>
+                <span class="n">chunk</span><span class="p">[</span><span class="s2">"vector"</span><span class="p">]</span> <span class="o">=</span> <span class="n">node</span><span class="o">.</span><span class="n">embedding</span>
+            <span class="n">chunks</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">chunk</span><span class="p">)</span>
 
         <span class="k">return</span> <span class="p">{</span>
             <span class="s2">"document_count"</span><span class="p">:</span> <span class="nb">len</span><span class="p">(</span><span class="n">llama_docs</span><span class="p">),</span>
@@ -907,6 +1052,53 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
             <span class="s2">"chunks"</span><span class="p">:</span> <span class="n">chunks</span><span class="p">,</span>
         <span class="p">}</span></div>
 
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">_replace_in_store</span><span class="p">(</span>
+        <span class="bp">self</span><span class="p">,</span> <span class="n">store</span><span class="p">:</span> <span class="n">BasePydanticVectorStore</span><span class="p">,</span> <span class="n">document_ids</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="nb">str</span><span class="p">],</span> <span class="n">nodes</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="n">BaseNode</span><span class="p">]</span>
+    <span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+<span class="w">        </span><span class="sd">"""</span>
+<span class="sd">        Add ``nodes`` to the store, then delete the chunks it held before under ``document_ids``.</span>
+
+<span class="sd">        A re-run, or a changed document, then replaces a document's chunks instead of adding a</span>
+<span class="sd">        second copy. The old chunks are deleted only once every new chunk is in the store, so a</span>
+<span class="sd">        failure at any step leaves each document with its old chunks, and at worst with some new</span>
+<span class="sd">        ones beside them, never with none. A retry finds both under the document's ID, adds the</span>
+<span class="sd">        chunks again and deletes the rest, so after it each chunk is stored once.</span>
+<span class="sd">        """</span>
+        <span class="n">old_ids</span> <span class="o">=</span> <span class="n">_stored_chunk_ids</span><span class="p">(</span><span class="n">store</span><span class="p">,</span> <span class="n">document_ids</span><span class="p">)</span>
+        <span class="c1"># The nodes carry their vectors already, so the store only writes them.</span>
+        <span class="k">try</span><span class="p">:</span>
+            <span class="k">for</span> <span class="n">start</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="nb">len</span><span class="p">(</span><span class="n">nodes</span><span class="p">),</span> <span class="n">_ADD_BATCH_SIZE</span><span class="p">):</span>
+                <span class="n">store</span><span class="o">.</span><span class="n">add</span><span class="p">(</span><span class="n">nodes</span><span class="p">[</span><span class="n">start</span> <span class="p">:</span> <span class="n">start</span> <span class="o">+</span> <span class="n">_ADD_BATCH_SIZE</span><span class="p">])</span>
+        <span class="k">except</span> <span class="ne">Exception</span><span class="p">:</span>
+            <span class="k">if</span> <span class="n">document_ids</span><span class="p">:</span>
+                <span class="bp">self</span><span class="o">.</span><span class="n">log</span><span class="o">.</span><span class="n">warning</span><span class="p">(</span>
+                    <span class="s2">"Adding the chunks to </span><span class="si">%s</span><span class="s2"> failed. It keeps the old chunks of these </span><span class="si">%d</span><span class="s2"> documents, "</span>
+                    <span class="s2">"with any new chunks added before the failure, until a run succeeds: </span><span class="si">%s</span><span class="s2">"</span><span class="p">,</span>
+                    <span class="nb">type</span><span class="p">(</span><span class="n">store</span><span class="p">)</span><span class="o">.</span><span class="vm">__name__</span><span class="p">,</span>
+                    <span class="nb">len</span><span class="p">(</span><span class="n">document_ids</span><span class="p">),</span>
+                    <span class="s2">", "</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">document_ids</span><span class="p">),</span>
+                <span class="p">)</span>
+            <span class="k">raise</span>
+        <span class="k">try</span><span class="p">:</span>
+            <span class="k">for</span> <span class="n">start</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="nb">len</span><span class="p">(</span><span class="n">old_ids</span><span class="p">),</span> <span class="n">_ADD_BATCH_SIZE</span><span class="p">):</span>
+                <span class="n">store</span><span class="o">.</span><span class="n">delete_nodes</span><span class="p">(</span><span class="n">node_ids</span><span class="o">=</span><span class="n">old_ids</span><span class="p">[</span><span class="n">start</span> <span class="p">:</span> <span class="n">start</span> <span class="o">+</span> <span class="n">_ADD_BATCH_SIZE</span><span class="p">])</span>
+        <span class="k">except</span> <span class="ne">Exception</span><span class="p">:</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">log</span><span class="o">.</span><span class="n">warning</span><span class="p">(</span>
+                <span class="s2">"Deleting the old chunks from </span><span class="si">%s</span><span class="s2"> failed. It holds both the old and the new chunks "</span>
+                <span class="s2">"of these </span><span class="si">%d</span><span class="s2"> documents until a run succeeds: </span><span class="si">%s</span><span class="s2">"</span><span class="p">,</span>
+                <span class="nb">type</span><span class="p">(</span><span class="n">store</span><span class="p">)</span><span class="o">.</span><span class="vm">__name__</span><span class="p">,</span>
+                <span class="nb">len</span><span class="p">(</span><span class="n">document_ids</span><span class="p">),</span>
+                <span class="s2">", "</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">document_ids</span><span class="p">),</span>
+            <span class="p">)</span>
+            <span class="k">raise</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">log</span><span class="o">.</span><span class="n">info</span><span class="p">(</span>
+            <span class="s2">"Added </span><span class="si">%d</span><span class="s2"> chunks to </span><span class="si">%s</span><span class="s2">, and deleted the </span><span class="si">%d</span><span class="s2"> it held for </span><span class="si">%d</span><span class="s2"> documents"</span><span class="p">,</span>
+            <span class="nb">len</span><span class="p">(</span><span class="n">nodes</span><span class="p">),</span>
+            <span class="nb">type</span><span class="p">(</span><span class="n">store</span><span class="p">)</span><span class="o">.</span><span class="vm">__name__</span><span class="p">,</span>
+            <span class="nb">len</span><span class="p">(</span><span class="n">old_ids</span><span class="p">),</span>
+            <span class="nb">len</span><span class="p">(</span><span class="n">document_ids</span><span class="p">),</span>
+        <span class="p">)</span>
 
     <span class="k">def</span><span class="w"> </span><span class="nf">_resolve_embed_model</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">BaseEmbedding</span><span class="p">:</span>
 <span class="w">        </span><span class="sd">"""</span>
@@ -951,6 +1143,115 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
             <span class="sa">f</span><span class="s2">"``BaseEmbedding`` instance, or None. Got </span><span class="si">{</span><span class="nb">type</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">embed_model</span><span class="p">)</span><span class="o">.</span><span class="vm">__name__</span><span class="si">!r}</span><span class="s2">."</span>
         <span class="p">)</span>
 
+    <span class="k">def</span><span class="w"> </span><span class="nf">_durable_storage</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">context</span><span class="p">:</span> <span class="n">Context</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">DurableStorageProtocol</span> <span class="o">|</span> <span class="kc">None</span><span class="p">:</span>
+<span class="w">        </span><span class="sd">"""Return where finished batches are kept, or ``None`` when ``durable`` is off."""</span>
+        <span class="k">if</span> <span class="ow">not</span> <span class="bp">self</span><span class="o">.</span><span class="n">durable</span><span class="p">:</span>
+            <span class="k">return</span> <span class="kc">None</span>
+        <span class="c1"># Embedding again is always safe, so a task with nowhere to keep its batches runs</span>
+        <span class="c1"># without durability instead of failing; ``default_args={"durable": True}`` reaches</span>
+        <span class="c1"># this operator too.</span>
+        <span class="k">if</span> <span class="n">AIRFLOW_V_3_3_PLUS</span><span class="p">:</span>
+            <span class="k">if</span> <span class="s2">"task_state_store"</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">context</span><span class="p">:</span>
+                <span class="bp">self</span><span class="o">.</span><span class="n">log</span><span class="o">.</span><span class="n">warning</span><span class="p">(</span>
+                    <span class="s2">"Durable: off for this attempt, since there is no task state store to keep "</span>
+                    <span class="s2">"the batches in; a retry embeds every batch again"</span>
+                <span class="p">)</span>
+                <span class="k">return</span> <span class="kc">None</span>
+        <span class="k">elif</span> <span class="ow">not</span> <span class="n">conf</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"common.ai"</span><span class="p">,</span> <span class="s2">"durable_cache_path"</span><span class="p">,</span> <span class="n">fallback</span><span class="o">=</span><span class="s2">""</span><span class="p">):</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">log</span><span class="o">.</span><span class="n">warning</span><span class="p">(</span>
+                <span class="s2">"Durable: off for this attempt, since [common.ai] durable_cache_path is not set "</span>
+                <span class="s2">"to say where to keep the batches; a retry embeds every batch again"</span>
+            <span class="p">)</span>
+            <span class="k">return</span> <span class="kc">None</span>
+        <span class="k">return</span> <span class="n">build_task_storage</span><span class="p">(</span><span class="n">context</span><span class="p">)</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">_embed_durably</span><span class="p">(</span>
+        <span class="bp">self</span><span class="p">,</span> <span class="n">texts</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="nb">str</span><span class="p">],</span> <span class="n">embed_model</span><span class="p">:</span> <span class="n">BaseEmbedding</span><span class="p">,</span> <span class="n">storage</span><span class="p">:</span> <span class="n">DurableStorageProtocol</span>
+    <span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">tuple</span><span class="p">[</span><span class="nb">list</span><span class="p">[</span><span class="nb">list</span><span class="p">[</span><span class="nb">float</span><span class="p">]],</span> <span class="nb">list</span><span class="p">[</span><span class="nb">str</span><span class="p">]]:</span>
+<span class="w">        </span><span class="sd">"""</span>
+<span class="sd">        Embed ``texts`` in batches, reusing each batch an earlier attempt kept for the same input.</span>
+
+<span class="sd">        Return the vectors and the keys to delete once the task succeeds.</span>
+<span class="sd">        """</span>
+        <span class="n">model</span> <span class="o">=</span> <span class="n">_model_identity</span><span class="p">(</span><span class="n">embed_model</span><span class="p">)</span>
+        <span class="n">batches</span> <span class="o">=</span> <span class="p">[</span>
+            <span class="n">texts</span><span class="p">[</span><span class="n">start</span> <span class="p">:</span> <span class="n">start</span> <span class="o">+</span> <span class="bp">self</span><span class="o">.</span><span class="n">durable_batch_size</span><span class="p">]</span>
+            <span class="k">for</span> <span class="n">start</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="nb">len</span><span class="p">(</span><span class="n">texts</span><span class="p">),</span> <span class="bp">self</span><span class="o">.</span><span class="n">durable_batch_size</span><span class="p">)</span>
+        <span class="p">]</span>
+        <span class="n">keys</span> <span class="o">=</span> <span class="p">[</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">_BATCH_KEY_PREFIX</span><span class="si">}{</span><span class="n">position</span><span class="si">}</span><span class="s2">"</span> <span class="k">for</span> <span class="n">position</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">batches</span><span class="p">))]</span>
+        <span class="n">fingerprints</span> <span class="o">=</span> <span class="p">[</span><span class="n">_fingerprint</span><span class="p">(</span><span class="n">model</span><span class="p">,</span> <span class="n">batch</span><span class="p">)</span> <span class="k">for</span> <span class="n">batch</span> <span class="ow">in</span> <span class="n">batches</span><span class="p">]</span>
+
+        <span class="c1"># Embedding again is always safe, unlike repeating an agent's tool calls, so an attempt</span>
+        <span class="c1"># that cannot read the kept batches goes on without them instead of failing.</span>
+        <span class="k">try</span><span class="p">:</span>
+            <span class="n">recorded</span> <span class="o">=</span> <span class="n">_recorded_count</span><span class="p">(</span><span class="n">storage</span><span class="o">.</span><span class="n">load_step</span><span class="p">(</span><span class="n">_BATCH_COUNT_KEY</span><span class="p">))</span>
+        <span class="k">except</span> <span class="n">DurableJournalError</span><span class="p">:</span>
+            <span class="c1"># A corrupt journal file before Airflow 3.3, which every later read and write,</span>
+            <span class="c1"># cleanup included, would hit too.</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">log</span><span class="o">.</span><span class="n">warning</span><span class="p">(</span><span class="n">_UNREADABLE</span><span class="p">,</span> <span class="n">exc_info</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+            <span class="k">return</span> <span class="n">embed_model</span><span class="o">.</span><span class="n">get_text_embedding_batch</span><span class="p">(</span><span class="n">texts</span><span class="p">,</span> <span class="n">show_progress</span><span class="o">=</span><span class="kc">False</span><span class="p">),</span> <span class="p">[]</span>
+        <span class="k">except</span> <span class="ne">Exception</span><span class="p">:</span>
+            <span class="c1"># Such as an error response from the task state store on Airflow 3.3+. Once this</span>
+            <span class="c1"># attempt succeeds it deletes the batches at its own positions; the count stays,</span>
+            <span class="c1"># since it is the only record of any higher positions an earlier attempt kept.</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">log</span><span class="o">.</span><span class="n">warning</span><span class="p">(</span><span class="n">_UNREADABLE</span><span class="p">,</span> <span class="n">exc_info</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+            <span class="k">return</span> <span class="n">embed_model</span><span class="o">.</span><span class="n">get_text_embedding_batch</span><span class="p">(</span><span class="n">texts</span><span class="p">,</span> <span class="n">show_progress</span><span class="o">=</span><span class="kc">False</span><span class="p">),</span> <span class="n">keys</span>
+        <span class="c1"># Record how many batches this attempt may keep before it keeps any. An earlier</span>
+        <span class="c1"># attempt may have kept more (more chunks, a smaller durable_batch_size, or a clear</span>
+        <span class="c1"># that kept task state), and a refused save leaves gaps, so cleanup deletes every</span>
+        <span class="c1"># position up to the highest count recorded instead of probing for the last key. It</span>
+        <span class="c1"># reaches only the positions a recorded count covers, so an attempt whose count is</span>
+        <span class="c1"># refused keeps no batch, and cleans up only what the earlier count covers.</span>
+        <span class="n">planned</span> <span class="o">=</span> <span class="nb">max</span><span class="p">(</span><span class="n">recorded</span><span class="p">,</span> <span class="nb">len</span><span class="p">(</span><span class="n">batches</span><span class="p">))</span>
+        <span class="n">keeping</span> <span class="o">=</span> <span class="n">planned</span> <span class="o">==</span> <span class="n">recorded</span> <span class="ow">or</span> <span class="n">storage</span><span class="o">.</span><span class="n">save_step</span><span class="p">(</span><span class="n">_BATCH_COUNT_KEY</span><span class="p">,</span> <span class="p">{</span><span class="s2">"count"</span><span class="p">:</span> <span class="n">planned</span><span class="p">})</span>
+        <span class="k">if</span> <span class="ow">not</span> <span class="n">keeping</span><span class="p">:</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">log</span><span class="o">.</span><span class="n">warning</span><span class="p">(</span><span class="n">_UNRECORDED</span><span class="p">)</span>
+            <span class="n">planned</span> <span class="o">=</span> <span class="n">recorded</span>
+        <span class="n">cleanup</span> <span class="o">=</span> <span class="p">[</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">_BATCH_KEY_PREFIX</span><span class="si">}{</span><span class="n">position</span><span class="si">}</span><span class="s2">"</span> <span class="k">for</span> <span class="n">position</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="n">planned</span><span class="p">)]</span> <span class="o">+</span> <span class="p">[</span><span class="n">_BATCH_COUNT_KEY</span><span class="p">]</span>
+
+        <span class="n">readable</span> <span class="o">=</span> <span class="kc">True</span>
+
+        <span class="k">def</span><span class="w"> </span><span class="nf">embed_and_keep</span><span class="p">(</span><span class="n">position</span><span class="p">:</span> <span class="nb">int</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">[</span><span class="nb">list</span><span class="p">[</span><span class="nb">float</span><span class="p">]]:</span>
+            <span class="n">embedded</span> <span class="o">=</span> <span class="n">embed_model</span><span class="o">.</span><span class="n">get_text_embedding_batch</span><span class="p">(</span><span class="n">batches</span><span class="p">[</span><span class="n">position</span><span class="p">],</span> <span class="n">show_progress</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+            <span class="k">if</span> <span class="n">readable</span> <span class="ow">and</span> <span class="n">keeping</span><span class="p">:</span>
+                <span class="n">storage</span><span class="o">.</span><span class="n">save_step</span><span class="p">(</span>
+                    <span class="n">keys</span><span class="p">[</span><span class="n">position</span><span class="p">],</span> <span class="p">{</span><span class="s2">"fingerprint"</span><span class="p">:</span> <span class="n">fingerprints</span><span class="p">[</span><span class="n">position</span><span class="p">],</span> <span class="o">**</span><span class="n">_encode_batch</span><span class="p">(</span><span class="n">embedded</span><span class="p">)}</span>
+                <span class="p">)</span>
+            <span class="k">return</span> <span class="n">embedded</span>
+
+        <span class="n">results</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="nb">list</span><span class="p">[</span><span class="nb">list</span><span class="p">[</span><span class="nb">float</span><span class="p">]]]</span> <span class="o">=</span> <span class="p">[]</span>
+        <span class="n">reused</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="p">[]</span>
+        <span class="k">for</span> <span class="n">position</span><span class="p">,</span> <span class="n">batch</span> <span class="ow">in</span> <span class="nb">enumerate</span><span class="p">(</span><span class="n">batches</span><span class="p">):</span>
+            <span class="n">kept</span> <span class="o">=</span> <span class="kc">None</span>
+            <span class="k">if</span> <span class="n">readable</span><span class="p">:</span>
+                <span class="k">try</span><span class="p">:</span>
+                    <span class="n">entry</span> <span class="o">=</span> <span class="n">storage</span><span class="o">.</span><span class="n">load_step</span><span class="p">(</span><span class="n">keys</span><span class="p">[</span><span class="n">position</span><span class="p">])</span>
+                <span class="k">except</span> <span class="ne">Exception</span><span class="p">:</span>
+                    <span class="bp">self</span><span class="o">.</span><span class="n">log</span><span class="o">.</span><span class="n">warning</span><span class="p">(</span><span class="n">_UNREADABLE</span><span class="p">,</span> <span class="n">exc_info</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+                    <span class="n">readable</span> <span class="o">=</span> <span class="kc">False</span>
+                <span class="k">else</span><span class="p">:</span>
+                    <span class="n">kept</span> <span class="o">=</span> <span class="n">_decode_batch</span><span class="p">(</span><span class="n">entry</span><span class="p">,</span> <span class="n">fingerprints</span><span class="p">[</span><span class="n">position</span><span class="p">],</span> <span class="nb">len</span><span class="p">(</span><span class="n">batch</span><span class="p">))</span>
+            <span class="k">if</span> <span class="n">kept</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+                <span class="n">results</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">embed_and_keep</span><span class="p">(</span><span class="n">position</span><span class="p">))</span>
+            <span class="k">else</span><span class="p">:</span>
+                <span class="n">results</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">kept</span><span class="p">)</span>
+                <span class="n">reused</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">position</span><span class="p">)</span>
+
+        <span class="c1"># The fingerprint covers the settings known to change the vectors, but a pre-built</span>
+        <span class="c1"># model can have others. Vectors of two sizes mean one of those changed, so the</span>
+        <span class="c1"># kept batches are embedded again, which keeps every vector from the same model.</span>
+        <span class="k">if</span> <span class="nb">len</span><span class="p">({</span><span class="nb">len</span><span class="p">(</span><span class="n">vectors</span><span class="p">[</span><span class="mi">0</span><span class="p">])</span> <span class="k">for</span> <span class="n">vectors</span> <span class="ow">in</span> <span class="n">results</span> <span class="k">if</span> <span class="n">vectors</span><span class="p">})</span> <span class="o">&gt;</span> <span class="mi">1</span><span class="p">:</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">log</span><span class="o">.</span><span class="n">warning</span><span class="p">(</span>
+                <span class="s2">"Durable: the kept batches hold vectors of a different size from this attempt's, "</span>
+                <span class="s2">"so they are embedded again"</span>
+            <span class="p">)</span>
+            <span class="k">for</span> <span class="n">position</span> <span class="ow">in</span> <span class="n">reused</span><span class="p">:</span>
+                <span class="n">results</span><span class="p">[</span><span class="n">position</span><span class="p">]</span> <span class="o">=</span> <span class="n">embed_and_keep</span><span class="p">(</span><span class="n">position</span><span class="p">)</span>
+            <span class="n">reused</span> <span class="o">=</span> <span class="p">[]</span>
+
+        <span class="bp">self</span><span class="o">.</span><span class="n">log</span><span class="o">.</span><span class="n">info</span><span class="p">(</span><span class="s2">"Durable: reused </span><span class="si">%d</span><span class="s2"> of </span><span class="si">%d</span><span class="s2"> batches from an earlier attempt"</span><span class="p">,</span> <span class="nb">len</span><span class="p">(</span><span class="n">reused</span><span class="p">),</span> <span class="nb">len</span><span class="p">(</span><span class="n">keys</span><span class="p">))</span>
+        <span class="k">return</span> <span class="p">[</span><span class="n">vector</span> <span class="k">for</span> <span class="n">vectors</span> <span class="ow">in</span> <span class="n">results</span> <span class="k">for</span> <span class="n">vector</span> <span class="ow">in</span> <span class="n">vectors</span><span class="p">],</span> <span class="n">cleanup</span>
+
     <span class="k">def</span><span class="w"> </span><span class="nf">_persist</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">index</span><span class="p">:</span> <span class="n">Any</span><span class="p">,</span> <span class="n">persist_dir</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
 <span class="w">        </span><span class="sd">"""Persist the index to ``persist_dir``; cloud URIs go through ObjectStoragePath."""</span>
         <span class="k">if</span> <span class="s2">"://"</span> <span class="ow">in</span> <span class="n">persist_dir</span><span class="p">:</span>
@@ -968,6 +1269,151 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
             <span class="n">index</span><span class="o">.</span><span class="n">storage_context</span><span class="o">.</span><span class="n">persist</span><span class="p">(</span><span class="n">persist_dir</span><span class="o">=</span><span class="n">persist_dir</span><span class="p">)</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">log</span><span class="o">.</span><span class="n">info</span><span class="p">(</span><span class="s2">"Index persisted to </span><span class="si">%s</span><span class="s2">"</span><span class="p">,</span> <span class="n">persist_dir</span><span class="p">)</span></div>
 
+
+
+<span class="c1"># The embedding model settings that change the vectors it returns, read by name:</span>
+<span class="c1"># ``to_payload()`` does not exist at the llama-index-core floor and leaves out</span>
+<span class="c1"># ``dimensions`` where it does, and ``model_dump()`` includes the API key and the</span>
+<span class="c1"># embeddings cache.</span>
+<span class="n">_MODEL_SETTINGS</span> <span class="o">=</span> <span class="p">(</span><span class="s2">"model_name"</span><span class="p">,</span> <span class="s2">"dimensions"</span><span class="p">,</span> <span class="s2">"api_base"</span><span class="p">,</span> <span class="s2">"api_version"</span><span class="p">,</span> <span class="s2">"additional_kwargs"</span><span class="p">)</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_get_document_id</span><span class="p">(</span><span class="n">metadata</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">"""Return the ``document_id`` in a document's metadata, or ``None`` without one."""</span>
+    <span class="n">document_id</span> <span class="o">=</span> <span class="n">metadata</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">_DOCUMENT_ID_KEY</span><span class="p">)</span>
+    <span class="k">return</span> <span class="kc">None</span> <span class="k">if</span> <span class="n">document_id</span> <span class="ow">in</span> <span class="p">(</span><span class="kc">None</span><span class="p">,</span> <span class="s2">""</span><span class="p">)</span> <span class="k">else</span> <span class="nb">str</span><span class="p">(</span><span class="n">document_id</span><span class="p">)</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_use_document_ids</span><span class="p">(</span><span class="n">llama_docs</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="n">Document</span><span class="p">],</span> <span class="n">nodes</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="n">BaseNode</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">"""</span>
+<span class="sd">    Point each chunk at its document's ``document_id``, so a vector store can find its chunks by it.</span>
+
+<span class="sd">    Several documents can share an ID, such as the pages of one file. LlamaIndex's splitter</span>
+<span class="sd">    looks a chunk's document up by ID, and with a shared ID it would take the last page's</span>
+<span class="sd">    metadata for every page, so each document is split under its own random ID and its</span>
+<span class="sd">    chunks are pointed at the shared one afterwards.</span>
+<span class="sd">    """</span>
+    <span class="kn">from</span><span class="w"> </span><span class="nn">llama_index.core.schema</span><span class="w"> </span><span class="kn">import</span> <span class="n">NodeRelationship</span><span class="p">,</span> <span class="n">RelatedNodeInfo</span>
+
+    <span class="n">document_ids</span> <span class="o">=</span> <span class="p">{</span>
+        <span class="n">doc</span><span class="o">.</span><span class="n">id_</span><span class="p">:</span> <span class="n">document_id</span>
+        <span class="k">for</span> <span class="n">doc</span> <span class="ow">in</span> <span class="n">llama_docs</span>
+        <span class="k">if</span> <span class="p">(</span><span class="n">document_id</span> <span class="o">:=</span> <span class="n">_get_document_id</span><span class="p">(</span><span class="n">doc</span><span class="o">.</span><span class="n">metadata</span><span class="p">))</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span>
+    <span class="p">}</span>
+    <span class="k">for</span> <span class="n">node</span> <span class="ow">in</span> <span class="n">nodes</span><span class="p">:</span>
+        <span class="n">source</span> <span class="o">=</span> <span class="n">node</span><span class="o">.</span><span class="n">relationships</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">NodeRelationship</span><span class="o">.</span><span class="n">SOURCE</span><span class="p">)</span>
+        <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">source</span><span class="p">,</span> <span class="n">RelatedNodeInfo</span><span class="p">)</span> <span class="ow">and</span> <span class="n">source</span><span class="o">.</span><span class="n">node_id</span> <span class="ow">in</span> <span class="n">document_ids</span><span class="p">:</span>
+            <span class="n">node</span><span class="o">.</span><span class="n">relationships</span><span class="p">[</span><span class="n">NodeRelationship</span><span class="o">.</span><span class="n">SOURCE</span><span class="p">]</span> <span class="o">=</span> <span class="n">source</span><span class="o">.</span><span class="n">model_copy</span><span class="p">(</span>
+                <span class="n">update</span><span class="o">=</span><span class="p">{</span><span class="s2">"node_id"</span><span class="p">:</span> <span class="n">document_ids</span><span class="p">[</span><span class="n">source</span><span class="o">.</span><span class="n">node_id</span><span class="p">]}</span>
+            <span class="p">)</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_model_identity</span><span class="p">(</span><span class="n">embed_model</span><span class="p">:</span> <span class="n">BaseEmbedding</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">"""Describe the embedding model by its class and the settings that change its vectors."""</span>
+    <span class="n">model_class</span> <span class="o">=</span> <span class="nb">type</span><span class="p">(</span><span class="n">embed_model</span><span class="p">)</span>
+    <span class="k">return</span> <span class="n">json</span><span class="o">.</span><span class="n">dumps</span><span class="p">(</span>
+        <span class="p">{</span>
+            <span class="s2">"class"</span><span class="p">:</span> <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">model_class</span><span class="o">.</span><span class="vm">__module__</span><span class="si">}</span><span class="s2">.</span><span class="si">{</span><span class="n">model_class</span><span class="o">.</span><span class="vm">__qualname__</span><span class="si">}</span><span class="s2">"</span><span class="p">,</span>
+            <span class="o">**</span><span class="p">{</span><span class="n">name</span><span class="p">:</span> <span class="nb">getattr</span><span class="p">(</span><span class="n">embed_model</span><span class="p">,</span> <span class="n">name</span><span class="p">,</span> <span class="kc">None</span><span class="p">)</span> <span class="k">for</span> <span class="n">name</span> <span class="ow">in</span> <span class="n">_MODEL_SETTINGS</span><span class="p">},</span>
+        <span class="p">},</span>
+        <span class="n">sort_keys</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
+        <span class="c1"># A value JSON cannot hold, such as an object in additional_kwargs, rarely has a</span>
+        <span class="c1"># stable repr; a changed fingerprint only means the batch is embedded again.</span>
+        <span class="n">default</span><span class="o">=</span><span class="nb">repr</span><span class="p">,</span>
+    <span class="p">)</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_fingerprint</span><span class="p">(</span><span class="n">model</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">texts</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="nb">str</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">"""Identify a batch by the embedding model and the exact texts, so changed input is embedded again."""</span>
+    <span class="c1"># A JSON list keeps where each text ends, so ["a\x00b", "c"] and ["a", "b\x00c"] differ.</span>
+    <span class="k">return</span> <span class="n">hashlib</span><span class="o">.</span><span class="n">sha256</span><span class="p">(</span><span class="n">json</span><span class="o">.</span><span class="n">dumps</span><span class="p">([</span><span class="n">model</span><span class="p">,</span> <span class="n">texts</span><span class="p">])</span><span class="o">.</span><span class="n">encode</span><span class="p">())</span><span class="o">.</span><span class="n">hexdigest</span><span class="p">()</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_recorded_count</span><span class="p">(</span><span class="n">entry</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">int</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">"""Return the batch count an earlier attempt recorded, or 0 when there is none."""</span>
+    <span class="n">count</span> <span class="o">=</span> <span class="n">entry</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"count"</span><span class="p">)</span> <span class="k">if</span> <span class="n">entry</span> <span class="k">else</span> <span class="kc">None</span>
+    <span class="k">return</span> <span class="n">count</span> <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">count</span><span class="p">,</span> <span class="nb">int</span><span class="p">)</span> <span class="ow">and</span> <span class="n">count</span> <span class="o">&gt;</span> <span class="mi">0</span> <span class="k">else</span> <span class="mi">0</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_encode_batch</span><span class="p">(</span><span class="n">vectors</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="nb">list</span><span class="p">[</span><span class="nb">float</span><span class="p">]])</span> <span class="o">-&gt;</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]:</span>
+<span class="w">    </span><span class="sd">"""</span>
+<span class="sd">    Pack a batch's vectors for the journal.</span>
+
+<span class="sd">    Base64 of little-endian float64 keeps every value exact at about half the size of JSON</span>
+<span class="sd">    numbers, which matters for the task state store's value limit.</span>
+<span class="sd">    """</span>
+    <span class="n">packed</span> <span class="o">=</span> <span class="n">array</span><span class="p">(</span><span class="s2">"d"</span><span class="p">,</span> <span class="p">(</span><span class="n">value</span> <span class="k">for</span> <span class="n">vector</span> <span class="ow">in</span> <span class="n">vectors</span> <span class="k">for</span> <span class="n">value</span> <span class="ow">in</span> <span class="n">vector</span><span class="p">))</span>
+    <span class="k">if</span> <span class="n">sys</span><span class="o">.</span><span class="n">byteorder</span> <span class="o">==</span> <span class="s2">"big"</span><span class="p">:</span>
+        <span class="n">packed</span><span class="o">.</span><span class="n">byteswap</span><span class="p">()</span>
+    <span class="k">return</span> <span class="p">{</span>
+        <span class="s2">"dim"</span><span class="p">:</span> <span class="nb">len</span><span class="p">(</span><span class="n">vectors</span><span class="p">[</span><span class="mi">0</span><span class="p">])</span> <span class="k">if</span> <span class="n">vectors</span> <span class="k">else</span> <span class="mi">0</span><span class="p">,</span>
+        <span class="s2">"data"</span><span class="p">:</span> <span class="n">base64</span><span class="o">.</span><span class="n">b64encode</span><span class="p">(</span><span class="n">packed</span><span class="o">.</span><span class="n">tobytes</span><span class="p">())</span><span class="o">.</span><span class="n">decode</span><span class="p">(</span><span class="s2">"ascii"</span><span class="p">),</span>
+    <span class="p">}</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_decode_batch</span><span class="p">(</span><span class="n">entry</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span><span class="p">,</span> <span class="n">fingerprint</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">count</span><span class="p">:</span> <span class="nb">int</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">[</span><span class="nb">list</span><span class="p">[</span><span class="nb">float</span><span class="p">]]</span> <span class="o">|</span> <span class="kc">None</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">"""Return the kept vectors of a batch, or ``None`` when there are none for this exact input."""</span>
+    <span class="k">if</span> <span class="ow">not</span> <span class="n">entry</span> <span class="ow">or</span> <span class="n">entry</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"fingerprint"</span><span class="p">)</span> <span class="o">!=</span> <span class="n">fingerprint</span><span class="p">:</span>
+        <span class="k">return</span> <span class="kc">None</span>
+    <span class="n">dim</span> <span class="o">=</span> <span class="n">entry</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"dim"</span><span class="p">)</span>
+    <span class="n">packed</span> <span class="o">=</span> <span class="n">array</span><span class="p">(</span><span class="s2">"d"</span><span class="p">)</span>
+    <span class="k">try</span><span class="p">:</span>
+        <span class="n">packed</span><span class="o">.</span><span class="n">frombytes</span><span class="p">(</span><span class="n">base64</span><span class="o">.</span><span class="n">b64decode</span><span class="p">(</span><span class="n">entry</span><span class="p">[</span><span class="s2">"data"</span><span class="p">],</span> <span class="n">validate</span><span class="o">=</span><span class="kc">True</span><span class="p">))</span>
+    <span class="k">except</span> <span class="p">(</span><span class="ne">KeyError</span><span class="p">,</span> <span class="ne">TypeError</span><span class="p">,</span> <span class="ne">ValueError</span><span class="p">):</span>
+        <span class="c1"># A malformed entry is embedded again, like one for other input.</span>
+        <span class="k">return</span> <span class="kc">None</span>
+    <span class="k">if</span> <span class="n">sys</span><span class="o">.</span><span class="n">byteorder</span> <span class="o">==</span> <span class="s2">"big"</span><span class="p">:</span>
+        <span class="n">packed</span><span class="o">.</span><span class="n">byteswap</span><span class="p">()</span>
+    <span class="k">if</span> <span class="ow">not</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">dim</span><span class="p">,</span> <span class="nb">int</span><span class="p">)</span> <span class="ow">or</span> <span class="n">dim</span> <span class="o">&lt;=</span> <span class="mi">0</span> <span class="ow">or</span> <span class="nb">len</span><span class="p">(</span><span class="n">packed</span><span class="p">)</span> <span class="o">!=</span> <span class="n">count</span> <span class="o">*</span> <span class="n">dim</span><span class="p">:</span>
+        <span class="k">return</span> <span class="kc">None</span>
+    <span class="k">return</span> <span class="p">[</span><span class="n">packed</span><span class="p">[</span><span class="n">i</span> <span class="p">:</span> <span class="n">i</span> <span class="o">+</span> <span class="n">dim</span><span class="p">]</span><span class="o">.</span><span class="n">tolist</span><span class="p">()</span> <span class="k">for</span> <span class="n">i</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="nb">len</span><span class="p">(</span><span class="n">packed</span><span class="p">),</span> <span class="n">dim</span><span class="p">)]</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_check_can_replace</span><span class="p">(</span><span class="n">store</span><span class="p">:</span> <span class="n">BasePydanticVectorStore</span><span class="p">,</span> <span class="n">document_ids</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="nb">str</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">"""</span>
+<span class="sd">    Refuse a store that cannot list and delete chunks by ID, and an ID it could misread.</span>
+
+<span class="sd">    Replacing a document's chunks needs both: the store lists the chunks held under the</span>
+<span class="sd">    document's ID, and deletes them by their IDs once the new chunks are in.</span>
+<span class="sd">    """</span>
+    <span class="kn">from</span><span class="w"> </span><span class="nn">llama_index.core.vector_stores.types</span><span class="w"> </span><span class="kn">import</span> <span class="n">BasePydanticVectorStore</span>
+
+    <span class="k">for</span> <span class="n">method</span> <span class="ow">in</span> <span class="p">(</span><span class="s2">"get_nodes"</span><span class="p">,</span> <span class="s2">"delete_nodes"</span><span class="p">):</span>
+        <span class="k">if</span> <span class="nb">getattr</span><span class="p">(</span><span class="nb">type</span><span class="p">(</span><span class="n">store</span><span class="p">),</span> <span class="n">method</span><span class="p">)</span> <span class="ow">is</span> <span class="nb">getattr</span><span class="p">(</span><span class="n">BasePydanticVectorStore</span><span class="p">,</span> <span class="n">method</span><span class="p">):</span>
+            <span class="k">raise</span> <span class="n">AirflowFailException</span><span class="p">(</span>
+                <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="nb">type</span><span class="p">(</span><span class="n">store</span><span class="p">)</span><span class="o">.</span><span class="vm">__name__</span><span class="si">}</span><span class="s2"> cannot list and delete chunks by ID (</span><span class="si">{</span><span class="n">method</span><span class="si">}</span><span class="s2">), so the "</span>
+                <span class="s2">"chunks of a document with a document_id cannot replace the ones it holds."</span>
+            <span class="p">)</span>
+    <span class="k">for</span> <span class="n">document_id</span> <span class="ow">in</span> <span class="n">document_ids</span><span class="p">:</span>
+        <span class="c1"># The ID reaches the store's query language when its chunks are listed, and some stores</span>
+        <span class="c1"># write it into their query text as it is.</span>
+        <span class="k">if</span> <span class="n">problem</span> <span class="o">:=</span> <span class="n">query_text_problem</span><span class="p">(</span><span class="n">document_id</span><span class="p">):</span>
+            <span class="k">raise</span> <span class="n">AirflowFailException</span><span class="p">(</span>
+                <span class="sa">f</span><span class="s2">"document_id </span><span class="si">{</span><span class="n">document_id</span><span class="si">!r}</span><span class="s2"> has </span><span class="si">{</span><span class="n">problem</span><span class="si">}</span><span class="s2">, which some vector stores can't take "</span>
+                <span class="s2">"safely. Use another ID, such as a hash of the file's path."</span>
+            <span class="p">)</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_stored_chunk_ids</span><span class="p">(</span><span class="n">store</span><span class="p">:</span> <span class="n">BasePydanticVectorStore</span><span class="p">,</span> <span class="n">document_ids</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="nb">str</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">[</span><span class="nb">str</span><span class="p">]:</span>
+<span class="w">    </span><span class="sd">"""Return the IDs of the chunks the store holds under each of ``document_ids``."""</span>
+    <span class="kn">from</span><span class="w"> </span><span class="nn">llama_index.core.vector_stores.types</span><span class="w"> </span><span class="kn">import</span> <span class="n">FilterOperator</span><span class="p">,</span> <span class="n">MetadataFilter</span><span class="p">,</span> <span class="n">MetadataFilters</span>
+
+    <span class="n">chunk_ids</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="p">[]</span>
+    <span class="k">for</span> <span class="n">document_id</span> <span class="ow">in</span> <span class="n">document_ids</span><span class="p">:</span>
+        <span class="c1"># IN, not EQ: PGVectorStore compares an EQ value as a number whenever it reads as one,</span>
+        <span class="c1"># so "7" would also find "007", and a table holding any other ID would fail the query.</span>
+        <span class="c1"># It compares an IN list as text.</span>
+        <span class="n">filters</span> <span class="o">=</span> <span class="n">MetadataFilters</span><span class="p">(</span>
+            <span class="n">filters</span><span class="o">=</span><span class="p">[</span><span class="n">MetadataFilter</span><span class="p">(</span><span class="n">key</span><span class="o">=</span><span class="s2">"ref_doc_id"</span><span class="p">,</span> <span class="n">value</span><span class="o">=</span><span class="p">[</span><span class="n">document_id</span><span class="p">],</span> <span class="n">operator</span><span class="o">=</span><span class="n">FilterOperator</span><span class="o">.</span><span class="n">IN</span><span class="p">)]</span>
+        <span class="p">)</span>
+        <span class="k">try</span><span class="p">:</span>
+            <span class="n">chunk_ids</span> <span class="o">+=</span> <span class="p">[</span><span class="n">node</span><span class="o">.</span><span class="n">node_id</span> <span class="k">for</span> <span class="n">node</span> <span class="ow">in</span> <span class="n">store</span><span class="o">.</span><span class="n">get_nodes</span><span class="p">(</span><span class="n">filters</span><span class="o">=</span><span class="n">filters</span><span class="p">)]</span>
+        <span class="k">except</span> <span class="ne">NotImplementedError</span> <span class="k">as</span> <span class="n">e</span><span class="p">:</span>
+            <span class="k">raise</span> <span class="n">AirflowFailException</span><span class="p">(</span>
+                <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="nb">type</span><span class="p">(</span><span class="n">store</span><span class="p">)</span><span class="o">.</span><span class="vm">__name__</span><span class="si">}</span><span class="s2"> cannot list chunks by document ID, so the chunks of a "</span>
+                <span class="s2">"document with a document_id cannot replace the ones it holds."</span>
+            <span class="p">)</span> <span class="kn">from</span><span class="w"> </span><span class="nn">e</span>
+    <span class="k">return</span> <span class="nb">list</span><span class="p">(</span><span class="nb">dict</span><span class="o">.</span><span class="n">fromkeys</span><span class="p">(</span><span class="n">chunk_ids</span><span class="p">))</span>
 </pre></div>
 
     <div class="pager" role="navigation" aria-label="related navigation"><button class="btn-hollow btn-blue bodytext__medium--cerulean-blue" disabled>Previous</button><button class="btn-hollow btn-blue bodytext__medium--cerulean-blue" disabled>Next</button>
@@ -1234,6 +1680,6 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
         <script src="../../../../../../_static/copybutton.js?v=f281be69"></script>
         <script src="../../../../../../_static/js/globaltoc.js?v=32f50df6"></script>
         <script src="../../../../../../_static/js/search.js"></script>
-        <script src="../../../../../../_static/design-tabs.js?v=f930bc37"></script>
+        <script data-sd-tabs-storage-prefix="sphinx-design-tab-id-" src="../../../../../../_static/design-tabs.js?v=fcb327ea"></script>
 </body>
 </html>

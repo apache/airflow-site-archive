@@ -22,6 +22,8 @@ The host operator's attributes and hooks, and the mixin methods that call each o
 
 #### hitl_poll_interval *: [float](https://docs.python.org/3/builtins/functions.html#float)*
 
+#### hitl_assigned_users *: [list](https://docs.python.org/3/builtins/stdtypes.html#list)[airflow.sdk.execution_time.hitl.HITLUser]*
+
 #### task_id *: [str](https://docs.python.org/3/builtins/stdtypes.html#str)*
 
 #### log *: Any*
@@ -82,6 +84,11 @@ Operators using this mixin must set:
 And must implement [`regenerate_with_feedback()`](#airflow.providers.common.ai.mixins.hitl_review.HITLReviewMixin.regenerate_with_feedback). To park between rounds on Airflow 3.3+,
 it also implements [`dump_review_state()`](#airflow.providers.common.ai.mixins.hitl_review.HITLReviewMixin.dump_review_state) and [`load_review_state()`](#airflow.providers.common.ai.mixins.hitl_review.HITLReviewMixin.load_review_state); without them the
 review polls, as on older Airflow.
+
+`hitl_assigned_users` (`list[HITLUser]`) is optional. Its default, an empty list, lets
+any user with the permission respond.
+
+#### hitl_assigned_users *: [list](https://docs.python.org/3/builtins/stdtypes.html#list)[airflow.sdk.execution_time.hitl.HITLUser]* *= []*
 
 #### run_hitl_review(context, output, \*, message_history=None)
 

@@ -17,7 +17,7 @@
             <link rel="stylesheet" type="text/css" href="../../../../../../_static/_gen/css/main-custom.min.css?v=63a05bb6" />
             <link rel="stylesheet" type="text/css" href="../../../../../../_static/css/pagefind.css" />
             <link rel="stylesheet" type="text/css" href="../../../../../../_static/graphviz.css?v=4ae1632d" />
-            <link rel="stylesheet" type="text/css" href="../../../../../../_static/sphinx-design.min.css?v=95c83b7e" />
+            <link rel="stylesheet" type="text/css" href="../../../../../../_static/sphinx-design.min.css?v=6a604523" />
             <link rel="stylesheet" type="text/css" href="../../../../../../_static/custom.css?v=b9dc6846" />
             <link rel="index" title="Index" href="../../../../../../genindex.html" />
             <link rel="search" title="Search" href="../../../../../../search.html" />
@@ -366,7 +366,7 @@
 <div id="docs-version-selector" class="docs-version-selector sidebar__version-selector">
     <a class="dropdown-toggle" href="#" id="versionDropdown" role="button" data-bs-toggle="dropdown" aria-haspopup="true"
        aria-expanded="false">
-        <span class="version-label">Version: </span><span class="version">0.14.0</span>
+        <span class="version-label">Version: </span><span class="version">0.15.0</span>
     </a>
     <div class="dropdown-menu" aria-labelledby="versionDropdown">
         <div class="version-filter-wrapper">
@@ -482,7 +482,7 @@
 <div id="docs-version-selector" class="docs-version-selector sidebar__version-selector">
     <a class="dropdown-toggle" href="#" id="versionDropdown" role="button" data-bs-toggle="dropdown" aria-haspopup="true"
        aria-expanded="false">
-        <span class="version-label">Version: </span><span class="version">0.14.0</span>
+        <span class="version-label">Version: </span><span class="version">0.15.0</span>
     </a>
     <div class="dropdown-menu" aria-labelledby="versionDropdown">
         <div class="version-filter-wrapper">
@@ -670,13 +670,15 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
 
 <span class="kn">from</span><span class="w"> </span><span class="nn">__future__</span><span class="w"> </span><span class="kn">import</span> <span class="n">annotations</span>
 
+<span class="kn">import</span><span class="w"> </span><span class="nn">base64</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">hashlib</span>
 <span class="kn">import</span><span class="w"> </span><span class="nn">logging</span>
 <span class="kn">import</span><span class="w"> </span><span class="nn">secrets</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Annotated</span><span class="p">,</span> <span class="n">Literal</span><span class="p">,</span> <span class="n">cast</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Annotated</span><span class="p">,</span> <span class="n">Literal</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">urllib.parse</span><span class="w"> </span><span class="kn">import</span> <span class="n">quote</span><span class="p">,</span> <span class="n">urljoin</span>
 
 <span class="kn">from</span><span class="w"> </span><span class="nn">fastapi</span><span class="w"> </span><span class="kn">import</span> <span class="n">HTTPException</span><span class="p">,</span> <span class="n">Query</span><span class="p">,</span> <span class="n">Request</span><span class="p">,</span> <span class="n">status</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">fastapi.responses</span><span class="w"> </span><span class="kn">import</span> <span class="n">HTMLResponse</span><span class="p">,</span> <span class="n">RedirectResponse</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">fastapi.responses</span><span class="w"> </span><span class="kn">import</span> <span class="n">HTMLResponse</span><span class="p">,</span> <span class="n">RedirectResponse</span><span class="p">,</span> <span class="n">Response</span>
 
 <span class="kn">from</span><span class="w"> </span><span class="nn">airflow.api_fastapi.app</span><span class="w"> </span><span class="kn">import</span> <span class="n">AUTH_MANAGER_FASTAPI_APP_PREFIX</span><span class="p">,</span> <span class="n">get_auth_manager</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">airflow.api_fastapi.auth.managers.base_auth_manager</span><span class="w"> </span><span class="kn">import</span> <span class="n">COOKIE_NAME_JWT_TOKEN</span>
@@ -702,6 +704,7 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
     <span class="n">COOKIE_NAME_ACCESS_TOKEN</span><span class="p">,</span>
     <span class="n">COOKIE_NAME_ID_TOKEN</span><span class="p">,</span>
     <span class="n">COOKIE_NAME_LOGIN_NEXT_URL</span><span class="p">,</span>
+    <span class="n">COOKIE_NAME_OAUTH_CODE_VERIFIER</span><span class="p">,</span>
     <span class="n">COOKIE_NAME_OAUTH_STATE</span><span class="p">,</span>
     <span class="n">COOKIE_NAME_REFRESH_TOKEN</span><span class="p">,</span>
 <span class="p">)</span>
@@ -724,6 +727,23 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
 <span class="n">login_router</span> <span class="o">=</span> <span class="n">AirflowRouter</span><span class="p">(</span><span class="n">tags</span><span class="o">=</span><span class="p">[</span><span class="s2">"KeycloakAuthManagerLogin"</span><span class="p">])</span></div>
 
 
+<div class="viewcode-block" id="KEYCLOAK_SIDE_LOGIN_ERRORS">
+<a class="viewcode-back" href="../../../../../../_api/airflow/providers/keycloak/auth_manager/routes/login/index.html#airflow.providers.keycloak.auth_manager.routes.login.KEYCLOAK_SIDE_LOGIN_ERRORS">[docs]</a>
+<span class="n">KEYCLOAK_SIDE_LOGIN_ERRORS</span> <span class="o">=</span> <span class="nb">frozenset</span><span class="p">({</span><span class="s2">"server_error"</span><span class="p">,</span> <span class="s2">"temporarily_unavailable"</span><span class="p">})</span></div>
+
+<span class="n">_MAX_LOGGED_ERROR_LENGTH</span> <span class="o">=</span> <span class="mi">200</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_build_code_challenge</span><span class="p">(</span><span class="n">code_verifier</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">"""Return the RFC 7636 ``S256`` code challenge of ``code_verifier``."""</span>
+    <span class="n">digest</span> <span class="o">=</span> <span class="n">hashlib</span><span class="o">.</span><span class="n">sha256</span><span class="p">(</span><span class="n">code_verifier</span><span class="o">.</span><span class="n">encode</span><span class="p">(</span><span class="s2">"ascii"</span><span class="p">))</span><span class="o">.</span><span class="n">digest</span><span class="p">()</span>
+    <span class="k">return</span> <span class="n">base64</span><span class="o">.</span><span class="n">urlsafe_b64encode</span><span class="p">(</span><span class="n">digest</span><span class="p">)</span><span class="o">.</span><span class="n">rstrip</span><span class="p">(</span><span class="sa">b</span><span class="s2">"="</span><span class="p">)</span><span class="o">.</span><span class="n">decode</span><span class="p">(</span><span class="s2">"ascii"</span><span class="p">)</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_set_login_cookie</span><span class="p">(</span><span class="n">response</span><span class="p">:</span> <span class="n">Response</span><span class="p">,</span> <span class="n">name</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">value</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">path</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">secure</span><span class="p">:</span> <span class="nb">bool</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">"""Set a cookie that only has to last from ``/login`` to ``/login_callback``."""</span>
+    <span class="n">response</span><span class="o">.</span><span class="n">set_cookie</span><span class="p">(</span><span class="n">name</span><span class="p">,</span> <span class="n">value</span><span class="p">,</span> <span class="n">max_age</span><span class="o">=</span><span class="mi">300</span><span class="p">,</span> <span class="n">path</span><span class="o">=</span><span class="n">path</span><span class="p">,</span> <span class="n">httponly</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">secure</span><span class="o">=</span><span class="n">secure</span><span class="p">)</span>
+
 
 <span class="k">def</span><span class="w"> </span><span class="nf">_login_callback_url</span><span class="p">(</span><span class="n">request</span><span class="p">:</span> <span class="n">Request</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">"""</span>
@@ -744,29 +764,35 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
 <span class="nd">@login_router</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"/login"</span><span class="p">)</span>
 <div class="viewcode-block" id="login">
 <a class="viewcode-back" href="../../../../../../_api/airflow/providers/keycloak/auth_manager/routes/login/index.html#airflow.providers.keycloak.auth_manager.routes.login.login">[docs]</a>
-<span class="k">def</span><span class="w"> </span><span class="nf">login</span><span class="p">(</span><span class="n">request</span><span class="p">:</span> <span class="n">Request</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">RedirectResponse</span><span class="p">:</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">login</span><span class="p">(</span><span class="n">request</span><span class="p">:</span> <span class="n">Request</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Response</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">"""Initiate the authentication."""</span>
     <span class="n">client</span> <span class="o">=</span> <span class="n">KeycloakAuthManager</span><span class="o">.</span><span class="n">get_keycloak_client</span><span class="p">()</span>
     <span class="n">redirect_uri</span> <span class="o">=</span> <span class="n">_login_callback_url</span><span class="p">(</span><span class="n">request</span><span class="p">)</span>
     <span class="n">state</span> <span class="o">=</span> <span class="n">secrets</span><span class="o">.</span><span class="n">token_urlsafe</span><span class="p">(</span><span class="mi">32</span><span class="p">)</span>
-    <span class="n">auth_url</span> <span class="o">=</span> <span class="n">client</span><span class="o">.</span><span class="n">auth_url</span><span class="p">(</span><span class="n">redirect_uri</span><span class="o">=</span><span class="nb">str</span><span class="p">(</span><span class="n">redirect_uri</span><span class="p">),</span> <span class="n">scope</span><span class="o">=</span><span class="s2">"openid"</span><span class="p">,</span> <span class="n">state</span><span class="o">=</span><span class="n">state</span><span class="p">)</span>
+    <span class="c1"># 86 characters, within the 43 to 128 that RFC 7636 allows.</span>
+    <span class="n">code_verifier</span> <span class="o">=</span> <span class="n">secrets</span><span class="o">.</span><span class="n">token_urlsafe</span><span class="p">(</span><span class="mi">64</span><span class="p">)</span>
+    <span class="k">try</span><span class="p">:</span>
+        <span class="k">with</span> <span class="n">translate_keycloak_outage</span><span class="p">():</span>
+            <span class="n">auth_url</span> <span class="o">=</span> <span class="n">client</span><span class="o">.</span><span class="n">auth_url</span><span class="p">(</span>
+                <span class="n">redirect_uri</span><span class="o">=</span><span class="nb">str</span><span class="p">(</span><span class="n">redirect_uri</span><span class="p">),</span>
+                <span class="n">scope</span><span class="o">=</span><span class="s2">"openid"</span><span class="p">,</span>
+                <span class="n">state</span><span class="o">=</span><span class="n">state</span><span class="p">,</span>
+                <span class="n">code_challenge</span><span class="o">=</span><span class="n">_build_code_challenge</span><span class="p">(</span><span class="n">code_verifier</span><span class="p">),</span>
+                <span class="n">code_challenge_method</span><span class="o">=</span><span class="s2">"S256"</span><span class="p">,</span>
+            <span class="p">)</span>
+    <span class="k">except</span> <span class="n">HTTPException</span> <span class="k">as</span> <span class="n">e</span><span class="p">:</span>
+        <span class="k">return</span> <span class="n">HTMLResponse</span><span class="p">(</span><span class="n">e</span><span class="o">.</span><span class="n">detail</span><span class="p">,</span> <span class="n">status_code</span><span class="o">=</span><span class="n">e</span><span class="o">.</span><span class="n">status_code</span><span class="p">)</span>
     <span class="n">response</span> <span class="o">=</span> <span class="n">RedirectResponse</span><span class="p">(</span><span class="n">auth_url</span><span class="p">)</span>
     <span class="n">secure</span> <span class="o">=</span> <span class="n">request</span><span class="o">.</span><span class="n">base_url</span><span class="o">.</span><span class="n">scheme</span> <span class="o">==</span> <span class="s2">"https"</span> <span class="ow">or</span> <span class="nb">bool</span><span class="p">(</span><span class="n">conf</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"api"</span><span class="p">,</span> <span class="s2">"ssl_cert"</span><span class="p">,</span> <span class="n">fallback</span><span class="o">=</span><span class="s2">""</span><span class="p">))</span>
     <span class="n">cookie_path</span> <span class="o">=</span> <span class="n">get_cookie_path</span><span class="p">()</span>
-    <span class="n">response</span><span class="o">.</span><span class="n">set_cookie</span><span class="p">(</span>
-        <span class="n">COOKIE_NAME_OAUTH_STATE</span><span class="p">,</span> <span class="n">state</span><span class="p">,</span> <span class="n">max_age</span><span class="o">=</span><span class="mi">300</span><span class="p">,</span> <span class="n">path</span><span class="o">=</span><span class="n">cookie_path</span><span class="p">,</span> <span class="n">httponly</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">secure</span><span class="o">=</span><span class="n">secure</span>
+    <span class="n">_set_login_cookie</span><span class="p">(</span><span class="n">response</span><span class="p">,</span> <span class="n">COOKIE_NAME_OAUTH_STATE</span><span class="p">,</span> <span class="n">state</span><span class="p">,</span> <span class="n">path</span><span class="o">=</span><span class="n">cookie_path</span><span class="p">,</span> <span class="n">secure</span><span class="o">=</span><span class="n">secure</span><span class="p">)</span>
+    <span class="n">_set_login_cookie</span><span class="p">(</span>
+        <span class="n">response</span><span class="p">,</span> <span class="n">COOKIE_NAME_OAUTH_CODE_VERIFIER</span><span class="p">,</span> <span class="n">code_verifier</span><span class="p">,</span> <span class="n">path</span><span class="o">=</span><span class="n">cookie_path</span><span class="p">,</span> <span class="n">secure</span><span class="o">=</span><span class="n">secure</span>
     <span class="p">)</span>
     <span class="c1"># Remember where the user was going so the callback can send them back there</span>
     <span class="n">next_url</span> <span class="o">=</span> <span class="n">request</span><span class="o">.</span><span class="n">query_params</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"next"</span><span class="p">)</span>
     <span class="k">if</span> <span class="n">next_url</span> <span class="ow">and</span> <span class="n">is_safe_url</span><span class="p">(</span><span class="n">next_url</span><span class="p">,</span> <span class="n">request</span><span class="o">=</span><span class="n">request</span><span class="p">):</span>
-        <span class="n">response</span><span class="o">.</span><span class="n">set_cookie</span><span class="p">(</span>
-            <span class="n">COOKIE_NAME_LOGIN_NEXT_URL</span><span class="p">,</span>
-            <span class="n">next_url</span><span class="p">,</span>
-            <span class="n">max_age</span><span class="o">=</span><span class="mi">300</span><span class="p">,</span>
-            <span class="n">path</span><span class="o">=</span><span class="n">cookie_path</span><span class="p">,</span>
-            <span class="n">httponly</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
-            <span class="n">secure</span><span class="o">=</span><span class="n">secure</span><span class="p">,</span>
-        <span class="p">)</span>
+        <span class="n">_set_login_cookie</span><span class="p">(</span><span class="n">response</span><span class="p">,</span> <span class="n">COOKIE_NAME_LOGIN_NEXT_URL</span><span class="p">,</span> <span class="n">next_url</span><span class="p">,</span> <span class="n">path</span><span class="o">=</span><span class="n">cookie_path</span><span class="p">,</span> <span class="n">secure</span><span class="o">=</span><span class="n">secure</span><span class="p">)</span>
     <span class="k">else</span><span class="p">:</span>
         <span class="c1"># Do not let a target left over from an earlier, unfinished login be used</span>
         <span class="n">response</span><span class="o">.</span><span class="n">delete_cookie</span><span class="p">(</span><span class="n">COOKIE_NAME_LOGIN_NEXT_URL</span><span class="p">,</span> <span class="n">path</span><span class="o">=</span><span class="n">cookie_path</span><span class="p">,</span> <span class="n">httponly</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">secure</span><span class="o">=</span><span class="n">secure</span><span class="p">)</span>
@@ -822,23 +848,44 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
 <a class="viewcode-back" href="../../../../../../_api/airflow/providers/keycloak/auth_manager/routes/login/index.html#airflow.providers.keycloak.auth_manager.routes.login.login_callback">[docs]</a>
 <span class="k">def</span><span class="w"> </span><span class="nf">login_callback</span><span class="p">(</span><span class="n">request</span><span class="p">:</span> <span class="n">Request</span><span class="p">):</span>
 <span class="w">    </span><span class="sd">"""Authenticate the user."""</span>
-    <span class="n">code</span> <span class="o">=</span> <span class="n">request</span><span class="o">.</span><span class="n">query_params</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"code"</span><span class="p">)</span>
-    <span class="k">if</span> <span class="ow">not</span> <span class="n">code</span><span class="p">:</span>
-        <span class="k">return</span> <span class="n">HTMLResponse</span><span class="p">(</span><span class="s2">"Missing code"</span><span class="p">,</span> <span class="n">status_code</span><span class="o">=</span><span class="mi">400</span><span class="p">)</span>
+    <span class="c1"># Before the error check, so that a forged ``?error=`` link cannot write to the log.</span>
     <span class="n">state_q</span> <span class="o">=</span> <span class="n">request</span><span class="o">.</span><span class="n">query_params</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"state"</span><span class="p">,</span> <span class="s2">""</span><span class="p">)</span>
     <span class="n">state_c</span> <span class="o">=</span> <span class="n">request</span><span class="o">.</span><span class="n">cookies</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">COOKIE_NAME_OAUTH_STATE</span><span class="p">,</span> <span class="s2">""</span><span class="p">)</span>
     <span class="k">if</span> <span class="ow">not</span> <span class="n">state_q</span> <span class="ow">or</span> <span class="ow">not</span> <span class="n">state_c</span> <span class="ow">or</span> <span class="ow">not</span> <span class="n">secrets</span><span class="o">.</span><span class="n">compare_digest</span><span class="p">(</span><span class="n">state_q</span><span class="p">,</span> <span class="n">state_c</span><span class="p">):</span>
         <span class="k">return</span> <span class="n">HTMLResponse</span><span class="p">(</span><span class="s2">"Invalid OAuth state parameter"</span><span class="p">,</span> <span class="n">status_code</span><span class="o">=</span><span class="mi">403</span><span class="p">)</span>
+    <span class="k">if</span> <span class="n">error</span> <span class="o">:=</span> <span class="n">request</span><span class="o">.</span><span class="n">query_params</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"error"</span><span class="p">):</span>
+        <span class="c1"># RFC 6749 section 4.1.2.1: Keycloak redirects back with an error instead of a code, for example</span>
+        <span class="c1"># when the client requires a PKCE method other than S256.</span>
+        <span class="n">log</span><span class="o">.</span><span class="n">warning</span><span class="p">(</span>
+            <span class="s2">"Keycloak refused the login: </span><span class="si">%r</span><span class="s2"> (</span><span class="si">%r</span><span class="s2">)"</span><span class="p">,</span>
+            <span class="n">error</span><span class="p">[:</span><span class="n">_MAX_LOGGED_ERROR_LENGTH</span><span class="p">],</span>
+            <span class="n">request</span><span class="o">.</span><span class="n">query_params</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"error_description"</span><span class="p">,</span> <span class="s2">""</span><span class="p">)[:</span><span class="n">_MAX_LOGGED_ERROR_LENGTH</span><span class="p">],</span>
+        <span class="p">)</span>
+        <span class="k">if</span> <span class="n">error</span> <span class="ow">in</span> <span class="n">KEYCLOAK_SIDE_LOGIN_ERRORS</span><span class="p">:</span>
+            <span class="k">return</span> <span class="n">HTMLResponse</span><span class="p">(</span><span class="s2">"Keycloak is unavailable"</span><span class="p">,</span> <span class="n">status_code</span><span class="o">=</span><span class="mi">503</span><span class="p">)</span>
+        <span class="k">return</span> <span class="n">HTMLResponse</span><span class="p">(</span><span class="s2">"Keycloak refused the login"</span><span class="p">,</span> <span class="n">status_code</span><span class="o">=</span><span class="mi">403</span><span class="p">)</span>
+    <span class="n">code</span> <span class="o">=</span> <span class="n">request</span><span class="o">.</span><span class="n">query_params</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"code"</span><span class="p">)</span>
+    <span class="k">if</span> <span class="ow">not</span> <span class="n">code</span><span class="p">:</span>
+        <span class="k">return</span> <span class="n">HTMLResponse</span><span class="p">(</span><span class="s2">"Missing code"</span><span class="p">,</span> <span class="n">status_code</span><span class="o">=</span><span class="mi">400</span><span class="p">)</span>
+    <span class="n">code_verifier</span> <span class="o">=</span> <span class="n">request</span><span class="o">.</span><span class="n">cookies</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">COOKIE_NAME_OAUTH_CODE_VERIFIER</span><span class="p">)</span>
+    <span class="k">if</span> <span class="ow">not</span> <span class="n">code_verifier</span><span class="p">:</span>
+        <span class="k">return</span> <span class="n">HTMLResponse</span><span class="p">(</span><span class="s2">"Missing PKCE code verifier"</span><span class="p">,</span> <span class="n">status_code</span><span class="o">=</span><span class="mi">403</span><span class="p">)</span>
 
     <span class="n">client</span> <span class="o">=</span> <span class="n">KeycloakAuthManager</span><span class="o">.</span><span class="n">get_keycloak_client</span><span class="p">()</span>
     <span class="n">redirect_uri</span> <span class="o">=</span> <span class="n">_login_callback_url</span><span class="p">(</span><span class="n">request</span><span class="p">)</span>
 
-    <span class="n">tokens</span> <span class="o">=</span> <span class="n">client</span><span class="o">.</span><span class="n">token</span><span class="p">(</span>
-        <span class="n">grant_type</span><span class="o">=</span><span class="s2">"authorization_code"</span><span class="p">,</span>
-        <span class="n">code</span><span class="o">=</span><span class="n">code</span><span class="p">,</span>
-        <span class="n">redirect_uri</span><span class="o">=</span><span class="nb">str</span><span class="p">(</span><span class="n">redirect_uri</span><span class="p">),</span>
-    <span class="p">)</span>
-    <span class="n">user</span> <span class="o">=</span> <span class="n">build_user_from_userinfo</span><span class="p">(</span><span class="n">client</span><span class="p">,</span> <span class="n">tokens</span><span class="p">)</span>
+    <span class="k">try</span><span class="p">:</span>
+        <span class="k">with</span> <span class="n">translate_keycloak_outage</span><span class="p">(</span><span class="n">rejected_detail</span><span class="o">=</span><span class="s2">"Invalid authorization code"</span><span class="p">):</span>
+            <span class="n">tokens</span> <span class="o">=</span> <span class="n">client</span><span class="o">.</span><span class="n">token</span><span class="p">(</span>
+                <span class="n">grant_type</span><span class="o">=</span><span class="s2">"authorization_code"</span><span class="p">,</span>
+                <span class="n">code</span><span class="o">=</span><span class="n">code</span><span class="p">,</span>
+                <span class="n">redirect_uri</span><span class="o">=</span><span class="nb">str</span><span class="p">(</span><span class="n">redirect_uri</span><span class="p">),</span>
+                <span class="n">code_verifier</span><span class="o">=</span><span class="n">code_verifier</span><span class="p">,</span>
+            <span class="p">)</span>
+        <span class="k">with</span> <span class="n">translate_keycloak_outage</span><span class="p">():</span>
+            <span class="n">user</span> <span class="o">=</span> <span class="n">build_user_from_userinfo</span><span class="p">(</span><span class="n">client</span><span class="p">,</span> <span class="n">tokens</span><span class="p">)</span>
+    <span class="k">except</span> <span class="n">HTTPException</span> <span class="k">as</span> <span class="n">e</span><span class="p">:</span>
+        <span class="k">return</span> <span class="n">HTMLResponse</span><span class="p">(</span><span class="n">e</span><span class="o">.</span><span class="n">detail</span><span class="p">,</span> <span class="n">status_code</span><span class="o">=</span><span class="n">e</span><span class="o">.</span><span class="n">status_code</span><span class="p">)</span>
     <span class="n">token</span> <span class="o">=</span> <span class="n">get_auth_manager</span><span class="p">()</span><span class="o">.</span><span class="n">generate_jwt</span><span class="p">(</span><span class="n">user</span><span class="p">)</span>
     <span class="n">request</span><span class="o">.</span><span class="n">state</span><span class="o">.</span><span class="n">jwt_token_issued</span> <span class="o">=</span> <span class="kc">True</span>
 
@@ -875,7 +922,8 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
                 <span class="n">httponly</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
             <span class="p">)</span>
 
-    <span class="n">response</span><span class="o">.</span><span class="n">delete_cookie</span><span class="p">(</span><span class="n">COOKIE_NAME_LOGIN_NEXT_URL</span><span class="p">,</span> <span class="n">path</span><span class="o">=</span><span class="n">cookie_path</span><span class="p">,</span> <span class="n">secure</span><span class="o">=</span><span class="n">secure</span><span class="p">,</span> <span class="n">httponly</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+    <span class="k">for</span> <span class="n">name</span> <span class="ow">in</span> <span class="p">(</span><span class="n">COOKIE_NAME_LOGIN_NEXT_URL</span><span class="p">,</span> <span class="n">COOKIE_NAME_OAUTH_CODE_VERIFIER</span><span class="p">,</span> <span class="n">COOKIE_NAME_OAUTH_STATE</span><span class="p">):</span>
+        <span class="n">response</span><span class="o">.</span><span class="n">delete_cookie</span><span class="p">(</span><span class="n">name</span><span class="p">,</span> <span class="n">path</span><span class="o">=</span><span class="n">cookie_path</span><span class="p">,</span> <span class="n">secure</span><span class="o">=</span><span class="n">secure</span><span class="p">,</span> <span class="n">httponly</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
     <span class="k">return</span> <span class="n">response</span></div>
 
 
@@ -883,27 +931,27 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
 <span class="nd">@login_router</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"/logout"</span><span class="p">)</span>
 <div class="viewcode-block" id="logout">
 <a class="viewcode-back" href="../../../../../../_api/airflow/providers/keycloak/auth_manager/routes/login/index.html#airflow.providers.keycloak.auth_manager.routes.login.logout">[docs]</a>
-<span class="k">def</span><span class="w"> </span><span class="nf">logout</span><span class="p">(</span><span class="n">request</span><span class="p">:</span> <span class="n">Request</span><span class="p">):</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">logout</span><span class="p">(</span><span class="n">request</span><span class="p">:</span> <span class="n">Request</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Response</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">"""Log out the user from Keycloak."""</span>
-    <span class="n">auth_manager</span> <span class="o">=</span> <span class="n">cast</span><span class="p">(</span><span class="s2">"KeycloakAuthManager"</span><span class="p">,</span> <span class="n">get_auth_manager</span><span class="p">())</span>
-    <span class="n">keycloak_config</span> <span class="o">=</span> <span class="n">auth_manager</span><span class="o">.</span><span class="n">get_keycloak_client</span><span class="p">()</span><span class="o">.</span><span class="n">well_known</span><span class="p">()</span>
-    <span class="n">end_session_endpoint</span> <span class="o">=</span> <span class="n">keycloak_config</span><span class="p">[</span><span class="s2">"end_session_endpoint"</span><span class="p">]</span>
-
     <span class="n">id_token</span> <span class="o">=</span> <span class="n">request</span><span class="o">.</span><span class="n">cookies</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">COOKIE_NAME_ID_TOKEN</span><span class="p">)</span>
     <span class="n">base_url</span> <span class="o">=</span> <span class="n">conf</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"api"</span><span class="p">,</span> <span class="s2">"base_url"</span><span class="p">,</span> <span class="n">fallback</span><span class="o">=</span><span class="s2">"/"</span><span class="p">)</span>
     <span class="n">post_logout_redirect_uri</span> <span class="o">=</span> <span class="n">urljoin</span><span class="p">(</span><span class="n">base_url</span><span class="p">,</span> <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">AUTH_MANAGER_FASTAPI_APP_PREFIX</span><span class="si">}</span><span class="s2">/logout_callback"</span><span class="p">)</span>
 
     <span class="c1"># Validate id_token format before using in redirect (JWT tokens have 3 parts separated by dots)</span>
-    <span class="k">if</span> <span class="n">id_token</span> <span class="ow">and</span> <span class="n">id_token</span><span class="o">.</span><span class="n">count</span><span class="p">(</span><span class="s2">"."</span><span class="p">)</span> <span class="o">==</span> <span class="mi">2</span> <span class="ow">and</span> <span class="nb">all</span><span class="p">(</span><span class="n">c</span><span class="o">.</span><span class="n">isalnum</span><span class="p">()</span> <span class="ow">or</span> <span class="n">c</span> <span class="ow">in</span> <span class="s2">".-_"</span> <span class="k">for</span> <span class="n">c</span> <span class="ow">in</span> <span class="n">id_token</span><span class="p">):</span>
-        <span class="n">encoded_id_token</span> <span class="o">=</span> <span class="n">quote</span><span class="p">(</span><span class="n">id_token</span><span class="p">,</span> <span class="n">safe</span><span class="o">=</span><span class="s2">""</span><span class="p">)</span>
-        <span class="n">logout_url</span> <span class="o">=</span> <span class="p">(</span>
-            <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">end_session_endpoint</span><span class="si">}</span><span class="s2">?post_logout_redirect_uri=</span><span class="si">{</span><span class="n">post_logout_redirect_uri</span><span class="si">}</span><span class="s2">"</span>
-            <span class="sa">f</span><span class="s2">"&amp;id_token_hint=</span><span class="si">{</span><span class="n">encoded_id_token</span><span class="si">}</span><span class="s2">"</span>
-        <span class="p">)</span>
-    <span class="k">else</span><span class="p">:</span>
-        <span class="n">logout_url</span> <span class="o">=</span> <span class="nb">str</span><span class="p">(</span><span class="n">post_logout_redirect_uri</span><span class="p">)</span>
+    <span class="k">if</span> <span class="ow">not</span> <span class="p">(</span><span class="n">id_token</span> <span class="ow">and</span> <span class="n">id_token</span><span class="o">.</span><span class="n">count</span><span class="p">(</span><span class="s2">"."</span><span class="p">)</span> <span class="o">==</span> <span class="mi">2</span> <span class="ow">and</span> <span class="nb">all</span><span class="p">(</span><span class="n">c</span><span class="o">.</span><span class="n">isalnum</span><span class="p">()</span> <span class="ow">or</span> <span class="n">c</span> <span class="ow">in</span> <span class="s2">".-_"</span> <span class="k">for</span> <span class="n">c</span> <span class="ow">in</span> <span class="n">id_token</span><span class="p">)):</span>
+        <span class="k">return</span> <span class="n">RedirectResponse</span><span class="p">(</span><span class="n">post_logout_redirect_uri</span><span class="p">)</span>
 
-    <span class="k">return</span> <span class="n">RedirectResponse</span><span class="p">(</span><span class="n">logout_url</span><span class="p">)</span></div>
+    <span class="k">try</span><span class="p">:</span>
+        <span class="k">with</span> <span class="n">translate_keycloak_outage</span><span class="p">():</span>
+            <span class="n">keycloak_config</span> <span class="o">=</span> <span class="n">KeycloakAuthManager</span><span class="o">.</span><span class="n">get_keycloak_client</span><span class="p">()</span><span class="o">.</span><span class="n">well_known</span><span class="p">()</span>
+    <span class="k">except</span> <span class="n">HTTPException</span> <span class="k">as</span> <span class="n">e</span><span class="p">:</span>
+        <span class="k">return</span> <span class="n">HTMLResponse</span><span class="p">(</span><span class="n">e</span><span class="o">.</span><span class="n">detail</span><span class="p">,</span> <span class="n">status_code</span><span class="o">=</span><span class="n">e</span><span class="o">.</span><span class="n">status_code</span><span class="p">)</span>
+
+    <span class="n">encoded_id_token</span> <span class="o">=</span> <span class="n">quote</span><span class="p">(</span><span class="n">id_token</span><span class="p">,</span> <span class="n">safe</span><span class="o">=</span><span class="s2">""</span><span class="p">)</span>
+    <span class="k">return</span> <span class="n">RedirectResponse</span><span class="p">(</span>
+        <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">keycloak_config</span><span class="p">[</span><span class="s1">'end_session_endpoint'</span><span class="p">]</span><span class="si">}</span><span class="s2">?post_logout_redirect_uri=</span><span class="si">{</span><span class="n">post_logout_redirect_uri</span><span class="si">}</span><span class="s2">"</span>
+        <span class="sa">f</span><span class="s2">"&amp;id_token_hint=</span><span class="si">{</span><span class="n">encoded_id_token</span><span class="si">}</span><span class="s2">"</span>
+    <span class="p">)</span></div>
 
 
 
@@ -1206,13 +1254,13 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
     <script src="../../../../../../_static/_gen/external/js/jquery-3.4.1.min.js" integrity="sha256-CSXorXvZcTkaix6Yvo6HppcZGetbYMGWSFlBw8HfCJo=" crossorigin="anonymous"></script>
     <script src="../../../../../../_static/_gen/external/js/popper-2.11.8.min.js"></script>
     <script src="../../../../../../_static/_gen/external/js/bootstrap-5.3.3.min.js"></script>
-        <script src="../../../../../../_static/documentation_options.js?v=9e420a66"></script>
+        <script src="../../../../../../_static/documentation_options.js?v=ef97403f"></script>
         <script src="../../../../../../_static/doctools.js?v=fd6eb6e6"></script>
         <script src="../../../../../../_static/sphinx_highlight.js?v=6ffebe34"></script>
         <script src="../../../../../../_static/clipboard.min.js?v=a7894cd8"></script>
         <script src="../../../../../../_static/copybutton.js?v=f281be69"></script>
         <script src="../../../../../../_static/js/globaltoc.js?v=32f50df6"></script>
         <script src="../../../../../../_static/js/search.js"></script>
-        <script src="../../../../../../_static/design-tabs.js?v=f930bc37"></script>
+        <script data-sd-tabs-storage-prefix="sphinx-design-tab-id-" src="../../../../../../_static/design-tabs.js?v=fcb327ea"></script>
 </body>
 </html>

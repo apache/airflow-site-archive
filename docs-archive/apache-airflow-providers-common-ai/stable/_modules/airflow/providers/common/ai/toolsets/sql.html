@@ -17,7 +17,7 @@
             <link rel="stylesheet" type="text/css" href="../../../../../../_static/_gen/css/main-custom.min.css?v=63a05bb6" />
             <link rel="stylesheet" type="text/css" href="../../../../../../_static/css/pagefind.css" />
             <link rel="stylesheet" type="text/css" href="../../../../../../_static/graphviz.css?v=4ae1632d" />
-            <link rel="stylesheet" type="text/css" href="../../../../../../_static/sphinx-design.min.css?v=95c83b7e" />
+            <link rel="stylesheet" type="text/css" href="../../../../../../_static/sphinx-design.min.css?v=6a604523" />
             <link rel="stylesheet" type="text/css" href="../../../../../../_static/custom.css?v=b9dc6846" />
             <link rel="index" title="Index" href="../../../../../../genindex.html" />
             <link rel="search" title="Search" href="../../../../../../search.html" />
@@ -709,6 +709,9 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
 
 <span class="kn">from</span><span class="w"> </span><span class="nn">__future__</span><span class="w"> </span><span class="kn">import</span> <span class="n">annotations</span>
 
+<span class="kn">import</span><span class="w"> </span><span class="nn">copy</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">hashlib</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">json</span>
 <span class="kn">import</span><span class="w"> </span><span class="nn">logging</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">contextlib</span><span class="w"> </span><span class="kn">import</span> <span class="n">suppress</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">TYPE_CHECKING</span><span class="p">,</span> <span class="n">Any</span>
@@ -718,6 +721,7 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
 
     <span class="kn">from</span><span class="w"> </span><span class="nn">airflow.providers.common.ai.utils.sql_validation</span><span class="w"> </span><span class="kn">import</span> <span class="p">(</span>
         <span class="n">SQLSafetyError</span><span class="p">,</span>
+        <span class="n">_reject_comments_and_unicode_escapes</span><span class="p">,</span>
         <span class="n">collect_table_references</span><span class="p">,</span>
         <span class="n">parse_sql</span> <span class="k">as</span> <span class="n">_parse_sql</span><span class="p">,</span>
         <span class="n">resolve_sqlglot_dialect</span><span class="p">,</span>
@@ -949,6 +953,19 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
 <span class="sd">    :param db_conn_id: Airflow connection ID for the database. Templated when the</span>
 <span class="sd">        toolset is passed to ``AgentOperator`` / ``@task.agent``, so each task</span>
 <span class="sd">        instance can reach its own database, e.g. one connection per customer.</span>
+<span class="sd">    :param hook_params: Keyword arguments for the constructor of the connection's hook,</span>
+<span class="sd">        as on the SQL operators, e.g. ``{"database": "ANALYTICS"}`` to query a database other</span>
+<span class="sd">        than the connection's default with the same credentials. Which keys a hook takes</span>
+<span class="sd">        is up to the hook, and most ignore a key they do not know, so check the spelling</span>
+<span class="sd">        against the hook's parameters. Introspection and unqualified table names use</span>
+<span class="sd">        the one database the hook is built with; only ``allowed_tables`` stops a query</span>
+<span class="sd">        from naming another. Templated like ``db_conn_id``. When set, the toolset's</span>
+<span class="sd">        ``id`` ends in a digest of the values, so a different database is a different</span>
+<span class="sd">        toolset to durable execution and to tool approval. The values must therefore</span>
+<span class="sd">        be JSON (strings, numbers, booleans, ``None``, lists and dicts with string</span>
+<span class="sd">        keys); anything else raises ``TypeError``. The digest keeps the values out of</span>
+<span class="sd">        the task log but does not protect a secret, so keep credentials on the</span>
+<span class="sd">        connection.</span>
 <span class="sd">    :param allowed_tables: Restrict the agent to a fixed set of tables. Omit the</span>
 <span class="sd">        argument (the default) to expose every table in ``schema``. No *value* means</span>
 <span class="sd">        allow-all: ``None`` and an empty list both raise ``ValueError``, so an allow-list</span>
@@ -1050,13 +1067,14 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
     <span class="c1"># Airflow's templater would render in place wherever the toolset is nested.</span>
 <div class="viewcode-block" id="SQLToolset.agent_template_fields">
 <a class="viewcode-back" href="../../../../../../_api/airflow/providers/common/ai/toolsets/sql/index.html#airflow.providers.common.ai.toolsets.sql.SQLToolset.agent_template_fields">[docs]</a>
-    <span class="n">agent_template_fields</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="p">(</span><span class="s2">"_db_conn_id"</span><span class="p">,)</span></div>
+    <span class="n">agent_template_fields</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="p">(</span><span class="s2">"_db_conn_id"</span><span class="p">,</span> <span class="s2">"_hook_params"</span><span class="p">)</span></div>
 
 
     <span class="k">def</span><span class="w"> </span><span class="fm">__init__</span><span class="p">(</span>
         <span class="bp">self</span><span class="p">,</span>
         <span class="n">db_conn_id</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
         <span class="o">*</span><span class="p">,</span>
+        <span class="n">hook_params</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
         <span class="n">allowed_tables</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="n">_UNSET</span><span class="p">,</span>
         <span class="n">allowed_functions</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
         <span class="n">schema</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
@@ -1085,6 +1103,10 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
         <span class="k">else</span><span class="p">:</span>
             <span class="bp">self</span><span class="o">.</span><span class="n">_allowed_tables</span> <span class="o">=</span> <span class="nb">frozenset</span><span class="p">(</span><span class="n">allowed_tables</span><span class="p">)</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_db_conn_id</span> <span class="o">=</span> <span class="n">db_conn_id</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">_hook_params</span> <span class="o">=</span> <span class="n">hook_params</span>
+        <span class="c1"># Computed for its check: a value the id cannot represent fails here, when the</span>
+        <span class="c1"># Dag is parsed, and not at the first read of ``id`` inside a running task.</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">_get_hook_params_id_suffix</span><span class="p">()</span>
         <span class="c1"># Case-folded so matching a query's function names (also case-folded) is</span>
         <span class="c1"># case-insensitive, mirroring how allowed_tables is compared.</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_allowed_functions</span><span class="p">:</span> <span class="nb">frozenset</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="p">(</span>
@@ -1158,8 +1180,26 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
 <div class="viewcode-block" id="SQLToolset.id">
 <a class="viewcode-back" href="../../../../../../_api/airflow/providers/common/ai/toolsets/sql/index.html#airflow.providers.common.ai.toolsets.sql.SQLToolset.id">[docs]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">id</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
-        <span class="k">return</span> <span class="sa">f</span><span class="s2">"sql-</span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">_db_conn_id</span><span class="si">}{</span><span class="bp">self</span><span class="o">.</span><span class="n">_get_tool_prefix_id_suffix</span><span class="p">()</span><span class="si">}</span><span class="s2">"</span></div>
+        <span class="c1"># The id is what the approval-resume check, durable step names and the "Rendered</span>
+        <span class="c1"># toolset" log line compare, so anything that changes which database the hook</span>
+        <span class="c1"># reaches is part of it. A digest keeps the values out of the log; it is short and</span>
+        <span class="c1"># unsalted, so it does not protect a secret passed in hook_params.</span>
+        <span class="k">return</span> <span class="sa">f</span><span class="s2">"sql-</span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">_db_conn_id</span><span class="si">}{</span><span class="bp">self</span><span class="o">.</span><span class="n">_get_tool_prefix_id_suffix</span><span class="p">()</span><span class="si">}{</span><span class="bp">self</span><span class="o">.</span><span class="n">_get_hook_params_id_suffix</span><span class="p">()</span><span class="si">}</span><span class="s2">"</span></div>
 
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">_get_hook_params_id_suffix</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
+        <span class="k">if</span> <span class="ow">not</span> <span class="bp">self</span><span class="o">.</span><span class="n">_hook_params</span><span class="p">:</span>
+            <span class="k">return</span> <span class="s2">""</span>
+        <span class="c1"># No ``default=``: a repr (of a set, or of an object) can differ between</span>
+        <span class="c1"># processes, and the id has to be the same in every process of one task.</span>
+        <span class="k">try</span><span class="p">:</span>
+            <span class="n">serialized</span> <span class="o">=</span> <span class="n">json</span><span class="o">.</span><span class="n">dumps</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_hook_params</span><span class="p">,</span> <span class="n">sort_keys</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+        <span class="k">except</span> <span class="ne">TypeError</span> <span class="k">as</span> <span class="n">e</span><span class="p">:</span>
+            <span class="k">raise</span> <span class="ne">TypeError</span><span class="p">(</span>
+                <span class="s2">"hook_params must hold JSON values (strings, numbers, booleans, None, lists, "</span>
+                <span class="sa">f</span><span class="s2">"and dicts with string keys), because the toolset id is derived from them: </span><span class="si">{</span><span class="n">e</span><span class="si">}</span><span class="s2">"</span>
+            <span class="p">)</span> <span class="kn">from</span><span class="w"> </span><span class="nn">e</span>
+        <span class="k">return</span> <span class="sa">f</span><span class="s2">"-</span><span class="si">{</span><span class="n">hashlib</span><span class="o">.</span><span class="n">sha256</span><span class="p">(</span><span class="n">serialized</span><span class="o">.</span><span class="n">encode</span><span class="p">())</span><span class="o">.</span><span class="n">hexdigest</span><span class="p">()[:</span><span class="mi">8</span><span class="p">]</span><span class="si">}</span><span class="s2">"</span>
 
     <span class="c1"># ------------------------------------------------------------------</span>
     <span class="c1"># Lazy hook resolution</span>
@@ -1168,7 +1208,11 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
     <span class="k">def</span><span class="w"> </span><span class="nf">_get_db_hook</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">DbApiHook</span><span class="p">:</span>
         <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">_hook</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
             <span class="k">try</span><span class="p">:</span>
-                <span class="n">hook</span> <span class="o">=</span> <span class="n">BaseHook</span><span class="o">.</span><span class="n">get_connection</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_db_conn_id</span><span class="p">)</span><span class="o">.</span><span class="n">get_hook</span><span class="p">()</span>
+                <span class="c1"># A copy: get_hook unpacks only the top level, and a hook or driver that</span>
+                <span class="c1"># writes into a nested value would otherwise change this toolset's id mid-run.</span>
+                <span class="n">hook</span> <span class="o">=</span> <span class="n">BaseHook</span><span class="o">.</span><span class="n">get_connection</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_db_conn_id</span><span class="p">)</span><span class="o">.</span><span class="n">get_hook</span><span class="p">(</span>
+                    <span class="n">hook_params</span><span class="o">=</span><span class="n">copy</span><span class="o">.</span><span class="n">deepcopy</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_hook_params</span><span class="p">)</span>
+                <span class="p">)</span>
             <span class="k">except</span> <span class="ne">Exception</span> <span class="k">as</span> <span class="n">e</span><span class="p">:</span>
                 <span class="k">raise</span> <span class="n">_build_connection_error</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_db_conn_id</span><span class="p">,</span> <span class="n">e</span><span class="p">)</span> <span class="kn">from</span><span class="w"> </span><span class="nn">e</span>
             <span class="k">if</span> <span class="ow">not</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">hook</span><span class="p">,</span> <span class="n">DbApiHook</span><span class="p">):</span>
@@ -1508,6 +1552,9 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
             <span class="n">statements</span> <span class="o">=</span> <span class="n">_parse_sql</span><span class="p">(</span>
                 <span class="n">sql</span><span class="p">,</span> <span class="n">dialect</span><span class="o">=</span><span class="n">dialect</span><span class="p">,</span> <span class="n">allow_multiple_statements</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">_allowed_canonical</span> <span class="ow">is</span> <span class="kc">None</span>
             <span class="p">)</span>
+            <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">_allowed_canonical</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+                <span class="c1"># The table check only sees the comments sqlglot keeps on the AST.</span>
+                <span class="n">_reject_comments_and_unicode_escapes</span><span class="p">(</span><span class="n">sql</span><span class="p">,</span> <span class="n">dialect</span><span class="o">=</span><span class="n">dialect</span><span class="p">)</span>
         <span class="k">if</span> <span class="n">statements</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
             <span class="bp">self</span><span class="o">.</span><span class="n">_enforce_allowed_tables</span><span class="p">(</span><span class="n">statements</span><span class="p">)</span>
 
@@ -1823,6 +1870,6 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
         <script src="../../../../../../_static/copybutton.js?v=f281be69"></script>
         <script src="../../../../../../_static/js/globaltoc.js?v=32f50df6"></script>
         <script src="../../../../../../_static/js/search.js"></script>
-        <script src="../../../../../../_static/design-tabs.js?v=f930bc37"></script>
+        <script data-sd-tabs-storage-prefix="sphinx-design-tab-id-" src="../../../../../../_static/design-tabs.js?v=fcb327ea"></script>
 </body>
 </html>

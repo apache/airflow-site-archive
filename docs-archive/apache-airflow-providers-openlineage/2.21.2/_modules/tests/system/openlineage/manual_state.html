@@ -17,7 +17,7 @@
             <link rel="stylesheet" type="text/css" href="../../../../_static/_gen/css/main-custom.min.css?v=63a05bb6" />
             <link rel="stylesheet" type="text/css" href="../../../../_static/css/pagefind.css" />
             <link rel="stylesheet" type="text/css" href="../../../../_static/graphviz.css?v=4ae1632d" />
-            <link rel="stylesheet" type="text/css" href="../../../../_static/sphinx-design.min.css?v=95c83b7e" />
+            <link rel="stylesheet" type="text/css" href="../../../../_static/sphinx-design.min.css?v=6a604523" />
             <link rel="stylesheet" type="text/css" href="../../../../_static/custom.css?v=b9dc6846" />
             <link rel="index" title="Index" href="../../../../genindex.html" />
             <link rel="search" title="Search" href="../../../../search.html" />
@@ -687,7 +687,8 @@ window.PAGEFIND_PATH = '../../../../_pagefind/pagefind.js';
 <span class="sd">  ``SYSTEM_TESTS_OL_API_PASSWORD`` are used: exchanged for a token on Airflow 3, as basic auth on Airflow 2.</span>
 
 <span class="sd">The REST API version follows the Airflow version the task runs on: ``/api/v2`` on Airflow 3, ``/api/v1`` on 2.</span>
-<span class="sd">A request that times out is retried a few times, as the API server may be behind a proxy that sometimes hangs.</span>
+<span class="sd">A request that times out or can't connect is retried a few times, and a GET that gets a server error, as the API</span>
+<span class="sd">server may stall under load or be behind a proxy that sometimes hangs.</span>
 <span class="sd">"""</span>
 
 <span class="kn">from</span><span class="w"> </span><span class="nn">__future__</span><span class="w"> </span><span class="kn">import</span> <span class="n">annotations</span>
@@ -731,7 +732,11 @@ window.PAGEFIND_PATH = '../../../../_pagefind/pagefind.js';
 
 <div class="viewcode-block" id="REQUEST_ATTEMPTS">
 <a class="viewcode-back" href="../../../../_api/tests/system/openlineage/manual_state/index.html#tests.system.openlineage.manual_state.REQUEST_ATTEMPTS">[docs]</a>
-<span class="n">REQUEST_ATTEMPTS</span> <span class="o">=</span> <span class="mi">4</span></div>
+<span class="n">REQUEST_ATTEMPTS</span> <span class="o">=</span> <span class="mi">6</span></div>
+
+<div class="viewcode-block" id="REQUEST_RETRY_DELAY_SECONDS">
+<a class="viewcode-back" href="../../../../_api/tests/system/openlineage/manual_state/index.html#tests.system.openlineage.manual_state.REQUEST_RETRY_DELAY_SECONDS">[docs]</a>
+<span class="n">REQUEST_RETRY_DELAY_SECONDS</span> <span class="o">=</span> <span class="mi">5</span></div>
 
 <div class="viewcode-block" id="FINISHED_DAG_RUN_STATES">
 <a class="viewcode-back" href="../../../../_api/tests/system/openlineage/manual_state/index.html#tests.system.openlineage.manual_state.FINISHED_DAG_RUN_STATES">[docs]</a>
@@ -790,13 +795,33 @@ window.PAGEFIND_PATH = '../../../../_pagefind/pagefind.js';
                 <span class="o">**</span><span class="n">_get_auth</span><span class="p">(),</span>
                 <span class="o">**</span><span class="n">kwargs</span><span class="p">,</span>
             <span class="p">)</span>
-            <span class="k">break</span>
-        <span class="k">except</span> <span class="n">requests</span><span class="o">.</span><span class="n">exceptions</span><span class="o">.</span><span class="n">ReadTimeout</span><span class="p">:</span>
-            <span class="c1"># Reaching the API server through a proxy or an ingress, as a deployment other than the e2e one does,</span>
-            <span class="c1"># a request sometimes hangs until its timeout: a new connection usually gets through</span>
+        <span class="k">except</span> <span class="p">(</span><span class="n">requests</span><span class="o">.</span><span class="n">exceptions</span><span class="o">.</span><span class="n">ReadTimeout</span><span class="p">,</span> <span class="n">requests</span><span class="o">.</span><span class="n">exceptions</span><span class="o">.</span><span class="n">ConnectionError</span><span class="p">)</span> <span class="k">as</span> <span class="n">e</span><span class="p">:</span>
+            <span class="c1"># The API server can stall for a while under load (it does in the e2e tests), and reached through a</span>
+            <span class="c1"># proxy or an ingress a request sometimes hangs: a new connection usually gets through</span>
             <span class="k">if</span> <span class="n">attempt</span> <span class="o">==</span> <span class="n">REQUEST_ATTEMPTS</span><span class="p">:</span>
                 <span class="k">raise</span>
-            <span class="n">log</span><span class="o">.</span><span class="n">warning</span><span class="p">(</span><span class="s2">"</span><span class="si">%s</span><span class="s2"> </span><span class="si">%s</span><span class="s2"> timed out (attempt </span><span class="si">%s</span><span class="s2">/</span><span class="si">%s</span><span class="s2">), retrying"</span><span class="p">,</span> <span class="n">method</span><span class="p">,</span> <span class="n">path</span><span class="p">,</span> <span class="n">attempt</span><span class="p">,</span> <span class="n">REQUEST_ATTEMPTS</span><span class="p">)</span>
+            <span class="n">log</span><span class="o">.</span><span class="n">warning</span><span class="p">(</span>
+                <span class="s2">"</span><span class="si">%s</span><span class="s2"> </span><span class="si">%s</span><span class="s2"> failed with </span><span class="si">%s</span><span class="s2"> (attempt </span><span class="si">%s</span><span class="s2">/</span><span class="si">%s</span><span class="s2">), retrying"</span><span class="p">,</span>
+                <span class="n">method</span><span class="p">,</span>
+                <span class="n">path</span><span class="p">,</span>
+                <span class="nb">type</span><span class="p">(</span><span class="n">e</span><span class="p">)</span><span class="o">.</span><span class="vm">__name__</span><span class="p">,</span>
+                <span class="n">attempt</span><span class="p">,</span>
+                <span class="n">REQUEST_ATTEMPTS</span><span class="p">,</span>
+            <span class="p">)</span>
+        <span class="k">else</span><span class="p">:</span>
+            <span class="c1"># Only a GET is retried on a server error: a clear or a state change may have been applied already,</span>
+            <span class="c1"># and doing it twice changes the events the Dags check</span>
+            <span class="k">if</span> <span class="n">response</span><span class="o">.</span><span class="n">status_code</span> <span class="o">&lt;</span> <span class="mi">500</span> <span class="ow">or</span> <span class="n">method</span> <span class="o">!=</span> <span class="s2">"GET"</span> <span class="ow">or</span> <span class="n">attempt</span> <span class="o">==</span> <span class="n">REQUEST_ATTEMPTS</span><span class="p">:</span>
+                <span class="k">break</span>
+            <span class="n">log</span><span class="o">.</span><span class="n">warning</span><span class="p">(</span>
+                <span class="s2">"</span><span class="si">%s</span><span class="s2"> </span><span class="si">%s</span><span class="s2"> failed with </span><span class="si">%s</span><span class="s2"> (attempt </span><span class="si">%s</span><span class="s2">/</span><span class="si">%s</span><span class="s2">), retrying"</span><span class="p">,</span>
+                <span class="n">method</span><span class="p">,</span>
+                <span class="n">path</span><span class="p">,</span>
+                <span class="n">response</span><span class="o">.</span><span class="n">status_code</span><span class="p">,</span>
+                <span class="n">attempt</span><span class="p">,</span>
+                <span class="n">REQUEST_ATTEMPTS</span><span class="p">,</span>
+            <span class="p">)</span>
+        <span class="n">time</span><span class="o">.</span><span class="n">sleep</span><span class="p">(</span><span class="n">REQUEST_RETRY_DELAY_SECONDS</span> <span class="o">*</span> <span class="n">attempt</span><span class="p">)</span>
     <span class="k">if</span> <span class="ow">not</span> <span class="n">response</span><span class="o">.</span><span class="n">ok</span><span class="p">:</span>
         <span class="k">raise</span> <span class="ne">RuntimeError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">method</span><span class="si">}</span><span class="s2"> </span><span class="si">{</span><span class="n">path</span><span class="si">}</span><span class="s2"> failed with </span><span class="si">{</span><span class="n">response</span><span class="o">.</span><span class="n">status_code</span><span class="si">}</span><span class="s2">: </span><span class="si">{</span><span class="n">response</span><span class="o">.</span><span class="n">text</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
     <span class="k">return</span> <span class="n">response</span><span class="o">.</span><span class="n">json</span><span class="p">()</span>
@@ -1442,6 +1467,6 @@ window.PAGEFIND_PATH = '../../../../_pagefind/pagefind.js';
         <script src="../../../../_static/copybutton.js?v=f281be69"></script>
         <script src="../../../../_static/js/globaltoc.js?v=32f50df6"></script>
         <script src="../../../../_static/js/search.js"></script>
-        <script src="../../../../_static/design-tabs.js?v=f930bc37"></script>
+        <script data-sd-tabs-storage-prefix="sphinx-design-tab-id-" src="../../../../_static/design-tabs.js?v=fcb327ea"></script>
 </body>
 </html>

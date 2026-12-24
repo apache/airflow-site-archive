@@ -1,0 +1,71 @@
+airflow.providers.http.policies.retry
+=====================================
+
+.. py:module:: airflow.providers.http.policies.retry
+
+.. autoapi-nested-parse::
+
+   A retry policy that decides from the status of a failed HTTP request.
+
+   Requires Airflow 3.3+, where retry policies were added.
+
+
+
+Classes
+-------
+
+.. autoapisummary::
+
+   airflow.providers.http.policies.retry.HttpStatusRetryPolicy
+
+
+Module Contents
+---------------
+
+.. py:class:: HttpStatusRetryPolicy(*, max_retry_after = timedelta(hours=1))
+
+   Bases: :py:obj:`airflow.sdk.definitions.retry_policy.RetryPolicy`
+
+
+   Decide the retry of a failed HTTP request from the status of its response.
+
+   The policy decides in two cases and leaves every other failure alone:
+
+   * An error response with a ``Retry-After`` header, whatever its status: retry after the wait
+     the server asked for, cut to ``max_retry_after``.
+   * Without that header, a ``4xx`` other than ``408``, ``409``, ``423``, ``425`` and ``429``:
+     fail the task, because the same request would be refused again.
+
+   For everything else it makes no decision: a ``5xx`` or one of those five statuses without a
+   usable header, and a failure with no response. The task's own ``retries`` and ``retry_delay``
+   then apply, or the next policy in a ``ChainRetryPolicy`` is asked.
+
+   A retry still counts against the task's ``retries``.
+
+   The status is read from the :class:`~airflow.providers.http.exceptions.HttpErrorException`
+   that the HTTP hooks and ``HttpOperator`` raise, and from ``requests.HTTPError``,
+   ``httpx2.HTTPStatusError`` and ``aiohttp.ClientResponseError`` raised from a ``@task``.
+
+   :param max_retry_after: The longest wait a ``Retry-After`` header can ask for. A longer one is
+       cut to this, so that retry comes back earlier than the server asked.
+
+
+   .. py:attribute:: max_retry_after
+
+
+   .. py:method:: evaluate(exception, try_number, max_tries, context = None)
+
+      Decide whether and how to retry given the failure.
+
+      .. note::
+         ``AirflowFailException`` and ``AirflowSensorTimeout`` always fail
+         the task immediately.  The retry policy is never consulted for
+         these exceptions.
+
+      :param exception: The exception that caused the task failure.
+      :param try_number: Current try number (1-based).
+      :param max_tries: Maximum tries configured on the task.
+      :param context: Airflow task context (may be ``None``).
+
+
+

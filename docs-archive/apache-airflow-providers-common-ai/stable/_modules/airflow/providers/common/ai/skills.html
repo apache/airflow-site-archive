@@ -17,7 +17,7 @@
             <link rel="stylesheet" type="text/css" href="../../../../../_static/_gen/css/main-custom.min.css?v=63a05bb6" />
             <link rel="stylesheet" type="text/css" href="../../../../../_static/css/pagefind.css" />
             <link rel="stylesheet" type="text/css" href="../../../../../_static/graphviz.css?v=4ae1632d" />
-            <link rel="stylesheet" type="text/css" href="../../../../../_static/sphinx-design.min.css?v=95c83b7e" />
+            <link rel="stylesheet" type="text/css" href="../../../../../_static/sphinx-design.min.css?v=6a604523" />
             <link rel="stylesheet" type="text/css" href="../../../../../_static/custom.css?v=b9dc6846" />
             <link rel="index" title="Index" href="../../../../../genindex.html" />
             <link rel="search" title="Search" href="../../../../../search.html" />
@@ -706,24 +706,25 @@ window.PAGEFIND_PATH = '../../../../../_pagefind/pagefind.js';
 <span class="c1"># specific language governing permissions and limitations</span>
 <span class="c1"># under the License.</span>
 <span class="sd">"""</span>
-<span class="sd">Framework-agnostic `Agent Skills &lt;https://agentskills.io&gt;`__ sources for Airflow.</span>
+<span class="sd">`Agent Skills &lt;https://agentskills.io&gt;`__ sources for Airflow, and the pydantic-ai capability that offers them.</span>
 
-<span class="sd">This module resolves skill *sources* -- a local directory or a ``GitSkills``</span>
-<span class="sd">descriptor -- into local ``SKILL.md`` directories, cloning Git repositories with</span>
-<span class="sd">a token taken from an Airflow connection. The output is a list of directory</span>
-<span class="sd">paths, the interchange format every Agent Skills implementation consumes</span>
-<span class="sd">(pydantic-ai-skills, LangChain DeepAgents, Strands), so the same Airflow</span>
-<span class="sd">credential handling works across frameworks.</span>
+<span class="sd">``resolve_skills`` and ``GitSkills`` do not depend on an agent framework. They resolve skill</span>
+<span class="sd">*sources* -- a local directory or a ``GitSkills`` descriptor -- into local ``SKILL.md``</span>
+<span class="sd">directories, cloning Git repositories with a token taken from an Airflow connection. The</span>
+<span class="sd">output is a list of directory paths, the interchange format every Agent Skills implementation</span>
+<span class="sd">consumes (pydantic-ai-skills, LangChain DeepAgents, Strands), so the same Airflow credential</span>
+<span class="sd">handling works across frameworks.</span>
 
-<span class="sd">For pydantic-ai use the :class:`~airflow.providers.common.ai.toolsets.skills.AgentSkillsToolset`</span>
-<span class="sd">binding. For other frameworks, resolve the directories yourself::</span>
+<span class="sd">For pydantic-ai use :class:`AgentSkills`, or the deprecated</span>
+<span class="sd">:class:`~airflow.providers.common.ai.toolsets.skills.AgentSkillsToolset` binding. For other frameworks,</span>
+<span class="sd">resolve the directories yourself::</span>
 
 <span class="sd">    from airflow.providers.common.ai.skills import GitSkills, resolve_skills</span>
 
 <span class="sd">    with resolve_skills(["./skills", GitSkills(repo_url="https://...", conn_id="github")]) as dirs:</span>
 <span class="sd">        # LangChain DeepAgents</span>
 <span class="sd">        agent = create_deep_agent(model=..., skills=dirs)</span>
-<span class="sd">        # ...or Strands</span>
+<span class="sd">        # ...or Strands, whose own AgentSkills plugin is not the capability above</span>
 <span class="sd">        agent = Agent(plugins=[AgentSkills(skills=dirs)])</span>
 
 <span class="sd">Resolution (connection lookup, clone) happens when ``resolve_skills`` is entered,</span>
@@ -733,16 +734,44 @@ window.PAGEFIND_PATH = '../../../../../_pagefind/pagefind.js';
 
 <span class="kn">from</span><span class="w"> </span><span class="nn">__future__</span><span class="w"> </span><span class="kn">import</span> <span class="n">annotations</span>
 
+<span class="kn">import</span><span class="w"> </span><span class="nn">copy</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">logging</span>
 <span class="kn">import</span><span class="w"> </span><span class="nn">os</span>
 <span class="kn">import</span><span class="w"> </span><span class="nn">shutil</span>
 <span class="kn">import</span><span class="w"> </span><span class="nn">tempfile</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">collections.abc</span><span class="w"> </span><span class="kn">import</span> <span class="n">Callable</span><span class="p">,</span> <span class="n">Iterator</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">weakref</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">collections.abc</span><span class="w"> </span><span class="kn">import</span> <span class="n">Callable</span><span class="p">,</span> <span class="n">Collection</span><span class="p">,</span> <span class="n">Iterator</span><span class="p">,</span> <span class="n">Sequence</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">contextlib</span><span class="w"> </span><span class="kn">import</span> <span class="n">contextmanager</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">dataclasses</span><span class="w"> </span><span class="kn">import</span> <span class="n">dataclass</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Any</span><span class="p">,</span> <span class="n">Union</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pathlib</span><span class="w"> </span><span class="kn">import</span> <span class="n">Path</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">TYPE_CHECKING</span><span class="p">,</span> <span class="n">Any</span><span class="p">,</span> <span class="n">Literal</span><span class="p">,</span> <span class="n">Union</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">urllib.parse</span><span class="w"> </span><span class="kn">import</span> <span class="n">urlsplit</span>
 
-<span class="n">__all__</span> <span class="o">=</span> <span class="p">[</span><span class="s2">"GitSkills"</span><span class="p">,</span> <span class="s2">"SkillSource"</span><span class="p">,</span> <span class="s2">"resolve_skills"</span><span class="p">]</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pydantic_ai.capabilities</span><span class="w"> </span><span class="kn">import</span> <span class="n">AbstractCapability</span><span class="p">,</span> <span class="n">CombinedCapability</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pydantic_ai.tools</span><span class="w"> </span><span class="kn">import</span> <span class="n">AgentDepsT</span>
+
+<span class="kn">from</span><span class="w"> </span><span class="nn">airflow.providers.common.ai.exceptions</span><span class="w"> </span><span class="kn">import</span> <span class="n">SkillsConfigurationError</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">airflow.providers.common.ai.utils.skill_files</span><span class="w"> </span><span class="kn">import</span> <span class="p">(</span>
+    <span class="n">TOOLSET_ID</span><span class="p">,</span>
+    <span class="n">build_skill_files_toolset</span><span class="p">,</span>
+    <span class="n">get_loaded_skill_name</span><span class="p">,</span>
+<span class="p">)</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">airflow.providers.common.ai.utils.skills_xcom</span><span class="w"> </span><span class="kn">import</span> <span class="n">OfferedSkill</span><span class="p">,</span> <span class="n">publish_skills_xcom</span>
+
+<span class="k">if</span> <span class="n">TYPE_CHECKING</span><span class="p">:</span>
+    <span class="kn">from</span><span class="w"> </span><span class="nn">pydantic_ai</span><span class="w"> </span><span class="kn">import</span> <span class="n">RunContext</span>
+    <span class="kn">from</span><span class="w"> </span><span class="nn">pydantic_ai.capabilities</span><span class="w"> </span><span class="kn">import</span> <span class="n">ValidatedToolArgs</span><span class="p">,</span> <span class="n">WrapRunHandler</span>
+    <span class="kn">from</span><span class="w"> </span><span class="nn">pydantic_ai.messages</span><span class="w"> </span><span class="kn">import</span> <span class="n">ModelMessage</span><span class="p">,</span> <span class="n">ToolCallPart</span>
+    <span class="kn">from</span><span class="w"> </span><span class="nn">pydantic_ai.models</span><span class="w"> </span><span class="kn">import</span> <span class="n">ModelRequestContext</span>
+    <span class="kn">from</span><span class="w"> </span><span class="nn">pydantic_ai.run</span><span class="w"> </span><span class="kn">import</span> <span class="n">AgentRunResult</span>
+    <span class="kn">from</span><span class="w"> </span><span class="nn">pydantic_ai.tools</span><span class="w"> </span><span class="kn">import</span> <span class="n">ToolDefinition</span>
+    <span class="kn">from</span><span class="w"> </span><span class="nn">pydantic_ai.toolsets</span><span class="w"> </span><span class="kn">import</span> <span class="n">AbstractToolset</span>
+    <span class="kn">from</span><span class="w"> </span><span class="nn">pydantic_ai.workspaces</span><span class="w"> </span><span class="kn">import</span> <span class="n">LocalWorkspaceBackend</span>
+    <span class="kn">from</span><span class="w"> </span><span class="nn">pydantic_ai_harness.skills</span><span class="w"> </span><span class="kn">import</span> <span class="n">Skills</span>
+
+<span class="n">log</span> <span class="o">=</span> <span class="n">logging</span><span class="o">.</span><span class="n">getLogger</span><span class="p">(</span><span class="vm">__name__</span><span class="p">)</span>
+
+<span class="n">__all__</span> <span class="o">=</span> <span class="p">[</span><span class="s2">"AgentSkills"</span><span class="p">,</span> <span class="s2">"GitSkills"</span><span class="p">,</span> <span class="s2">"SkillSource"</span><span class="p">,</span> <span class="s2">"resolve_skills"</span><span class="p">]</span>
 
 
 <span class="nd">@dataclass</span>
@@ -778,7 +807,8 @@ window.PAGEFIND_PATH = '../../../../../_pagefind/pagefind.js';
 <span class="sd">        Skill bundles can contain scripts an agent may run on the worker. Because</span>
 <span class="sd">        the repository is fetched at run time, anyone who can modify it can</span>
 <span class="sd">        introduce code that runs in your environment, outside DAG review. Point</span>
-<span class="sd">        ``repo_url`` at a trusted repository and pin ``branch`` to a trusted ref.</span>
+<span class="sd">        ``repo_url`` at a trusted repository and set ``branch`` to a tag, which moves less often than a</span>
+<span class="sd">        branch but can still be moved by anyone who can push to the repository; a commit SHA cannot be pinned.</span>
 <span class="sd">    """</span>
 
 <div class="viewcode-block" id="GitSkills.repo_url">
@@ -813,6 +843,22 @@ window.PAGEFIND_PATH = '../../../../../_pagefind/pagefind.js';
     <span class="n">directory</span><span class="p">:</span> <span class="nb">str</span>
     <span class="n">git</span><span class="p">:</span> <span class="n">GitSkills</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
     <span class="n">commit</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
+
+
+<span class="nd">@dataclass</span><span class="p">(</span><span class="n">frozen</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">_PublishedSkills</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">"""What a run of ``AgentSkills`` publishes to the skills XCom when it ends."""</span>
+
+    <span class="n">run_id</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span>
+    <span class="n">locations</span><span class="p">:</span> <span class="nb">tuple</span><span class="p">[</span><span class="n">_SkillsLocation</span><span class="p">,</span> <span class="o">...</span><span class="p">]</span>
+    <span class="n">skills</span><span class="p">:</span> <span class="nb">tuple</span><span class="p">[</span><span class="n">OfferedSkill</span><span class="p">,</span> <span class="o">...</span><span class="p">]</span>
+
+
+<span class="nd">@dataclass</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">_RunMessages</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">"""The message list of one run, as of the last model request."""</span>
+
+    <span class="n">messages</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="n">ModelMessage</span><span class="p">]</span> <span class="o">=</span> <span class="p">()</span>
 
 
 <span class="k">def</span><span class="w"> </span><span class="nf">_clone_git</span><span class="p">(</span><span class="n">source</span><span class="p">:</span> <span class="n">GitSkills</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">tuple</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">,</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span><span class="p">]:</span>
@@ -865,7 +911,7 @@ window.PAGEFIND_PATH = '../../../../../_pagefind/pagefind.js';
     <span class="c1"># Never drop into an interactive credential prompt on the worker.</span>
     <span class="n">base_env</span> <span class="o">=</span> <span class="p">{</span><span class="s2">"GIT_TERMINAL_PROMPT"</span><span class="p">:</span> <span class="s2">"0"</span><span class="p">}</span>
 
-    <span class="n">temp_dir</span> <span class="o">=</span> <span class="n">tempfile</span><span class="o">.</span><span class="n">mkdtemp</span><span class="p">(</span><span class="n">prefix</span><span class="o">=</span><span class="s2">"airflow_skills_"</span><span class="p">)</span>
+    <span class="n">temp_dir</span> <span class="o">=</span> <span class="n">tempfile</span><span class="o">.</span><span class="n">mkdtemp</span><span class="p">(</span><span class="n">prefix</span><span class="o">=</span><span class="s2">"agent_skills_"</span><span class="p">)</span>
     <span class="n">hook</span> <span class="o">=</span> <span class="kc">None</span>
     <span class="k">try</span><span class="p">:</span>
         <span class="k">if</span> <span class="n">source</span><span class="o">.</span><span class="n">conn_id</span><span class="p">:</span>
@@ -914,7 +960,7 @@ window.PAGEFIND_PATH = '../../../../../_pagefind/pagefind.js';
                 <span class="n">locations</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">_SkillsLocation</span><span class="p">(</span><span class="n">skills_dir</span><span class="p">,</span> <span class="n">git</span><span class="o">=</span><span class="n">source</span><span class="p">,</span> <span class="n">commit</span><span class="o">=</span><span class="n">commit</span><span class="p">))</span>
                 <span class="n">temp_dirs</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">temp_dir</span><span class="p">)</span>
             <span class="k">elif</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">source</span><span class="p">,</span> <span class="p">(</span><span class="nb">str</span><span class="p">,</span> <span class="n">os</span><span class="o">.</span><span class="n">PathLike</span><span class="p">)):</span>
-                <span class="n">locations</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">_SkillsLocation</span><span class="p">(</span><span class="n">os</span><span class="o">.</span><span class="n">fspath</span><span class="p">(</span><span class="n">source</span><span class="p">)))</span>
+                <span class="n">locations</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">_SkillsLocation</span><span class="p">(</span><span class="n">os</span><span class="o">.</span><span class="n">path</span><span class="o">.</span><span class="n">expanduser</span><span class="p">(</span><span class="n">os</span><span class="o">.</span><span class="n">fspath</span><span class="p">(</span><span class="n">source</span><span class="p">))))</span>
             <span class="k">else</span><span class="p">:</span>
                 <span class="k">raise</span> <span class="ne">TypeError</span><span class="p">(</span>
                     <span class="sa">f</span><span class="s2">"Unsupported skill source </span><span class="si">{</span><span class="nb">type</span><span class="p">(</span><span class="n">source</span><span class="p">)</span><span class="o">.</span><span class="vm">__name__</span><span class="si">!r}</span><span class="s2">; expected a path or GitSkills."</span>
@@ -940,8 +986,8 @@ window.PAGEFIND_PATH = '../../../../../_pagefind/pagefind.js';
 <span class="sd">    Resolve skill *sources* to local ``SKILL.md`` directories.</span>
 
 <span class="sd">    Yields a list of directory paths suitable for any Agent Skills loader</span>
-<span class="sd">    (pydantic-ai-skills, LangChain DeepAgents ``skills=``, Strands</span>
-<span class="sd">    ``AgentSkills(skills=...)``). Cloned repositories are removed on exit, so use</span>
+<span class="sd">    (pydantic-ai-skills, LangChain DeepAgents ``skills=``, Strands' own</span>
+<span class="sd">    ``AgentSkills(skills=...)`` plugin). Cloned repositories are removed on exit, so use</span>
 <span class="sd">    the returned directories inside the ``with`` block.</span>
 <span class="sd">    """</span>
     <span class="n">locations</span><span class="p">,</span> <span class="n">cleanup</span> <span class="o">=</span> <span class="n">_materialize_skills</span><span class="p">(</span><span class="n">sources</span><span class="p">)</span>
@@ -949,6 +995,369 @@ window.PAGEFIND_PATH = '../../../../../_pagefind/pagefind.js';
         <span class="k">yield</span> <span class="p">[</span><span class="n">location</span><span class="o">.</span><span class="n">directory</span> <span class="k">for</span> <span class="n">location</span> <span class="ow">in</span> <span class="n">locations</span><span class="p">]</span>
     <span class="k">finally</span><span class="p">:</span>
         <span class="n">cleanup</span><span class="p">()</span></div>
+
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_import_harness_skills</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="nb">tuple</span><span class="p">[</span><span class="nb">type</span><span class="p">[</span><span class="n">Skills</span><span class="p">[</span><span class="n">Any</span><span class="p">]],</span> <span class="nb">type</span><span class="p">[</span><span class="n">LocalWorkspaceBackend</span><span class="p">]]:</span>
+    <span class="k">try</span><span class="p">:</span>
+        <span class="kn">from</span><span class="w"> </span><span class="nn">pydantic_ai.workspaces</span><span class="w"> </span><span class="kn">import</span> <span class="n">LocalWorkspaceBackend</span>
+        <span class="kn">from</span><span class="w"> </span><span class="nn">pydantic_ai_harness.skills</span><span class="w"> </span><span class="kn">import</span> <span class="n">Skills</span>
+    <span class="k">except</span> <span class="ne">ImportError</span> <span class="k">as</span> <span class="n">e</span><span class="p">:</span>
+        <span class="k">raise</span> <span class="n">SkillsConfigurationError</span><span class="p">(</span>
+            <span class="s2">"AgentSkills requires pydantic-ai-harness. Install the 'skills' extra: "</span>
+            <span class="s2">"pip install 'apache-airflow-providers-common-ai[skills]'."</span>
+        <span class="p">)</span> <span class="kn">from</span><span class="w"> </span><span class="nn">e</span>
+    <span class="k">return</span> <span class="n">Skills</span><span class="p">,</span> <span class="n">LocalWorkspaceBackend</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_list_absolute_directories</span><span class="p">(</span><span class="n">locations</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="n">_SkillsLocation</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">[</span><span class="nb">str</span><span class="p">]:</span>
+    <span class="c1"># Last first: the harness keeps the first of two same-named skills and pydantic-ai-skills 1.x kept the last.</span>
+    <span class="k">return</span> <span class="p">[</span><span class="n">os</span><span class="o">.</span><span class="n">path</span><span class="o">.</span><span class="n">abspath</span><span class="p">(</span><span class="n">location</span><span class="o">.</span><span class="n">directory</span><span class="p">)</span> <span class="k">for</span> <span class="n">location</span> <span class="ow">in</span> <span class="nb">reversed</span><span class="p">(</span><span class="n">locations</span><span class="p">)]</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_find_nested_skill_files</span><span class="p">(</span><span class="n">directory</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">[</span><span class="nb">str</span><span class="p">]:</span>
+    <span class="c1"># A SKILL.md two or three directories below the source, which the harness does not see; a skill's own</span>
+    <span class="c1"># subtree and anything below depth 3 are left alone, as the old walker never found those as skills.</span>
+    <span class="n">found</span> <span class="o">=</span> <span class="p">[]</span>
+    <span class="k">for</span> <span class="n">root</span><span class="p">,</span> <span class="n">dirs</span><span class="p">,</span> <span class="n">files</span> <span class="ow">in</span> <span class="n">os</span><span class="o">.</span><span class="n">walk</span><span class="p">(</span><span class="n">directory</span><span class="p">):</span>
+        <span class="n">depth</span> <span class="o">=</span> <span class="nb">len</span><span class="p">(</span><span class="n">Path</span><span class="p">(</span><span class="n">root</span><span class="p">)</span><span class="o">.</span><span class="n">relative_to</span><span class="p">(</span><span class="n">directory</span><span class="p">)</span><span class="o">.</span><span class="n">parts</span><span class="p">)</span>
+        <span class="n">dirs</span><span class="p">[:]</span> <span class="o">=</span> <span class="p">[</span><span class="n">name</span> <span class="k">for</span> <span class="n">name</span> <span class="ow">in</span> <span class="n">dirs</span> <span class="k">if</span> <span class="n">name</span> <span class="o">!=</span> <span class="s2">".git"</span><span class="p">]</span>
+        <span class="k">if</span> <span class="n">depth</span> <span class="o">&gt;=</span> <span class="mi">1</span> <span class="ow">and</span> <span class="s2">"SKILL.md"</span> <span class="ow">in</span> <span class="n">files</span><span class="p">:</span>
+            <span class="k">if</span> <span class="n">depth</span> <span class="o">&gt;=</span> <span class="mi">2</span><span class="p">:</span>
+                <span class="n">found</span><span class="o">.</span><span class="n">append</span><span class="p">((</span><span class="n">Path</span><span class="p">(</span><span class="n">root</span><span class="p">)</span> <span class="o">/</span> <span class="s2">"SKILL.md"</span><span class="p">)</span><span class="o">.</span><span class="n">relative_to</span><span class="p">(</span><span class="n">directory</span><span class="p">)</span><span class="o">.</span><span class="n">as_posix</span><span class="p">())</span>
+            <span class="n">dirs</span><span class="p">[:]</span> <span class="o">=</span> <span class="p">[]</span>
+        <span class="k">elif</span> <span class="n">depth</span> <span class="o">&gt;=</span> <span class="mi">3</span><span class="p">:</span>
+            <span class="n">dirs</span><span class="p">[:]</span> <span class="o">=</span> <span class="p">[]</span>
+    <span class="k">return</span> <span class="nb">sorted</span><span class="p">(</span><span class="n">found</span><span class="p">)</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_discard_run</span><span class="p">(</span>
+    <span class="n">runs</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Path</span><span class="p">]],</span>
+    <span class="n">loaded</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">set</span><span class="p">[</span><span class="nb">str</span><span class="p">]],</span>
+    <span class="n">run_id</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
+    <span class="n">skill_dirs</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Path</span><span class="p">],</span>
+    <span class="n">loaded_names</span><span class="p">:</span> <span class="nb">set</span><span class="p">[</span><span class="nb">str</span><span class="p">],</span>
+    <span class="n">cleanup</span><span class="p">:</span> <span class="n">Callable</span><span class="p">[[],</span> <span class="kc">None</span><span class="p">],</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+    <span class="k">if</span> <span class="n">runs</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">run_id</span><span class="p">)</span> <span class="ow">is</span> <span class="n">skill_dirs</span><span class="p">:</span>
+        <span class="k">del</span> <span class="n">runs</span><span class="p">[</span><span class="n">run_id</span><span class="p">]</span>
+    <span class="k">if</span> <span class="n">loaded</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">run_id</span><span class="p">)</span> <span class="ow">is</span> <span class="n">loaded_names</span><span class="p">:</span>
+        <span class="k">del</span> <span class="n">loaded</span><span class="p">[</span><span class="n">run_id</span><span class="p">]</span>
+    <span class="n">cleanup</span><span class="p">()</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_reject_bare_string</span><span class="p">(</span><span class="n">parameter</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">value</span><span class="p">:</span> <span class="nb">object</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+    <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">value</span><span class="p">,</span> <span class="nb">str</span><span class="p">):</span>
+        <span class="k">raise</span> <span class="ne">TypeError</span><span class="p">(</span>
+            <span class="sa">f</span><span class="s2">"AgentSkills </span><span class="si">{</span><span class="n">parameter</span><span class="si">}</span><span class="s2"> must be a collection, not a string: "</span>
+            <span class="sa">f</span><span class="s2">"pass </span><span class="si">{</span><span class="n">parameter</span><span class="si">}</span><span class="s2">=[</span><span class="si">{</span><span class="n">value</span><span class="si">!r}</span><span class="s2">], not </span><span class="si">{</span><span class="n">parameter</span><span class="si">}</span><span class="s2">=</span><span class="si">{</span><span class="n">value</span><span class="si">!r}</span><span class="s2">."</span>
+        <span class="p">)</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_attribute_agent_skills_call</span><span class="p">(</span><span class="n">call</span><span class="p">:</span> <span class="n">ToolCallPart</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">tuple</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span><span class="p">:</span>
+    <span class="c1"># Exact names, not suffixes: AgentSkills cannot be ``prefixed()``, and a suffix match would count</span>
+    <span class="c1"># the tools of a prefixed AgentSkillsToolset on the same agent.</span>
+    <span class="n">args</span> <span class="o">=</span> <span class="n">call</span><span class="o">.</span><span class="n">args_as_dict</span><span class="p">()</span>
+    <span class="k">if</span> <span class="n">call</span><span class="o">.</span><span class="n">tool_name</span> <span class="o">==</span> <span class="s2">"load_capability"</span> <span class="ow">and</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">skill_name</span> <span class="o">:=</span> <span class="n">args</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"id"</span><span class="p">),</span> <span class="nb">str</span><span class="p">):</span>
+        <span class="c1"># Counted under ``load_skill`` because the AI Model tab shows a skill as loaded by ``calls.load_skill``.</span>
+        <span class="k">return</span> <span class="n">skill_name</span><span class="p">,</span> <span class="s2">"load_skill"</span>
+    <span class="c1"># Harness 0.75+ offers a skill below ``operator`` authority through ``load_skill`` instead of ``load_capability``.</span>
+    <span class="k">if</span> <span class="p">(</span><span class="n">skill_name</span> <span class="o">:=</span> <span class="n">get_loaded_skill_name</span><span class="p">(</span><span class="n">call</span><span class="p">))</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="k">return</span> <span class="n">skill_name</span><span class="p">,</span> <span class="s2">"load_skill"</span>
+    <span class="k">if</span> <span class="n">call</span><span class="o">.</span><span class="n">tool_name</span> <span class="ow">in</span> <span class="p">{</span><span class="s2">"read_skill_resource"</span><span class="p">,</span> <span class="s2">"run_skill_script"</span><span class="p">}</span> <span class="ow">and</span> <span class="nb">isinstance</span><span class="p">(</span>
+        <span class="n">skill_name</span> <span class="o">:=</span> <span class="n">args</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"skill_name"</span><span class="p">),</span> <span class="nb">str</span>
+    <span class="p">):</span>
+        <span class="k">return</span> <span class="n">skill_name</span><span class="p">,</span> <span class="n">call</span><span class="o">.</span><span class="n">tool_name</span>
+    <span class="k">return</span> <span class="kc">None</span>
+
+
+<div class="viewcode-block" id="AgentSkills">
+<a class="viewcode-back" href="../../../../../_api/airflow/providers/common/ai/skills/index.html#airflow.providers.common.ai.skills.AgentSkills">[docs]</a>
+<span class="k">class</span><span class="w"> </span><span class="nc">AgentSkills</span><span class="p">(</span><span class="n">AbstractCapability</span><span class="p">[</span><span class="n">AgentDepsT</span><span class="p">]):</span>
+<span class="w">    </span><span class="sd">"""</span>
+<span class="sd">    Offer `Agent Skills &lt;https://agentskills.io&gt;`__ from local directories and Git repositories to an agent.</span>
+
+<span class="sd">    .. note::</span>
+
+<span class="sd">        Experimental: this can change or be removed in a minor release of this provider.</span>
+<span class="sd">        See :ref:`howto/stability`.</span>
+
+<span class="sd">    Builds on pydantic-ai-harness's ``Skills`` capability. The model sees each skill's name and</span>
+<span class="sd">    description and loads its instructions with ``load_capability``, or with ``load_skill`` when its</span>
+<span class="sd">    ``SKILL.md`` resolves outside both the skill's directory and the worker's current directory</span>
+<span class="sd">    (harness 0.75+). Airflow adds what the harness does not: sourcing from :class:`GitSkills` with</span>
+<span class="sd">    credentials from an Airflow connection, and two tools, ``read_skill_resource`` and</span>
+<span class="sd">    ``run_skill_script``. Both refuse a skill until it is loaded.</span>
+
+<span class="sd">    Sources are resolved when a run starts, not when the Dag is parsed, and cloned repositories</span>
+<span class="sd">    are removed when the run ends. ``${SKILL_DIR}/`` and ``${CLAUDE_SKILL_DIR}/`` at the start of a</span>
+<span class="sd">    path given to either tool name the skill's own directory.</span>
+
+<span class="sd">    One instance can serve several runs at once if their run ids differ. Two runs with the same run id</span>
+<span class="sd">    overwrite each other's skill directories.</span>
+
+<span class="sd">    Inside an Airflow task, each agent run ends by publishing the skills it offered, and the skill tools</span>
+<span class="sd">    the agent called for each, to the skills XCom; see :ref:`agent-skills-observability`.</span>
+
+<span class="sd">    :param sources: Skill library directories and :class:`GitSkills` descriptors. A leading ``~``</span>
+<span class="sd">        in a directory is expanded. Each directory holds one sub-directory per skill. When two sources</span>
+<span class="sd">        hold a skill of the same name, the one from the later source is used and a warning is emitted,</span>
+<span class="sd">        unless their ``SKILL.md`` files are byte-identical: the harness then treats them as one skill</span>
+<span class="sd">        and says nothing.</span>
+<span class="sd">    :param include: Names of the skills to offer; all others are left out. Cannot be combined with</span>
+<span class="sd">        ``exclude``.</span>
+<span class="sd">    :param exclude: Names of the skills to leave out. Cannot be combined with ``include``.</span>
+<span class="sd">    :param exclude_resources: Glob patterns for files the two tools refuse, matched against a</span>
+<span class="sd">        path relative to the skill or any one component of it, ignoring case. ``__pycache__``, ``*.pyc``, ``*.pyo``,</span>
+<span class="sd">        ``.DS_Store`` and ``.git`` are always excluded.</span>
+<span class="sd">    :param resources: Register ``read_skill_resource``. Defaults to ``True``.</span>
+<span class="sd">    :param scripts: ``"worker"`` registers ``run_skill_script``, which runs a script as a subprocess</span>
+<span class="sd">        of the worker, with the worker's permissions and a 30 second timeout. A script that prints more</span>
+<span class="sd">        than 50,000 bytes has its output cut off there, and is killed if it is still running. The call</span>
+<span class="sd">        returns when the script exits; processes it left running in the background get 2 more seconds of</span>
+<span class="sd">        output, then are killed with the script's process group. ``None`` registers no script tool. Defaults to ``"worker"``.</span>
+<span class="sd">        The timeout and the kills happen in the task process, so they hold only while it is alive.</span>
+<span class="sd">        A script runs in its own session, so a signal sent to the task's process group does not</span>
+<span class="sd">        reach it. On Airflow 3.0.4 or later,</span>
+<span class="sd">        :class:`~airflow.providers.common.ai.operators.agent.AgentOperator` cancels the agent run</span>
+<span class="sd">        when it is killed, which kills the running script's process group, provided the run</span>
+<span class="sd">        unwinds before the grace period after SIGTERM ends. An ``Agent`` you run yourself in a</span>
+<span class="sd">        ``@task`` function is not cancelled, and a task process that is killed with SIGKILL leaves</span>
+<span class="sd">        a running script, and what it started, running with no parent and no time limit.</span>
+<span class="sd">    :param inherit_env: Names of worker environment variables a script receives besides ``PATH``, ``HOME``,</span>
+<span class="sd">        ``LANG``, ``LC_ALL`` and ``LC_CTYPE``, which it always gets. The values are read on the worker</span>
+<span class="sd">        when the script runs and are not stored in the Dag; a name the worker has not set is skipped, and</span>
+<span class="sd">        its name is logged as a warning when the run starts. The ones a script most often needs are ``TZ``,</span>
+<span class="sd">        ``TMPDIR``, ``HTTP_PROXY``, ``HTTPS_PROXY``, ``NO_PROXY``, ``SSL_CERT_FILE``, ``REQUESTS_CA_BUNDLE``,</span>
+<span class="sd">        ``PYTHONPATH`` and ``VIRTUAL_ENV``. What a script prints goes to the model and, when the agent is</span>
+<span class="sd">        durable, to the journal, so a variable named here leaves the worker if the script prints it.</span>
+<span class="sd">    :param max_retries: Correction attempts the model gets per tool call. Defaults to the agent's.</span>
+<span class="sd">    """</span>
+
+<div class="viewcode-block" id="AgentSkills.id">
+<a class="viewcode-back" href="../../../../../_api/airflow/providers/common/ai/skills/index.html#airflow.providers.common.ai.skills.AgentSkills.id">[docs]</a>
+    <span class="nb">id</span> <span class="o">=</span> <span class="n">TOOLSET_ID</span></div>
+
+
+    <span class="k">def</span><span class="w"> </span><span class="fm">__init__</span><span class="p">(</span>
+        <span class="bp">self</span><span class="p">,</span>
+        <span class="n">sources</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="n">SkillSource</span><span class="p">],</span>
+        <span class="o">*</span><span class="p">,</span>
+        <span class="n">include</span><span class="p">:</span> <span class="n">Collection</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+        <span class="n">exclude</span><span class="p">:</span> <span class="n">Collection</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+        <span class="n">exclude_resources</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+        <span class="n">resources</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span><span class="p">,</span>
+        <span class="n">scripts</span><span class="p">:</span> <span class="n">Literal</span><span class="p">[</span><span class="s2">"worker"</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="s2">"worker"</span><span class="p">,</span>
+        <span class="n">inherit_env</span><span class="p">:</span> <span class="n">Collection</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="p">(),</span>
+        <span class="n">max_retries</span><span class="p">:</span> <span class="nb">int</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="n">_reject_bare_string</span><span class="p">(</span><span class="s2">"sources"</span><span class="p">,</span> <span class="n">sources</span><span class="p">)</span>
+        <span class="n">_reject_bare_string</span><span class="p">(</span><span class="s2">"include"</span><span class="p">,</span> <span class="n">include</span><span class="p">)</span>
+        <span class="n">_reject_bare_string</span><span class="p">(</span><span class="s2">"exclude"</span><span class="p">,</span> <span class="n">exclude</span><span class="p">)</span>
+        <span class="n">_reject_bare_string</span><span class="p">(</span><span class="s2">"exclude_resources"</span><span class="p">,</span> <span class="n">exclude_resources</span><span class="p">)</span>
+        <span class="n">_reject_bare_string</span><span class="p">(</span><span class="s2">"inherit_env"</span><span class="p">,</span> <span class="n">inherit_env</span><span class="p">)</span>
+        <span class="k">if</span> <span class="ow">not</span> <span class="n">sources</span><span class="p">:</span>
+            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">"AgentSkills needs at least one source."</span><span class="p">)</span>
+        <span class="k">if</span> <span class="n">include</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="ow">and</span> <span class="n">exclude</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">"include and exclude cannot be used together."</span><span class="p">)</span>
+        <span class="k">if</span> <span class="n">scripts</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="ow">and</span> <span class="n">scripts</span> <span class="o">!=</span> <span class="s2">"worker"</span><span class="p">:</span>
+            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
+                <span class="sa">f</span><span class="s2">"AgentSkills scripts must be 'worker' or None, got </span><span class="si">{</span><span class="n">scripts</span><span class="si">!r}</span><span class="s2">. Running scripts in a "</span>
+                <span class="s2">"sandbox needs a way to copy skills into it, which is not available yet."</span>
+            <span class="p">)</span>
+        <span class="n">env_names</span> <span class="o">=</span> <span class="nb">list</span><span class="p">(</span><span class="n">inherit_env</span><span class="p">)</span>
+        <span class="k">if</span> <span class="ow">not</span> <span class="nb">all</span><span class="p">(</span><span class="nb">isinstance</span><span class="p">(</span><span class="n">name</span><span class="p">,</span> <span class="nb">str</span><span class="p">)</span> <span class="ow">and</span> <span class="n">name</span> <span class="k">for</span> <span class="n">name</span> <span class="ow">in</span> <span class="n">env_names</span><span class="p">):</span>
+            <span class="k">raise</span> <span class="ne">TypeError</span><span class="p">(</span><span class="s2">"inherit_env must be a collection of non-empty variable names."</span><span class="p">)</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">_sources</span> <span class="o">=</span> <span class="nb">list</span><span class="p">(</span><span class="n">sources</span><span class="p">)</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">_include</span> <span class="o">=</span> <span class="n">include</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">_exclude</span> <span class="o">=</span> <span class="n">exclude</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">_runs</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Path</span><span class="p">]]</span> <span class="o">=</span> <span class="p">{}</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">_loaded</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">set</span><span class="p">[</span><span class="nb">str</span><span class="p">]]</span> <span class="o">=</span> <span class="p">{}</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">_toolset</span> <span class="o">=</span> <span class="n">build_skill_files_toolset</span><span class="p">(</span>
+            <span class="n">runs</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">_runs</span><span class="p">,</span>
+            <span class="n">loaded</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">_loaded</span><span class="p">,</span>
+            <span class="n">resources</span><span class="o">=</span><span class="n">resources</span><span class="p">,</span>
+            <span class="n">scripts</span><span class="o">=</span><span class="n">scripts</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">,</span>
+            <span class="n">exclude_resources</span><span class="o">=</span><span class="n">exclude_resources</span> <span class="ow">or</span> <span class="p">[],</span>
+            <span class="n">inherit_env</span><span class="o">=</span><span class="n">env_names</span><span class="p">,</span>
+            <span class="n">max_retries</span><span class="o">=</span><span class="n">max_retries</span><span class="p">,</span>
+        <span class="p">)</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">_script_env_names</span> <span class="o">=</span> <span class="n">env_names</span> <span class="k">if</span> <span class="n">scripts</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="k">else</span> <span class="p">[]</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">_finalizer</span><span class="p">:</span> <span class="n">weakref</span><span class="o">.</span><span class="n">finalize</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
+        <span class="c1"># Set on the copy that serves a run: the skills it has loaded since its last model request.</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">_loaded_names</span><span class="p">:</span> <span class="nb">set</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
+        <span class="c1"># Set on the copy that serves a run, which is what ``wrap_run`` publishes from.</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">_published_skills</span><span class="p">:</span> <span class="n">_PublishedSkills</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">_run_messages</span><span class="p">:</span> <span class="n">_RunMessages</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
+
+    <span class="nd">@classmethod</span>
+<div class="viewcode-block" id="AgentSkills.get_serialization_name">
+<a class="viewcode-back" href="../../../../../_api/airflow/providers/common/ai/skills/index.html#airflow.providers.common.ai.skills.AgentSkills.get_serialization_name">[docs]</a>
+    <span class="k">def</span><span class="w"> </span><span class="nf">get_serialization_name</span><span class="p">(</span><span class="bp">cls</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="k">return</span> <span class="kc">None</span></div>
+
+
+    <span class="nd">@classmethod</span>
+<div class="viewcode-block" id="AgentSkills.combine">
+<a class="viewcode-back" href="../../../../../_api/airflow/providers/common/ai/skills/index.html#airflow.providers.common.ai.skills.AgentSkills.combine">[docs]</a>
+    <span class="k">def</span><span class="w"> </span><span class="nf">combine</span><span class="p">(</span>
+        <span class="bp">cls</span><span class="p">,</span> <span class="n">capabilities</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="n">AbstractCapability</span><span class="p">[</span><span class="n">AgentDepsT</span><span class="p">]]</span>
+    <span class="p">)</span> <span class="o">-&gt;</span> <span class="n">AbstractCapability</span><span class="p">[</span><span class="n">AgentDepsT</span><span class="p">]:</span>
+        <span class="k">raise</span> <span class="n">SkillsConfigurationError</span><span class="p">(</span>
+            <span class="s2">"An agent can have only one AgentSkills, because its file tools share one toolset id. "</span>
+            <span class="s2">"Put every source in a single AgentSkills."</span>
+        <span class="p">)</span></div>
+
+
+<div class="viewcode-block" id="AgentSkills.get_toolset">
+<a class="viewcode-back" href="../../../../../_api/airflow/providers/common/ai/skills/index.html#airflow.providers.common.ai.skills.AgentSkills.get_toolset">[docs]</a>
+    <span class="k">def</span><span class="w"> </span><span class="nf">get_toolset</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">AbstractToolset</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">_toolset</span></div>
+
+
+<div class="viewcode-block" id="AgentSkills.for_run">
+<a class="viewcode-back" href="../../../../../_api/airflow/providers/common/ai/skills/index.html#airflow.providers.common.ai.skills.AgentSkills.for_run">[docs]</a>
+    <span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">for_run</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">ctx</span><span class="p">:</span> <span class="n">RunContext</span><span class="p">[</span><span class="n">AgentDepsT</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="n">AbstractCapability</span><span class="p">[</span><span class="n">AgentDepsT</span><span class="p">]:</span>
+        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">_finalizer</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="k">return</span> <span class="bp">self</span>
+        <span class="n">skills_class</span><span class="p">,</span> <span class="n">workspace_class</span> <span class="o">=</span> <span class="n">_import_harness_skills</span><span class="p">()</span>
+        <span class="c1"># pydantic-ai advises against acquiring temporary files in for_run, because nothing releases them if the</span>
+        <span class="c1"># run fails before it starts. Here the harness reads the directories as soon as the run starts, so the clone</span>
+        <span class="c1"># has to exist by now. The copy returned below removes it when the run ends; for a run that never starts,</span>
+        <span class="c1"># the finalizer (garbage collection, or at interpreter exit) is the backstop. The run's state is kept in</span>
+        <span class="c1"># ``self._runs`` in process memory, which a Temporal activity running in another process would not</span>
+        <span class="c1"># find.</span>
+        <span class="k">try</span><span class="p">:</span>
+            <span class="n">locations</span><span class="p">,</span> <span class="n">cleanup</span> <span class="o">=</span> <span class="n">_materialize_skills</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_sources</span><span class="p">)</span>
+        <span class="k">except</span> <span class="p">(</span><span class="ne">ValueError</span><span class="p">,</span> <span class="ne">TypeError</span><span class="p">)</span> <span class="k">as</span> <span class="n">error</span><span class="p">:</span>
+            <span class="k">raise</span> <span class="n">SkillsConfigurationError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"AgentSkills could not load its skills: </span><span class="si">{</span><span class="n">error</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span> <span class="kn">from</span><span class="w"> </span><span class="nn">error</span>
+        <span class="n">run_id</span> <span class="o">=</span> <span class="n">ctx</span><span class="o">.</span><span class="n">run_id</span> <span class="ow">or</span> <span class="s2">""</span>
+        <span class="k">try</span><span class="p">:</span>
+            <span class="n">directories</span> <span class="o">=</span> <span class="n">_list_absolute_directories</span><span class="p">(</span><span class="n">locations</span><span class="p">)</span>
+            <span class="n">workspace</span> <span class="o">=</span> <span class="n">workspace_class</span><span class="p">(</span><span class="n">Path</span><span class="o">.</span><span class="n">cwd</span><span class="p">())</span>
+            <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">_include</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+                <span class="n">skills</span> <span class="o">=</span> <span class="n">skills_class</span><span class="p">(</span>
+                    <span class="n">directories</span><span class="p">,</span>
+                    <span class="n">include</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">_include</span><span class="p">,</span>
+                    <span class="n">duplicate_names</span><span class="o">=</span><span class="s2">"keep_first"</span><span class="p">,</span>
+                    <span class="n">missing_directories</span><span class="o">=</span><span class="s2">"error"</span><span class="p">,</span>
+                    <span class="n">workspace</span><span class="o">=</span><span class="n">workspace</span><span class="p">,</span>
+                <span class="p">)</span>
+            <span class="k">else</span><span class="p">:</span>
+                <span class="n">skills</span> <span class="o">=</span> <span class="n">skills_class</span><span class="p">(</span>
+                    <span class="n">directories</span><span class="p">,</span>
+                    <span class="n">exclude</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">_exclude</span><span class="p">,</span>
+                    <span class="n">duplicate_names</span><span class="o">=</span><span class="s2">"keep_first"</span><span class="p">,</span>
+                    <span class="n">missing_directories</span><span class="o">=</span><span class="s2">"error"</span><span class="p">,</span>
+                    <span class="n">workspace</span><span class="o">=</span><span class="n">workspace</span><span class="p">,</span>
+                <span class="p">)</span>
+            <span class="n">catalog</span> <span class="o">=</span> <span class="k">await</span> <span class="n">skills</span><span class="o">.</span><span class="n">load</span><span class="p">()</span>
+            <span class="n">skill_dirs</span> <span class="o">=</span> <span class="p">{</span>
+                <span class="n">skill</span><span class="o">.</span><span class="n">name</span><span class="p">:</span> <span class="n">Path</span><span class="p">(</span><span class="n">skill</span><span class="o">.</span><span class="n">directory</span><span class="p">)</span> <span class="k">for</span> <span class="n">skill</span> <span class="ow">in</span> <span class="n">catalog</span><span class="o">.</span><span class="n">skills</span> <span class="k">if</span> <span class="n">skill</span><span class="o">.</span><span class="n">model_invocable</span>
+            <span class="p">}</span>
+            <span class="n">offered_skills</span> <span class="o">=</span> <span class="nb">tuple</span><span class="p">(</span>
+                <span class="n">OfferedSkill</span><span class="p">(</span><span class="n">skill</span><span class="o">.</span><span class="n">name</span><span class="p">,</span> <span class="n">skill</span><span class="o">.</span><span class="n">description</span><span class="p">,</span> <span class="n">skill</span><span class="o">.</span><span class="n">directory</span><span class="p">)</span>
+                <span class="k">for</span> <span class="n">skill</span> <span class="ow">in</span> <span class="n">catalog</span><span class="o">.</span><span class="n">skills</span>
+                <span class="k">if</span> <span class="n">skill</span><span class="o">.</span><span class="n">model_invocable</span>
+            <span class="p">)</span>
+            <span class="n">offered</span> <span class="o">=</span> <span class="k">await</span> <span class="n">skills</span><span class="o">.</span><span class="n">for_run</span><span class="p">(</span><span class="n">ctx</span><span class="p">)</span>
+            <span class="n">nested</span> <span class="o">=</span> <span class="p">[</span><span class="n">path</span> <span class="k">for</span> <span class="n">directory</span> <span class="ow">in</span> <span class="n">directories</span> <span class="k">for</span> <span class="n">path</span> <span class="ow">in</span> <span class="n">_find_nested_skill_files</span><span class="p">(</span><span class="n">directory</span><span class="p">)]</span>
+            <span class="k">if</span> <span class="n">nested</span><span class="p">:</span>
+                <span class="n">shown</span> <span class="o">=</span> <span class="s2">", "</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">nested</span><span class="p">[:</span><span class="mi">5</span><span class="p">])</span> <span class="o">+</span> <span class="p">(</span><span class="sa">f</span><span class="s2">" and </span><span class="si">{</span><span class="nb">len</span><span class="p">(</span><span class="n">nested</span><span class="p">)</span><span class="w"> </span><span class="o">-</span><span class="w"> </span><span class="mi">5</span><span class="si">}</span><span class="s2"> more"</span> <span class="k">if</span> <span class="nb">len</span><span class="p">(</span><span class="n">nested</span><span class="p">)</span> <span class="o">&gt;</span> <span class="mi">5</span> <span class="k">else</span> <span class="s2">""</span><span class="p">)</span>
+                <span class="n">log</span><span class="o">.</span><span class="n">warning</span><span class="p">(</span>
+                    <span class="s2">"AgentSkills does not load skills nested more than one level below a source; "</span>
+                    <span class="s2">"move each one to a directory directly in the source: </span><span class="si">%s</span><span class="s2">"</span><span class="p">,</span>
+                    <span class="n">shown</span><span class="p">,</span>
+                <span class="p">)</span>
+        <span class="k">except</span> <span class="p">(</span><span class="ne">ValueError</span><span class="p">,</span> <span class="ne">TypeError</span><span class="p">)</span> <span class="k">as</span> <span class="n">error</span><span class="p">:</span>
+            <span class="n">cleanup</span><span class="p">()</span>
+            <span class="k">raise</span> <span class="n">SkillsConfigurationError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"AgentSkills could not load its skills: </span><span class="si">{</span><span class="n">error</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span> <span class="kn">from</span><span class="w"> </span><span class="nn">error</span>
+        <span class="k">except</span> <span class="ne">BaseException</span><span class="p">:</span>
+            <span class="n">cleanup</span><span class="p">()</span>
+            <span class="k">raise</span>
+        <span class="n">missing</span> <span class="o">=</span> <span class="p">[</span><span class="n">name</span> <span class="k">for</span> <span class="n">name</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">_script_env_names</span> <span class="k">if</span> <span class="n">name</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">os</span><span class="o">.</span><span class="n">environ</span><span class="p">]</span>
+        <span class="k">if</span> <span class="n">missing</span><span class="p">:</span>
+            <span class="n">log</span><span class="o">.</span><span class="n">warning</span><span class="p">(</span><span class="s2">"inherit_env names variables the worker has not set: </span><span class="si">%s</span><span class="s2">"</span><span class="p">,</span> <span class="s2">", "</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">missing</span><span class="p">))</span>
+        <span class="n">run</span> <span class="o">=</span> <span class="n">copy</span><span class="o">.</span><span class="n">copy</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span>
+        <span class="n">run</span><span class="o">.</span><span class="n">_published_skills</span> <span class="o">=</span> <span class="n">_PublishedSkills</span><span class="p">(</span><span class="n">ctx</span><span class="o">.</span><span class="n">run_id</span><span class="p">,</span> <span class="nb">tuple</span><span class="p">(</span><span class="n">locations</span><span class="p">),</span> <span class="n">offered_skills</span><span class="p">)</span>
+        <span class="n">run</span><span class="o">.</span><span class="n">_run_messages</span> <span class="o">=</span> <span class="n">_RunMessages</span><span class="p">()</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">_runs</span><span class="p">[</span><span class="n">run_id</span><span class="p">]</span> <span class="o">=</span> <span class="n">skill_dirs</span>
+        <span class="n">loaded_names</span><span class="p">:</span> <span class="nb">set</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="nb">set</span><span class="p">()</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">_loaded</span><span class="p">[</span><span class="n">run_id</span><span class="p">]</span> <span class="o">=</span> <span class="n">loaded_names</span>
+        <span class="n">run</span><span class="o">.</span><span class="n">_loaded_names</span> <span class="o">=</span> <span class="n">loaded_names</span>
+        <span class="n">run</span><span class="o">.</span><span class="n">_finalizer</span> <span class="o">=</span> <span class="n">weakref</span><span class="o">.</span><span class="n">finalize</span><span class="p">(</span>
+            <span class="n">run</span><span class="p">,</span> <span class="n">_discard_run</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">_runs</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">_loaded</span><span class="p">,</span> <span class="n">run_id</span><span class="p">,</span> <span class="n">skill_dirs</span><span class="p">,</span> <span class="n">loaded_names</span><span class="p">,</span> <span class="n">cleanup</span>
+        <span class="p">)</span>
+        <span class="k">return</span> <span class="n">CombinedCapability</span><span class="p">([</span><span class="n">run</span><span class="p">,</span> <span class="n">offered</span><span class="p">])</span></div>
+
+
+<div class="viewcode-block" id="AgentSkills.before_model_request">
+<a class="viewcode-back" href="../../../../../_api/airflow/providers/common/ai/skills/index.html#airflow.providers.common.ai.skills.AgentSkills.before_model_request">[docs]</a>
+    <span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">before_model_request</span><span class="p">(</span>
+        <span class="bp">self</span><span class="p">,</span> <span class="n">ctx</span><span class="p">:</span> <span class="n">RunContext</span><span class="p">[</span><span class="n">AgentDepsT</span><span class="p">],</span> <span class="n">request_context</span><span class="p">:</span> <span class="n">ModelRequestContext</span>
+    <span class="p">)</span> <span class="o">-&gt;</span> <span class="n">ModelRequestContext</span><span class="p">:</span>
+<span class="w">        </span><span class="sd">"""</span>
+<span class="sd">        Keep the run's message list for the skills XCom and forget the loads that are now in it.</span>
+
+<span class="sd">        The ctx of ``wrap_run`` holds only an empty snapshot, so the live list is taken from every model</span>
+<span class="sd">        request. A history processor can replace the list, which is why each request overwrites it. The</span>
+<span class="sd">        request itself is left unchanged.</span>
+<span class="sd">        """</span>
+        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">_run_messages</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">_run_messages</span><span class="o">.</span><span class="n">messages</span> <span class="o">=</span> <span class="n">ctx</span><span class="o">.</span><span class="n">messages</span>
+        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">_loaded_names</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="c1"># By the next request the snippet's return is in the messages, which the file tools read.</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">_loaded_names</span><span class="o">.</span><span class="n">clear</span><span class="p">()</span>
+        <span class="k">return</span> <span class="n">request_context</span></div>
+
+
+<div class="viewcode-block" id="AgentSkills.after_tool_execute">
+<a class="viewcode-back" href="../../../../../_api/airflow/providers/common/ai/skills/index.html#airflow.providers.common.ai.skills.AgentSkills.after_tool_execute">[docs]</a>
+    <span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">after_tool_execute</span><span class="p">(</span>
+        <span class="bp">self</span><span class="p">,</span>
+        <span class="n">ctx</span><span class="p">:</span> <span class="n">RunContext</span><span class="p">[</span><span class="n">AgentDepsT</span><span class="p">],</span>
+        <span class="o">*</span><span class="p">,</span>
+        <span class="n">call</span><span class="p">:</span> <span class="n">ToolCallPart</span><span class="p">,</span>
+        <span class="n">tool_def</span><span class="p">:</span> <span class="n">ToolDefinition</span><span class="p">,</span>
+        <span class="n">args</span><span class="p">:</span> <span class="n">ValidatedToolArgs</span><span class="p">,</span>
+        <span class="n">result</span><span class="p">:</span> <span class="n">Any</span><span class="p">,</span>
+    <span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Any</span><span class="p">:</span>
+<span class="w">        </span><span class="sd">"""Record a successful ``load_skill`` so the file tools accept the skill before the load is in the messages."""</span>
+        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">_loaded_names</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="c1"># A load made inside a CodeMode snippet reaches the messages only when the snippet returns.</span>
+            <span class="k">if</span> <span class="p">(</span><span class="n">skill_name</span> <span class="o">:=</span> <span class="n">get_loaded_skill_name</span><span class="p">(</span><span class="n">call</span><span class="p">))</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+                <span class="bp">self</span><span class="o">.</span><span class="n">_loaded_names</span><span class="o">.</span><span class="n">add</span><span class="p">(</span><span class="n">skill_name</span><span class="p">)</span>
+        <span class="k">return</span> <span class="n">result</span></div>
+
+
+<div class="viewcode-block" id="AgentSkills.wrap_run">
+<a class="viewcode-back" href="../../../../../_api/airflow/providers/common/ai/skills/index.html#airflow.providers.common.ai.skills.AgentSkills.wrap_run">[docs]</a>
+    <span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">wrap_run</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">ctx</span><span class="p">:</span> <span class="n">RunContext</span><span class="p">[</span><span class="n">AgentDepsT</span><span class="p">],</span> <span class="o">*</span><span class="p">,</span> <span class="n">handler</span><span class="p">:</span> <span class="n">WrapRunHandler</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">AgentRunResult</span><span class="p">[</span><span class="n">Any</span><span class="p">]:</span>
+        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">_finalizer</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="k">return</span> <span class="k">await</span> <span class="n">handler</span><span class="p">()</span>
+        <span class="k">try</span><span class="p">:</span>
+            <span class="k">try</span><span class="p">:</span>
+                <span class="n">result</span> <span class="o">=</span> <span class="k">await</span> <span class="n">handler</span><span class="p">()</span>
+            <span class="k">except</span> <span class="ne">Exception</span><span class="p">:</span>
+                <span class="bp">self</span><span class="o">.</span><span class="n">_publish_skills_xcom</span><span class="p">()</span>
+                <span class="k">raise</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">_publish_skills_xcom</span><span class="p">()</span>
+            <span class="k">return</span> <span class="n">result</span>
+        <span class="k">finally</span><span class="p">:</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">_finalizer</span><span class="p">()</span></div>
+
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">_publish_skills_xcom</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="n">published</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_published_skills</span>
+        <span class="k">if</span> <span class="n">published</span> <span class="ow">is</span> <span class="kc">None</span> <span class="ow">or</span> <span class="bp">self</span><span class="o">.</span><span class="n">_run_messages</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="k">return</span>
+        <span class="n">publish_skills_xcom</span><span class="p">(</span>
+            <span class="n">run_id</span><span class="o">=</span><span class="n">published</span><span class="o">.</span><span class="n">run_id</span><span class="p">,</span>
+            <span class="n">messages</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">_run_messages</span><span class="o">.</span><span class="n">messages</span><span class="p">,</span>
+            <span class="n">attribute</span><span class="o">=</span><span class="n">_attribute_agent_skills_call</span><span class="p">,</span>
+            <span class="n">list_offered</span><span class="o">=</span><span class="k">lambda</span><span class="p">:</span> <span class="n">published</span><span class="o">.</span><span class="n">skills</span><span class="p">,</span>
+            <span class="n">locations</span><span class="o">=</span><span class="n">published</span><span class="o">.</span><span class="n">locations</span><span class="p">,</span>
+        <span class="p">)</span></div>
 
 </pre></div>
 
@@ -1216,6 +1625,6 @@ window.PAGEFIND_PATH = '../../../../../_pagefind/pagefind.js';
         <script src="../../../../../_static/copybutton.js?v=f281be69"></script>
         <script src="../../../../../_static/js/globaltoc.js?v=32f50df6"></script>
         <script src="../../../../../_static/js/search.js"></script>
-        <script src="../../../../../_static/design-tabs.js?v=f930bc37"></script>
+        <script data-sd-tabs-storage-prefix="sphinx-design-tab-id-" src="../../../../../_static/design-tabs.js?v=fcb327ea"></script>
 </body>
 </html>

@@ -23,7 +23,7 @@ Provide `db_conn_ids` pointing to two or more database connections and
 `table_names` to compare. The operator introspects each table via
 `DbApiHook.get_table_schema()` and sends the schemas to the LLM:
 
-Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm_schema_compare.py`](https://github.com/apache/airflow/blob/providers-common-ai/1.3.0/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm_schema_compare.py):
+Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm_schema_compare.py`](https://github.com/apache/airflow/blob/ac8ec9a44fe4c2d3653edf588c1702f8309d55dc/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm_schema_compare.py):
 
 ```python
 @dag(tags=["example"])
@@ -47,7 +47,7 @@ indexes alongside the columns (`context_strategy="full"`). Set
 prompt for tables with many indexes and constraints, or when the comparison is about
 columns alone:
 
-Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm_schema_compare.py`](https://github.com/apache/airflow/blob/providers-common-ai/1.3.0/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm_schema_compare.py):
+Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm_schema_compare.py`](https://github.com/apache/airflow/blob/ac8ec9a44fe4c2d3653edf588c1702f8309d55dc/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm_schema_compare.py):
 
 ```python
 @dag(tags=["example"])
@@ -84,7 +84,7 @@ resolves to, not on its `uri`/`format` fields: a `DataSourceConfig`
 with neither `uri` nor `format` set only works when `conn_id` resolves
 to a `DbApiHook`:
 
-Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm_schema_compare.py`](https://github.com/apache/airflow/blob/providers-common-ai/1.3.0/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm_schema_compare.py):
+Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm_schema_compare.py`](https://github.com/apache/airflow/blob/ac8ec9a44fe4c2d3653edf588c1702f8309d55dc/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm_schema_compare.py):
 
 ```python
 @dag(tags=["example"])
@@ -144,7 +144,7 @@ The `@task.llm_schema_compare` decorator lets you write a function that returns
 the prompt. The decorator handles schema introspection, LLM comparison, and
 structured output:
 
-Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm_schema_compare.py`](https://github.com/apache/airflow/blob/providers-common-ai/1.3.0/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm_schema_compare.py):
+Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm_schema_compare.py`](https://github.com/apache/airflow/blob/ac8ec9a44fe4c2d3653edf588c1702f8309d55dc/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm_schema_compare.py):
 
 ```python
 @dag(tags=["example"])
@@ -174,7 +174,7 @@ body shows the compatibility verdict, a mismatch severity summary, and the
 full result JSON. Rejecting the review, or letting `approval_timeout`
 expire with the default `on_approval_timeout="fail"`, fails the task:
 
-Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm_schema_compare.py`](https://github.com/apache/airflow/blob/providers-common-ai/1.3.0/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm_schema_compare.py):
+Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm_schema_compare.py`](https://github.com/apache/airflow/blob/ac8ec9a44fe4c2d3653edf588c1702f8309d55dc/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm_schema_compare.py):
 
 ```python
 @dag(tags=["example"])
@@ -204,7 +204,7 @@ confidence gate and rejects a policy with a bar at construction.
 The operator returns a dict with a `compatible` boolean. Use it with
 `@task.branch` to gate downstream ETL on schema compatibility:
 
-Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm_schema_compare.py`](https://github.com/apache/airflow/blob/providers-common-ai/1.3.0/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm_schema_compare.py):
+Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm_schema_compare.py`](https://github.com/apache/airflow/blob/ac8ec9a44fe4c2d3653edf588c1702f8309d55dc/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm_schema_compare.py):
 
 ```python
 @dag(tags=["example"])

@@ -17,7 +17,7 @@
             <link rel="stylesheet" type="text/css" href="../../../../../../_static/_gen/css/main-custom.min.css?v=63a05bb6" />
             <link rel="stylesheet" type="text/css" href="../../../../../../_static/css/pagefind.css" />
             <link rel="stylesheet" type="text/css" href="../../../../../../_static/graphviz.css?v=4ae1632d" />
-            <link rel="stylesheet" type="text/css" href="../../../../../../_static/sphinx-design.min.css?v=95c83b7e" />
+            <link rel="stylesheet" type="text/css" href="../../../../../../_static/sphinx-design.min.css?v=6a604523" />
             <link rel="stylesheet" type="text/css" href="../../../../../../_static/custom.css?v=b9dc6846" />
             <link rel="index" title="Index" href="../../../../../../genindex.html" />
             <link rel="search" title="Search" href="../../../../../../search.html" />
@@ -366,7 +366,7 @@
 <div id="docs-version-selector" class="docs-version-selector sidebar__version-selector">
     <a class="dropdown-toggle" href="#" id="versionDropdown" role="button" data-bs-toggle="dropdown" aria-haspopup="true"
        aria-expanded="false">
-        <span class="version-label">Version: </span><span class="version">9.42.0</span>
+        <span class="version-label">Version: </span><span class="version">9.43.0</span>
     </a>
     <div class="dropdown-menu" aria-labelledby="versionDropdown">
         <div class="version-filter-wrapper">
@@ -495,7 +495,7 @@
 <div id="docs-version-selector" class="docs-version-selector sidebar__version-selector">
     <a class="dropdown-toggle" href="#" id="versionDropdown" role="button" data-bs-toggle="dropdown" aria-haspopup="true"
        aria-expanded="false">
-        <span class="version-label">Version: </span><span class="version">9.42.0</span>
+        <span class="version-label">Version: </span><span class="version">9.43.0</span>
     </a>
     <div class="dropdown-menu" aria-labelledby="versionDropdown">
         <div class="version-filter-wrapper">
@@ -698,8 +698,12 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
 
 <span class="kn">import</span><span class="w"> </span><span class="nn">json</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">collections.abc</span><span class="w"> </span><span class="kn">import</span> <span class="n">Sequence</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">contextlib</span><span class="w"> </span><span class="kn">import</span> <span class="n">closing</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">datetime</span><span class="w"> </span><span class="kn">import</span> <span class="n">timedelta</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">TYPE_CHECKING</span><span class="p">,</span> <span class="n">Any</span>
+
+<span class="kn">from</span><span class="w"> </span><span class="nn">botocore.config</span><span class="w"> </span><span class="kn">import</span> <span class="n">Config</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">botocore.exceptions</span><span class="w"> </span><span class="kn">import</span> <span class="n">BotoCoreError</span><span class="p">,</span> <span class="n">HTTPClientError</span>
 
 <span class="kn">from</span><span class="w"> </span><span class="nn">airflow.providers.amazon.aws.hooks.rds</span><span class="w"> </span><span class="kn">import</span> <span class="n">RdsHook</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">airflow.providers.amazon.aws.operators.base_aws</span><span class="w"> </span><span class="kn">import</span> <span class="n">AwsBaseOperator</span>
@@ -707,6 +711,7 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
     <span class="n">RdsDbAvailableTrigger</span><span class="p">,</span>
     <span class="n">RdsDbDeletedTrigger</span><span class="p">,</span>
     <span class="n">RdsDbStoppedTrigger</span><span class="p">,</span>
+    <span class="n">RdsIntegrationResyncedTrigger</span><span class="p">,</span>
 <span class="p">)</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">airflow.providers.amazon.aws.utils</span><span class="w"> </span><span class="kn">import</span> <span class="n">validate_execute_complete_event</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">airflow.providers.amazon.aws.utils.deferral</span><span class="w"> </span><span class="kn">import</span> <span class="n">should_defer</span>
@@ -714,7 +719,7 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
 <span class="kn">from</span><span class="w"> </span><span class="nn">airflow.providers.amazon.aws.utils.rds</span><span class="w"> </span><span class="kn">import</span> <span class="n">RdsDbType</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">airflow.providers.amazon.aws.utils.tags</span><span class="w"> </span><span class="kn">import</span> <span class="n">format_tags</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">airflow.providers.amazon.aws.utils.waiter_with_logging</span><span class="w"> </span><span class="kn">import</span> <span class="n">wait</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">airflow.providers.common.compat.sdk</span><span class="w"> </span><span class="kn">import</span> <span class="n">AirflowException</span><span class="p">,</span> <span class="n">conf</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">airflow.providers.common.compat.sdk</span><span class="w"> </span><span class="kn">import</span> <span class="n">AirflowException</span><span class="p">,</span> <span class="n">AirflowFailException</span><span class="p">,</span> <span class="n">conf</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">airflow.utils.helpers</span><span class="w"> </span><span class="kn">import</span> <span class="n">prune_dict</span>
 
 <span class="k">if</span> <span class="n">TYPE_CHECKING</span><span class="p">:</span>
@@ -1991,6 +1996,184 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
 
 
 
+<div class="viewcode-block" id="RdsResyncIntegrationOperator">
+<a class="viewcode-back" href="../../../../../../_api/airflow/providers/amazon/aws/operators/rds/index.html#airflow.providers.amazon.aws.operators.rds.RdsResyncIntegrationOperator">[docs]</a>
+<span class="k">class</span><span class="w"> </span><span class="nc">RdsResyncIntegrationOperator</span><span class="p">(</span><span class="n">AwsBaseOperator</span><span class="p">[</span><span class="n">RdsHook</span><span class="p">]):</span>
+<span class="w">    </span><span class="sd">"""</span>
+<span class="sd">    Resynchronize tables in an Aurora PostgreSQL integration with Amazon S3 Tables.</span>
+
+<span class="sd">    Returns the integration ARN. See :ref:`howto/operator:RdsResyncIntegrationOperator`.</span>
+
+<span class="sd">    :param integration_identifier: Identifier or ARN of the existing RDS integration (templated).</span>
+<span class="sd">    :param tables: Source table selectors (templated). Defaults to None.</span>
+<span class="sd">        A selector can match a table (``shop.public.sales``), schema (``database.schema.*``),</span>
+<span class="sd">        or database (``database.*.*``).</span>
+<span class="sd">        Supply 1 to 100 selectors or set ``full_resync=True``.</span>
+<span class="sd">    :param full_resync: Reload every table selected by the integration's data rules. Defaults to False.</span>
+<span class="sd">    :param wait_for_completion: Wait for the integration to return to ``active``. Defaults to True.</span>
+<span class="sd">    :param deferrable: Release the worker while waiting. Defaults to the ``[operators] default_deferrable``</span>
+<span class="sd">        configuration setting (False by default).</span>
+<span class="sd">    :param waiter_delay: Seconds between status checks, at least 0. Defaults to 30.</span>
+<span class="sd">    :param waiter_max_attempts: Maximum number of status checks, at least 1. Defaults to 120.</span>
+<span class="sd">    :param aws_conn_id: Airflow connection for AWS credentials. Defaults to ``aws_default``.</span>
+<span class="sd">        Set to None to use the boto3 credential chain.</span>
+<span class="sd">    :param region_name: AWS region. Defaults to None to use the connection or boto3 region.</span>
+<span class="sd">    :param verify: Whether to verify TLS certificates, or a CA bundle path. Defaults to None</span>
+<span class="sd">        to use the connection or boto3 setting.</span>
+<span class="sd">    :param botocore_config: Botocore client configuration dictionary. Defaults to None.</span>
+<span class="sd">        Unless retries are set on the operator or connection, the submission uses one SDK attempt.</span>
+<span class="sd">    """</span>
+
+<div class="viewcode-block" id="RdsResyncIntegrationOperator.aws_hook_class">
+<a class="viewcode-back" href="../../../../../../_api/airflow/providers/amazon/aws/operators/rds/index.html#airflow.providers.amazon.aws.operators.rds.RdsResyncIntegrationOperator.aws_hook_class">[docs]</a>
+    <span class="n">aws_hook_class</span> <span class="o">=</span> <span class="n">RdsHook</span></div>
+
+<div class="viewcode-block" id="RdsResyncIntegrationOperator.ui_color">
+<a class="viewcode-back" href="../../../../../../_api/airflow/providers/amazon/aws/operators/rds/index.html#airflow.providers.amazon.aws.operators.rds.RdsResyncIntegrationOperator.ui_color">[docs]</a>
+    <span class="n">ui_color</span> <span class="o">=</span> <span class="n">RdsBaseOperator</span><span class="o">.</span><span class="n">ui_color</span></div>
+
+<div class="viewcode-block" id="RdsResyncIntegrationOperator.ui_fgcolor">
+<a class="viewcode-back" href="../../../../../../_api/airflow/providers/amazon/aws/operators/rds/index.html#airflow.providers.amazon.aws.operators.rds.RdsResyncIntegrationOperator.ui_fgcolor">[docs]</a>
+    <span class="n">ui_fgcolor</span> <span class="o">=</span> <span class="n">RdsBaseOperator</span><span class="o">.</span><span class="n">ui_fgcolor</span></div>
+
+<div class="viewcode-block" id="RdsResyncIntegrationOperator.template_fields">
+<a class="viewcode-back" href="../../../../../../_api/airflow/providers/amazon/aws/operators/rds/index.html#airflow.providers.amazon.aws.operators.rds.RdsResyncIntegrationOperator.template_fields">[docs]</a>
+    <span class="n">template_fields</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="n">aws_template_fields</span><span class="p">(</span><span class="s2">"integration_identifier"</span><span class="p">,</span> <span class="s2">"tables"</span><span class="p">)</span></div>
+
+
+    <span class="k">def</span><span class="w"> </span><span class="fm">__init__</span><span class="p">(</span>
+        <span class="bp">self</span><span class="p">,</span>
+        <span class="o">*</span><span class="p">,</span>
+        <span class="n">integration_identifier</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
+        <span class="n">tables</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+        <span class="n">full_resync</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span>
+        <span class="n">wait_for_completion</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span><span class="p">,</span>
+        <span class="n">deferrable</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="n">conf</span><span class="o">.</span><span class="n">getboolean</span><span class="p">(</span><span class="s2">"operators"</span><span class="p">,</span> <span class="s2">"default_deferrable"</span><span class="p">,</span> <span class="n">fallback</span><span class="o">=</span><span class="kc">False</span><span class="p">),</span>
+        <span class="n">waiter_delay</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">30</span><span class="p">,</span>
+        <span class="n">waiter_max_attempts</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">120</span><span class="p">,</span>
+        <span class="o">**</span><span class="n">kwargs</span><span class="p">,</span>
+    <span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="nb">super</span><span class="p">()</span><span class="o">.</span><span class="fm">__init__</span><span class="p">(</span><span class="o">**</span><span class="n">kwargs</span><span class="p">)</span>
+<div class="viewcode-block" id="RdsResyncIntegrationOperator.integration_identifier">
+<a class="viewcode-back" href="../../../../../../_api/airflow/providers/amazon/aws/operators/rds/index.html#airflow.providers.amazon.aws.operators.rds.RdsResyncIntegrationOperator.integration_identifier">[docs]</a>
+        <span class="bp">self</span><span class="o">.</span><span class="n">integration_identifier</span> <span class="o">=</span> <span class="n">integration_identifier</span></div>
+
+<div class="viewcode-block" id="RdsResyncIntegrationOperator.tables">
+<a class="viewcode-back" href="../../../../../../_api/airflow/providers/amazon/aws/operators/rds/index.html#airflow.providers.amazon.aws.operators.rds.RdsResyncIntegrationOperator.tables">[docs]</a>
+        <span class="bp">self</span><span class="o">.</span><span class="n">tables</span> <span class="o">=</span> <span class="n">tables</span></div>
+
+<div class="viewcode-block" id="RdsResyncIntegrationOperator.full_resync">
+<a class="viewcode-back" href="../../../../../../_api/airflow/providers/amazon/aws/operators/rds/index.html#airflow.providers.amazon.aws.operators.rds.RdsResyncIntegrationOperator.full_resync">[docs]</a>
+        <span class="bp">self</span><span class="o">.</span><span class="n">full_resync</span> <span class="o">=</span> <span class="n">full_resync</span></div>
+
+<div class="viewcode-block" id="RdsResyncIntegrationOperator.wait_for_completion">
+<a class="viewcode-back" href="../../../../../../_api/airflow/providers/amazon/aws/operators/rds/index.html#airflow.providers.amazon.aws.operators.rds.RdsResyncIntegrationOperator.wait_for_completion">[docs]</a>
+        <span class="bp">self</span><span class="o">.</span><span class="n">wait_for_completion</span> <span class="o">=</span> <span class="n">wait_for_completion</span></div>
+
+<div class="viewcode-block" id="RdsResyncIntegrationOperator.deferrable">
+<a class="viewcode-back" href="../../../../../../_api/airflow/providers/amazon/aws/operators/rds/index.html#airflow.providers.amazon.aws.operators.rds.RdsResyncIntegrationOperator.deferrable">[docs]</a>
+        <span class="bp">self</span><span class="o">.</span><span class="n">deferrable</span> <span class="o">=</span> <span class="n">deferrable</span></div>
+
+<div class="viewcode-block" id="RdsResyncIntegrationOperator.waiter_delay">
+<a class="viewcode-back" href="../../../../../../_api/airflow/providers/amazon/aws/operators/rds/index.html#airflow.providers.amazon.aws.operators.rds.RdsResyncIntegrationOperator.waiter_delay">[docs]</a>
+        <span class="bp">self</span><span class="o">.</span><span class="n">waiter_delay</span> <span class="o">=</span> <span class="n">waiter_delay</span></div>
+
+<div class="viewcode-block" id="RdsResyncIntegrationOperator.waiter_max_attempts">
+<a class="viewcode-back" href="../../../../../../_api/airflow/providers/amazon/aws/operators/rds/index.html#airflow.providers.amazon.aws.operators.rds.RdsResyncIntegrationOperator.waiter_max_attempts">[docs]</a>
+        <span class="bp">self</span><span class="o">.</span><span class="n">waiter_max_attempts</span> <span class="o">=</span> <span class="n">waiter_max_attempts</span></div>
+
+
+<div class="viewcode-block" id="RdsResyncIntegrationOperator.execute">
+<a class="viewcode-back" href="../../../../../../_api/airflow/providers/amazon/aws/operators/rds/index.html#airflow.providers.amazon.aws.operators.rds.RdsResyncIntegrationOperator.execute">[docs]</a>
+    <span class="k">def</span><span class="w"> </span><span class="nf">execute</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">context</span><span class="p">:</span> <span class="n">Context</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
+        <span class="k">if</span> <span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">full_resync</span> <span class="ow">and</span> <span class="bp">self</span><span class="o">.</span><span class="n">tables</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">)</span> <span class="ow">or</span> <span class="p">(</span><span class="ow">not</span> <span class="bp">self</span><span class="o">.</span><span class="n">full_resync</span> <span class="ow">and</span> <span class="ow">not</span> <span class="bp">self</span><span class="o">.</span><span class="n">tables</span><span class="p">):</span>
+            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">"Specify either a nonempty tables list or full_resync=True."</span><span class="p">)</span>
+        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">wait_for_completion</span><span class="p">:</span>
+            <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">waiter_delay</span> <span class="o">&lt;</span> <span class="mi">0</span><span class="p">:</span>
+                <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">"waiter_delay must be at least 0."</span><span class="p">)</span>
+            <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">waiter_max_attempts</span> <span class="o">&lt;</span> <span class="mi">1</span><span class="p">:</span>
+                <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">"waiter_max_attempts must be at least 1."</span><span class="p">)</span>
+        <span class="n">config</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">hook</span><span class="o">.</span><span class="n">config</span>
+        <span class="k">if</span> <span class="n">config</span><span class="o">.</span><span class="n">retries</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="n">config</span> <span class="o">=</span> <span class="n">config</span><span class="o">.</span><span class="n">merge</span><span class="p">(</span><span class="n">Config</span><span class="p">(</span><span class="n">retries</span><span class="o">=</span><span class="p">{</span><span class="s2">"total_max_attempts"</span><span class="p">:</span> <span class="mi">1</span><span class="p">}))</span>
+        <span class="k">with</span> <span class="n">closing</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">hook</span><span class="o">.</span><span class="n">get_client_type</span><span class="p">(</span><span class="n">region_name</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">hook</span><span class="o">.</span><span class="n">region_name</span><span class="p">,</span> <span class="n">config</span><span class="o">=</span><span class="n">config</span><span class="p">))</span> <span class="k">as</span> <span class="n">client</span><span class="p">:</span>
+            <span class="n">resync</span> <span class="o">=</span> <span class="nb">getattr</span><span class="p">(</span><span class="n">client</span><span class="p">,</span> <span class="s2">"resync_integration"</span><span class="p">,</span> <span class="kc">None</span><span class="p">)</span>
+            <span class="k">if</span> <span class="n">resync</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+                <span class="k">raise</span> <span class="ne">RuntimeError</span><span class="p">(</span><span class="s2">"Resynchronizing an RDS integration requires botocore &gt;= 1.44.18."</span><span class="p">)</span>
+            <span class="k">try</span><span class="p">:</span>
+                <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">tables</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+                    <span class="n">response</span> <span class="o">=</span> <span class="n">resync</span><span class="p">(</span><span class="n">IntegrationIdentifier</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">integration_identifier</span><span class="p">,</span> <span class="n">Tables</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">tables</span><span class="p">)</span>
+                <span class="k">else</span><span class="p">:</span>
+                    <span class="n">response</span> <span class="o">=</span> <span class="n">resync</span><span class="p">(</span><span class="n">IntegrationIdentifier</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">integration_identifier</span><span class="p">,</span> <span class="n">FullResync</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+            <span class="k">except</span> <span class="n">HTTPClientError</span> <span class="k">as</span> <span class="n">error</span><span class="p">:</span>
+                <span class="k">raise</span> <span class="n">AirflowFailException</span><span class="p">(</span>
+                    <span class="sa">f</span><span class="s2">"Could not read the resync response for </span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">integration_identifier</span><span class="si">}</span><span class="s2">. "</span>
+                    <span class="s2">"RDS may have accepted the request. Check the integration before requesting another resync."</span>
+                <span class="p">)</span> <span class="kn">from</span><span class="w"> </span><span class="nn">error</span>
+        <span class="n">arn</span> <span class="o">=</span> <span class="n">response</span><span class="p">[</span><span class="s2">"IntegrationArn"</span><span class="p">]</span>
+        <span class="k">if</span> <span class="ow">not</span> <span class="bp">self</span><span class="o">.</span><span class="n">wait_for_completion</span><span class="p">:</span>
+            <span class="k">return</span> <span class="n">arn</span>
+        <span class="n">status</span> <span class="o">=</span> <span class="n">response</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"Status"</span><span class="p">)</span>
+        <span class="k">if</span> <span class="n">status</span> <span class="o">!=</span> <span class="s2">"syncing"</span><span class="p">:</span>
+            <span class="k">raise</span> <span class="n">AirflowFailException</span><span class="p">(</span>
+                <span class="sa">f</span><span class="s2">"RDS accepted the resync for </span><span class="si">{</span><span class="n">arn</span><span class="si">}</span><span class="s2"> with status </span><span class="si">{</span><span class="n">status</span><span class="si">!r}</span><span class="s2">. "</span>
+                <span class="s2">"Cannot confirm the reload started; check the integration before requesting another resync."</span>
+            <span class="p">)</span>
+        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">deferrable</span><span class="p">:</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">defer</span><span class="p">(</span>
+                <span class="n">trigger</span><span class="o">=</span><span class="n">RdsIntegrationResyncedTrigger</span><span class="p">(</span>
+                    <span class="n">integration_arn</span><span class="o">=</span><span class="n">arn</span><span class="p">,</span>
+                    <span class="n">waiter_delay</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">waiter_delay</span><span class="p">,</span>
+                    <span class="n">waiter_max_attempts</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">waiter_max_attempts</span><span class="p">,</span>
+                    <span class="n">aws_conn_id</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">aws_conn_id</span><span class="p">,</span>
+                    <span class="n">region_name</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">region_name</span><span class="p">,</span>
+                    <span class="n">verify</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">verify</span><span class="p">,</span>
+                    <span class="n">botocore_config</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">botocore_config</span><span class="p">,</span>
+                <span class="p">),</span>
+                <span class="n">method_name</span><span class="o">=</span><span class="s2">"execute_complete"</span><span class="p">,</span>
+                <span class="c1"># Give the trigger time to emit its final event before the deferral expires.</span>
+                <span class="n">timeout</span><span class="o">=</span><span class="n">timedelta</span><span class="p">(</span><span class="n">seconds</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">waiter_delay</span> <span class="o">*</span> <span class="bp">self</span><span class="o">.</span><span class="n">waiter_max_attempts</span> <span class="o">+</span> <span class="mi">60</span><span class="p">),</span>
+            <span class="p">)</span>
+        <span class="k">else</span><span class="p">:</span>
+            <span class="k">try</span><span class="p">:</span>
+                <span class="bp">self</span><span class="o">.</span><span class="n">hook</span><span class="o">.</span><span class="n">get_waiter</span><span class="p">(</span><span class="s2">"integration_resynced"</span><span class="p">)</span><span class="o">.</span><span class="n">wait</span><span class="p">(</span>
+                    <span class="n">IntegrationIdentifier</span><span class="o">=</span><span class="n">arn</span><span class="p">,</span>
+                    <span class="n">WaiterConfig</span><span class="o">=</span><span class="p">{</span><span class="s2">"Delay"</span><span class="p">:</span> <span class="bp">self</span><span class="o">.</span><span class="n">waiter_delay</span><span class="p">,</span> <span class="s2">"MaxAttempts"</span><span class="p">:</span> <span class="bp">self</span><span class="o">.</span><span class="n">waiter_max_attempts</span><span class="p">},</span>
+                <span class="p">)</span>
+            <span class="k">except</span> <span class="n">BotoCoreError</span> <span class="k">as</span> <span class="n">error</span><span class="p">:</span>
+                <span class="k">raise</span> <span class="n">AirflowFailException</span><span class="p">(</span>
+                    <span class="sa">f</span><span class="s2">"Error waiting for integration </span><span class="si">{</span><span class="n">arn</span><span class="si">}</span><span class="s2"> to finish resynchronizing"</span>
+                <span class="p">)</span> <span class="kn">from</span><span class="w"> </span><span class="nn">error</span>
+        <span class="k">return</span> <span class="n">arn</span></div>
+
+
+<div class="viewcode-block" id="RdsResyncIntegrationOperator.resume_execution">
+<a class="viewcode-back" href="../../../../../../_api/airflow/providers/amazon/aws/operators/rds/index.html#airflow.providers.amazon.aws.operators.rds.RdsResyncIntegrationOperator.resume_execution">[docs]</a>
+    <span class="k">def</span><span class="w"> </span><span class="nf">resume_execution</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">next_method</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">next_kwargs</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span><span class="p">,</span> <span class="n">context</span><span class="p">:</span> <span class="n">Context</span><span class="p">):</span>
+        <span class="k">try</span><span class="p">:</span>
+            <span class="k">return</span> <span class="nb">super</span><span class="p">()</span><span class="o">.</span><span class="n">resume_execution</span><span class="p">(</span><span class="n">next_method</span><span class="p">,</span> <span class="n">next_kwargs</span><span class="p">,</span> <span class="n">context</span><span class="p">)</span>
+        <span class="k">except</span> <span class="n">AirflowException</span> <span class="k">as</span> <span class="n">error</span><span class="p">:</span>
+            <span class="k">if</span> <span class="n">next_method</span> <span class="o">!=</span> <span class="s2">"__fail__"</span><span class="p">:</span>
+                <span class="k">raise</span>
+            <span class="k">raise</span> <span class="n">AirflowFailException</span><span class="p">(</span>
+                <span class="sa">f</span><span class="s2">"Deferral failed after RDS accepted the resync for </span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">integration_identifier</span><span class="si">}</span><span class="s2">: </span><span class="si">{</span><span class="n">error</span><span class="si">}</span><span class="s2">"</span>
+            <span class="p">)</span> <span class="kn">from</span><span class="w"> </span><span class="nn">error</span></div>
+
+
+<div class="viewcode-block" id="RdsResyncIntegrationOperator.execute_complete">
+<a class="viewcode-back" href="../../../../../../_api/airflow/providers/amazon/aws/operators/rds/index.html#airflow.providers.amazon.aws.operators.rds.RdsResyncIntegrationOperator.execute_complete">[docs]</a>
+    <span class="k">def</span><span class="w"> </span><span class="nf">execute_complete</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">context</span><span class="p">:</span> <span class="n">Context</span><span class="p">,</span> <span class="n">event</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
+        <span class="n">result</span> <span class="o">=</span> <span class="n">validate_execute_complete_event</span><span class="p">(</span><span class="n">event</span><span class="p">)</span>
+        <span class="k">if</span> <span class="n">result</span><span class="p">[</span><span class="s2">"status"</span><span class="p">]</span> <span class="o">!=</span> <span class="s2">"success"</span><span class="p">:</span>
+            <span class="k">raise</span> <span class="n">AirflowFailException</span><span class="p">(</span>
+                <span class="sa">f</span><span class="s2">"Error waiting for integration </span><span class="si">{</span><span class="n">result</span><span class="p">[</span><span class="s1">'integration_arn'</span><span class="p">]</span><span class="si">}</span><span class="s2"> to finish resynchronizing: "</span>
+                <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">result</span><span class="p">[</span><span class="s1">'message'</span><span class="p">]</span><span class="si">}</span><span class="s2">"</span>
+            <span class="p">)</span>
+        <span class="k">return</span> <span class="n">result</span><span class="p">[</span><span class="s2">"integration_arn"</span><span class="p">]</span></div>
+</div>
+
+
+
 <span class="n">__all__</span> <span class="o">=</span> <span class="p">[</span>
     <span class="s2">"RdsCreateDbSnapshotOperator"</span><span class="p">,</span>
     <span class="s2">"RdsCopyDbSnapshotOperator"</span><span class="p">,</span>
@@ -2003,6 +2186,7 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
     <span class="s2">"RdsDeleteDbInstanceOperator"</span><span class="p">,</span>
     <span class="s2">"RdsStartDbOperator"</span><span class="p">,</span>
     <span class="s2">"RdsStopDbOperator"</span><span class="p">,</span>
+    <span class="s2">"RdsResyncIntegrationOperator"</span><span class="p">,</span>
 <span class="p">]</span>
 </pre></div>
 
@@ -2263,13 +2447,13 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
     <script src="../../../../../../_static/_gen/external/js/jquery-3.4.1.min.js" integrity="sha256-CSXorXvZcTkaix6Yvo6HppcZGetbYMGWSFlBw8HfCJo=" crossorigin="anonymous"></script>
     <script src="../../../../../../_static/_gen/external/js/popper-2.11.8.min.js"></script>
     <script src="../../../../../../_static/_gen/external/js/bootstrap-5.3.3.min.js"></script>
-        <script src="../../../../../../_static/documentation_options.js?v=8662584f"></script>
+        <script src="../../../../../../_static/documentation_options.js?v=f7b71216"></script>
         <script src="../../../../../../_static/doctools.js?v=fd6eb6e6"></script>
         <script src="../../../../../../_static/sphinx_highlight.js?v=6ffebe34"></script>
         <script src="../../../../../../_static/clipboard.min.js?v=a7894cd8"></script>
         <script src="../../../../../../_static/copybutton.js?v=f281be69"></script>
         <script src="../../../../../../_static/js/globaltoc.js?v=32f50df6"></script>
         <script src="../../../../../../_static/js/search.js"></script>
-        <script src="../../../../../../_static/design-tabs.js?v=f930bc37"></script>
+        <script data-sd-tabs-storage-prefix="sphinx-design-tab-id-" src="../../../../../../_static/design-tabs.js?v=fcb327ea"></script>
 </body>
 </html>

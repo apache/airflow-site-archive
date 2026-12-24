@@ -18,7 +18,7 @@
             <link rel="stylesheet" type="text/css" href="../_static/_gen/css/main-custom.min.css?v=63a05bb6" />
             <link rel="stylesheet" type="text/css" href="../_static/css/pagefind.css" />
             <link rel="stylesheet" type="text/css" href="../_static/graphviz.css?v=4ae1632d" />
-            <link rel="stylesheet" type="text/css" href="../_static/sphinx-design.min.css?v=95c83b7e" />
+            <link rel="stylesheet" type="text/css" href="../_static/sphinx-design.min.css?v=6a604523" />
             <link rel="stylesheet" type="text/css" href="../_static/custom.css?v=b9dc6846" />
             <link rel="index" title="Index" href="../genindex.html" />
             <link rel="search" title="Search" href="../search.html" />
@@ -369,7 +369,7 @@
 <div id="docs-version-selector" class="docs-version-selector sidebar__version-selector">
     <a class="dropdown-toggle" href="#" id="versionDropdown" role="button" data-bs-toggle="dropdown" aria-haspopup="true"
        aria-expanded="false">
-        <span class="version-label">Version: </span><span class="version">9.42.0</span>
+        <span class="version-label">Version: </span><span class="version">9.43.0</span>
     </a>
     <div class="dropdown-menu" aria-labelledby="versionDropdown">
         <div class="version-filter-wrapper">
@@ -498,7 +498,7 @@
 <div id="docs-version-selector" class="docs-version-selector sidebar__version-selector">
     <a class="dropdown-toggle" href="#" id="versionDropdown" role="button" data-bs-toggle="dropdown" aria-haspopup="true"
        aria-expanded="false">
-        <span class="version-label">Version: </span><span class="version">9.42.0</span>
+        <span class="version-label">Version: </span><span class="version">9.43.0</span>
     </a>
     <div class="dropdown-menu" aria-labelledby="versionDropdown">
         <div class="version-filter-wrapper">
@@ -694,6 +694,36 @@ don’t have a connection properly setup, this process will fail.</p>
 </pre></div>
 </div>
 <p>In the above example, Airflow will try to use <code class="docutils literal notranslate"><span class="pre">AwsLogsHook('MyCloudwatchConn')</span></code>.</p>
+<p>Reading logs needs the <code class="docutils literal notranslate"><span class="pre">logs:DescribeLogStreams</span></code> permission on the log group, besides <code class="docutils literal notranslate"><span class="pre">logs:GetLogEvents</span></code>.
+The trigger of a deferred task writes to its own log stream, and Airflow finds it by listing the streams that
+start with the task’s log name. Without the permission, Airflow reads the task’s own stream alone and, while
+the task is deferred, its current trigger’s stream. That stream is read from CloudWatch although the
+triggerer’s log server serves it too, so the trigger’s lines show where that server can’t be reached.
+Reading a task’s log makes a <code class="docutils literal notranslate"><span class="pre">DescribeLogStreams</span></code> call, which counts against the account’s per-Region
+quota of <code class="docutils literal notranslate"><span class="pre">DescribeLogStreams</span></code> requests per second, shared with every other caller in the account. While the
+call is throttled, the log shows a notice and only the task’s own stream. A running task that hasn’t deferred
+is read without the call. Other tasks list their streams when their state or triggerer changes, and at most
+once a minute otherwise, rather than on every refresh.</p>
+<div class="admonition note">
+<p class="admonition-title">Note</p>
+<p>Because <code class="docutils literal notranslate"><span class="pre">PutLogEvents</span></code> has no idempotency token, a retry after a lost network response can leave
+duplicate events in CloudWatch itself (visible in CloudWatch Logs Insights or metric filters).
+When reading a stream, Airflow drops events that repeat the same millisecond timestamp and message,
+so legitimately identical lines logged within the same millisecond may be shown once.</p>
+</div>
+<p>These options can be set through <code class="docutils literal notranslate"><span class="pre">[logging]</span> <span class="pre">remote_task_handler_kwargs</span></code>:</p>
+<ul class="simple">
+<li><p><code class="docutils literal notranslate"><span class="pre">log_level</span></code>: send only records at or above this level to Cloudwatch, for example <code class="docutils literal notranslate"><span class="pre">{&quot;log_level&quot;:</span> <span class="pre">&quot;WARNING&quot;}</span></code>.
+Records below it are never written to Cloudwatch, only to the local log file, so
+<code class="docutils literal notranslate"><span class="pre">[logging]</span> <span class="pre">delete_local_logs</span></code> deletes them for good. With <code class="docutils literal notranslate"><span class="pre">[logging]</span> <span class="pre">delete_local_logs</span></code> off, the default,
+all of an asset watcher’s rotated log files are kept, and Airflow never removes them, not even after the
+trigger is deleted, so the triggerer’s disk needs a log groomer.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">write_to_cloudwatch</span></code>: set <code class="docutils literal notranslate"><span class="pre">{&quot;write_to_cloudwatch&quot;:</span> <span class="pre">false}</span></code> to send nothing to Cloudwatch, for when
+something else, such as Fluent Bit, ships the local log files there. Logs already in Cloudwatch can still be
+read. The local log files are then kept even with <code class="docutils literal notranslate"><span class="pre">[logging]</span> <span class="pre">delete_local_logs</span></code>, so the shipper can finish
+reading them, and deleting them is up to it. For Airflow to read the logs, the shipper has to name each log
+stream after the log file’s path relative to <code class="docutils literal notranslate"><span class="pre">[logging]</span> <span class="pre">base_log_folder</span></code>, with <code class="docutils literal notranslate"><span class="pre">:</span></code> replaced by <code class="docutils literal notranslate"><span class="pre">_</span></code>.</p></li>
+</ul>
 </section>
 
 
@@ -989,13 +1019,13 @@ don’t have a connection properly setup, this process will fail.</p>
     <script src="../_static/_gen/external/js/jquery-3.4.1.min.js" integrity="sha256-CSXorXvZcTkaix6Yvo6HppcZGetbYMGWSFlBw8HfCJo=" crossorigin="anonymous"></script>
     <script src="../_static/_gen/external/js/popper-2.11.8.min.js"></script>
     <script src="../_static/_gen/external/js/bootstrap-5.3.3.min.js"></script>
-        <script src="../_static/documentation_options.js?v=8662584f"></script>
+        <script src="../_static/documentation_options.js?v=f7b71216"></script>
         <script src="../_static/doctools.js?v=fd6eb6e6"></script>
         <script src="../_static/sphinx_highlight.js?v=6ffebe34"></script>
         <script src="../_static/clipboard.min.js?v=a7894cd8"></script>
         <script src="../_static/copybutton.js?v=f281be69"></script>
         <script src="../_static/js/globaltoc.js?v=32f50df6"></script>
         <script src="../_static/js/search.js"></script>
-        <script src="../_static/design-tabs.js?v=f930bc37"></script>
+        <script data-sd-tabs-storage-prefix="sphinx-design-tab-id-" src="../_static/design-tabs.js?v=fcb327ea"></script>
 </body>
 </html>

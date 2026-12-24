@@ -209,6 +209,20 @@ the connection's `conn_type` and instantiates the matching subclass
 (e.g. [`PydanticAIAzureHook`](../../hooks/pydantic_ai/index.html.md#airflow.providers.common.ai.hooks.pydantic_ai.PydanticAIAzureHook)
 for `pydanticai_azure` connections).
 
+#### build_agent()
+
+Build the pydantic-ai Agent this task runs, from the operator's config.
+
+`execute` runs the agent this returns, so an eval or test can call it on a task from
+a Dag (for example `dag.get_task("summarize").build_agent()`) to run the same agent,
+with the same connection, model settings, instructions and output type. Each call
+builds a new agent. A subclass that builds its agent differently should override
+this and call it from `execute`, so both return the same agent.
+
+Template fields are only rendered during a task run, so outside one every template
+field (`system_prompt`, `llm_conn_id`, `model_id`, `model_settings` and the
+rest) is used as written.
+
 #### execute(context)
 
 Derive when creating an operator.

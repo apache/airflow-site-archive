@@ -43,7 +43,7 @@ wrote, and `send_result` logs or mails the rows.
 
 ## The Dag
 
-Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm_survey_analysis.py`](https://github.com/apache/airflow/blob/providers-common-ai/1.3.0/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm_survey_analysis.py):
+Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm_survey_analysis.py`](https://github.com/apache/airflow/blob/ac8ec9a44fe4c2d3653edf588c1702f8309d55dc/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm_survey_analysis.py):
 
 ```python
     @dag(schedule="@monthly", start_date=datetime.datetime(2025, 1, 1), catchup=False, tags=["example"])
@@ -180,7 +180,7 @@ Flag any missing or renamed columns that would break the downstream SQL queries.
 `HITLEntryOperator` edits the question, an `ApprovalOperator` reviews the rows. No
 download, no schedule; the CSV is assumed in place.
 
-Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm_survey_analysis.py`](https://github.com/apache/airflow/blob/providers-common-ai/1.3.0/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm_survey_analysis.py):
+Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm_survey_analysis.py`](https://github.com/apache/airflow/blob/ac8ec9a44fe4c2d3653edf588c1702f8309d55dc/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_llm_survey_analysis.py):
 
 ```python
     @dag(tags=["example"])

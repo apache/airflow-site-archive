@@ -125,13 +125,19 @@ Handled carefully (each was a confirmed bypass before it was closed):
 * **Return type:**
   [TableScan](#airflow.providers.common.ai.utils.sql_validation.TableScan)
 
-### airflow.providers.common.ai.utils.sql_validation.validate_sql(sql, \*, allowed_types=None, dialect=None, allow_multiple_statements=False, allow_read_only_metadata=False)
+### airflow.providers.common.ai.utils.sql_validation.validate_sql(sql, \*, allowed_types=None, dialect=None, allow_multiple_statements=False, allow_read_only_metadata=False, dialect_readings=None)
 
 Parse SQL and verify all statements are in the allowed types list.
 
 By default, only a single SELECT-family statement is allowed. Multi-statement
 SQL (separated by semicolons) is rejected unless `allow_multiple_statements=True`,
 because multi-statement inputs can hide dangerous operations after a benign SELECT.
+
+SQL that contains a comment or a Unicode-escaped identifier or string such as
+`U&"..."` is rejected: callers execute `sql` itself rather than the parsed
+statements, so the checks only hold while the engine and sqlglot read the same
+statement. Without a `dialect`, the SQL is also read as MySQL and PostgreSQL would
+read it, unless `dialect_readings` names the readings to use instead.
 
 Returns parsed statements on success, raises [`SQLSafetyError`](#airflow.providers.common.ai.utils.sql_validation.SQLSafetyError) on violation.
 
@@ -150,10 +156,17 @@ Returns parsed statements on success, raises [`SQLSafetyError`](#airflow.provide
     (`DESCRIBE`/`SHOW`) on top of the default read-only allow-list. Ignored
     when `allowed_types` is supplied. Note `SHOW` only parses to a metadata
     statement when a `dialect` that supports it is given. Default `False`.
+  * **dialect_readings** ([*tuple*](https://docs.python.org/3/builtins/stdtypes.html#tuple) *[*[*str*](https://docs.python.org/3/builtins/stdtypes.html#str) *|* *None* *,*  *...* *]*  *|* *None*) -- Dialects to use when checking for comments and Unicode
+    escapes if no `dialect` is given. By default, these checks use sqlglot's
+    default dialect (`None`), MySQL, and PostgreSQL.
+    Pass [`DATAFUSION_DIALECT_READINGS`](#airflow.providers.common.ai.utils.sql_validation.DATAFUSION_DIALECT_READINGS) for DataFusion.
 * **Returns:**
   List of parsed sqlglot Expression objects.
 * **Raises:**
   [**SQLSafetyError**](#airflow.providers.common.ai.utils.sql_validation.SQLSafetyError) -- If the SQL is empty, contains disallowed statement types,
-  or has multiple statements when not permitted.
+  contains a comment or a Unicode escape, or has multiple statements when not
+  permitted.
 * **Return type:**
   [list](https://docs.python.org/3/builtins/stdtypes.html#list)[sqlglot.exp.Expr]
+
+### airflow.providers.common.ai.utils.sql_validation.DATAFUSION_DIALECT_READINGS *: [tuple](https://docs.python.org/3/builtins/stdtypes.html#tuple)[[str](https://docs.python.org/3/builtins/stdtypes.html#str) | [None](https://docs.python.org/3/builtins/constants.html#None), ...]* *= (None, 'postgres')*

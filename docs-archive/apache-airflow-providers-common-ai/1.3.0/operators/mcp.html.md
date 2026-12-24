@@ -25,7 +25,7 @@ To let a model choose among a server's tools, give
 Name the connection, the tool and its arguments. `tool_name`, `arguments` and `mcp_conn_id`
 are templated. This task files an issue only when the load fails:
 
-Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_mcp_tool.py`](https://github.com/apache/airflow/blob/providers-common-ai/1.3.0/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_mcp_tool.py):
+Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_mcp_tool.py`](https://github.com/apache/airflow/blob/ac8ec9a44fe4c2d3653edf588c1702f8309d55dc/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_mcp_tool.py):
 
 ```python
 @dag(schedule=None, tags=["example"])
@@ -77,7 +77,7 @@ a string to a dict. Pass `response_filter` when a downstream task needs one fixe
 receives FastMCP's `CallToolResult`, and any task context values it names as keyword arguments,
 such as `run_id` here:
 
-Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_mcp_tool.py`](https://github.com/apache/airflow/blob/providers-common-ai/1.3.0/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_mcp_tool.py):
+Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_mcp_tool.py`](https://github.com/apache/airflow/blob/ac8ec9a44fe4c2d3653edf588c1702f8309d55dc/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_mcp_tool.py):
 
 ```python
 def _mint_token() -> str:

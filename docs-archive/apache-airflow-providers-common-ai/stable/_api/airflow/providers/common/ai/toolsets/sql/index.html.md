@@ -10,7 +10,7 @@ Curated SQL toolset wrapping DbApiHook for agentic database workflows.
 
 ### airflow.providers.common.ai.toolsets.sql.log
 
-### *class* airflow.providers.common.ai.toolsets.sql.SQLToolset(db_conn_id, \*, allowed_tables=\_UNSET, allowed_functions=None, schema=None, allow_writes=False, max_rows=50, max_result_bytes=DEFAULT_MAX_RESULT_BYTES, max_columns=DEFAULT_MAX_COLUMNS, tool_prefix='', max_retries=None, include_table_comments=False, search_backend=None, max_listed_tables=100)
+### *class* airflow.providers.common.ai.toolsets.sql.SQLToolset(db_conn_id, \*, hook_params=None, allowed_tables=\_UNSET, allowed_functions=None, schema=None, allow_writes=False, max_rows=50, max_result_bytes=DEFAULT_MAX_RESULT_BYTES, max_columns=DEFAULT_MAX_COLUMNS, tool_prefix='', max_retries=None, include_table_comments=False, search_backend=None, max_listed_tables=100)
 
 Bases: [`airflow.providers.common.ai.utils.tool_prefix.ToolPrefixMixin`](../../utils/tool_prefix/index.html.md#airflow.providers.common.ai.utils.tool_prefix.ToolPrefixMixin), [`airflow.providers.common.ai.utils.toolset_base.AirflowToolset`](../../utils/toolset_base/index.html.md#airflow.providers.common.ai.utils.toolset_base.AirflowToolset)
 
@@ -35,6 +35,19 @@ retry runs it against the database again rather than replaying the failure.
   * **db_conn_id** ([*str*](https://docs.python.org/3/builtins/stdtypes.html#str)) -- Airflow connection ID for the database. Templated when the
     toolset is passed to `AgentOperator` / `@task.agent`, so each task
     instance can reach its own database, e.g. one connection per customer.
+  * **hook_params** ([*dict*](https://docs.python.org/3/builtins/stdtypes.html#dict) *[*[*str*](https://docs.python.org/3/builtins/stdtypes.html#str) *,* *Any* *]*  *|* *None*) -- Keyword arguments for the constructor of the connection's hook,
+    as on the SQL operators, e.g. `{"database": "ANALYTICS"}` to query a database other
+    than the connection's default with the same credentials. Which keys a hook takes
+    is up to the hook, and most ignore a key they do not know, so check the spelling
+    against the hook's parameters. Introspection and unqualified table names use
+    the one database the hook is built with; only `allowed_tables` stops a query
+    from naming another. Templated like `db_conn_id`. When set, the toolset's
+    `id` ends in a digest of the values, so a different database is a different
+    toolset to durable execution and to tool approval. The values must therefore
+    be JSON (strings, numbers, booleans, `None`, lists and dicts with string
+    keys); anything else raises `TypeError`. The digest keeps the values out of
+    the task log but does not protect a secret, so keep credentials on the
+    connection.
   * **allowed_tables** ([*list*](https://docs.python.org/3/builtins/stdtypes.html#list) *[*[*str*](https://docs.python.org/3/builtins/stdtypes.html#str) *]*) -- 
 
     Restrict the agent to a fixed set of tables. Omit the
@@ -132,7 +145,7 @@ retry runs it against the database again rather than replaying the failure.
     tables and a pointer to `search_tables` once there are more than this many. Default `100`.
     Without a `search_backend` there is no limit.
 
-#### agent_template_fields *: [collections.abc.Sequence](https://docs.python.org/3/library/collections.abc.html#collections.abc.Sequence)[[str](https://docs.python.org/3/builtins/stdtypes.html#str)]* *= ('_db_conn_id',)*
+#### agent_template_fields *: [collections.abc.Sequence](https://docs.python.org/3/library/collections.abc.html#collections.abc.Sequence)[[str](https://docs.python.org/3/builtins/stdtypes.html#str)]* *= ('_db_conn_id', '_hook_params')*
 
 #### *property* id *: [str](https://docs.python.org/3/builtins/stdtypes.html#str)*
 

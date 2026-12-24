@@ -80,3 +80,7 @@ batch *data*, not an exception -- the caller records `ok=False` items as
 
 When `spec.is_structured` is `False` (`output_type is str`), the
 text passes through unchanged with no validation at all.
+
+Structured output is validated as JSON whichever `kind` it arrived as, because a
+model response is a JSON document: a strict `output_type` takes a `date` or
+`UUID` from a JSON string, and would reject that same string as a Python value.

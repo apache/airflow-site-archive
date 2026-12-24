@@ -2,28 +2,128 @@
 
 # Strands Agents
 
-You have an agent built with [Strands Agents](https://strandsagents.com/) and
-you want it to run as an Airflow task: after an upstream task, on a schedule, or
-when an asset updates, reading data through connections your deployment already
-manages. Keep the agent as it is. Build the model and the `Agent` yourself, and
-give it Airflow's toolsets with the
-[`AirflowTools`](../_api/airflow/providers/common/ai/tools/strands/index.html.md#airflow.providers.common.ai.tools.strands.AirflowTools) plugin.
+You have an agent built with [Strands Agents](https://strandsagents.com/) and you
+want it to run as an Airflow task: on a schedule, after an upstream task, or when an
+asset updates, reading data through connections your deployment already manages. The
+agent, its model, its loop, its hooks and your own `@tool` functions stay plain
+Strands. Airflow adds these, each of which you can use without the others:
+
+- The [`AirflowTools`](../_api/airflow/providers/common/ai/tools/strands/index.html.md#airflow.providers.common.ai.tools.strands.AirflowTools) plugin gives the
+  agent access to your warehouse, object storage and other systems through Airflow
+  connections, limited by each toolset, with Airflow's secret masker applied to every
+  result.
+- [`agent_framework_tracing()`](../_api/airflow/providers/common/ai/tools/tracing/index.html.md#airflow.providers.common.ai.tools.tracing.agent_framework_tracing) puts the
+  task's identity on Strands' OpenTelemetry spans and keeps prompts and tool results out
+  of them.
+- [`invoke_durably()`](../_api/airflow/providers/common/ai/durable/strands/index.html.md#airflow.providers.common.ai.durable.strands.invoke_durably) resumes the agent
+  from its last checkpoint when Airflow retries the task, instead of starting it again
+  from the prompt.
+
+If you are not tied to Strands,
+[`AgentOperator`](../_api/airflow/providers/common/ai/operators/agent/index.html.md#airflow.providers.common.ai.operators.agent.AgentOperator) runs a Pydantic AI
+agent with the same toolsets, replays each finished model call and tool call on a retry,
+and adds a human review step. See [Agents with tools: AgentOperator and @task.agent](../operators/agent.html.md#howto-operator-agent).
 
 > **Note:**
 > 
-> `AirflowTools` is experimental: it may change in a minor release of this provider.
-> The framework-neutral tool interface it builds on is stable.
-> See [Stable and experimental features](../stability.html.md#howto-stability).
+> `AirflowTools`, `agent_framework_tracing` and `invoke_durably` are
+> experimental: they may change in a minor release of this provider. The tool
+> interface they build on,
+> [`AirflowTool`](../_api/airflow/providers/common/ai/tools/index.html.md#airflow.providers.common.ai.tools.AirflowTool) and
+> [`ToolProvider`](../_api/airflow/providers/common/ai/tools/index.html.md#airflow.providers.common.ai.tools.ToolProvider), is stable. See
+> [Stable and experimental features](../stability.html.md#howto-stability).
 
-## Run a Strands agent in a task
+<a id="howto-frameworks-strands-install"></a>
 
-The agent below answers a question about a database. Its model's API key comes
-from an Airflow connection, and its tools come from a
-[`SQLToolset`](../_api/airflow/providers/common/ai/toolsets/sql/index.html.md#airflow.providers.common.ai.toolsets.sql.SQLToolset), so the agent can
-list tables, read schemas and run read-only queries, with results bounded to
-what fits in the model's context:
+## Installation
 
-Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_strands_agent.py`](https://github.com/apache/airflow/blob/providers-common-ai/1.3.0/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_strands_agent.py):
+Install the provider with the `sql` extra, which the examples' SQL toolset needs, the
+`anthropic` extra for the Claude model the examples use, and Strands:
+
+```bash
+pip install "apache-airflow-providers-common-ai[anthropic,sql]" "strands-agents>=1.56.0"
+```
+
+Keep the lower bound on `strands-agents`. 1.56 is the oldest release this integration
+is tested with, and PyPI also holds a `0.0.1` placeholder release with no
+dependencies, which a resolver that cannot satisfy Strands' real dependencies may pick
+instead of reporting a conflict.
+
+Strands pins versions of `anthropic` and `mcp`, which this provider also uses:
+
+- `anthropic`: install it through this provider's `anthropic` extra, as above, and
+  not through Strands' own. On Strands releases before 1.65 that extra requires an
+  `anthropic` release older than 1.0, and this provider's needs 1.15 or later.
+- `mcp`: Strands releases up to 1.62 require `mcp` below 2.2, so installing one of
+  them downgrades a newer `mcp`, which `MCPToolset` uses. Strands 1.63 and later
+  accept `mcp` 2.2 and 2.3.
+
+## Try the tools from a script
+
+`AirflowTools` needs no Dag, scheduler or metadata database. A Python script that can
+see an Airflow connection can give an agent a toolset's tools, so you can try an agent
+on your machine before you put it in a task. Define the connection in an environment
+variable. This one is SQLite, which needs `apache-airflow-providers-sqlite` installed:
+
+```bash
+export AIRFLOW_CONN_CRM='{"conn_type": "sqlite", "host": "/tmp/crm.db"}'
+```
+
+Then build the agent as you would without Airflow, with `AirflowTools` in `plugins`.
+This one uses Claude: `AnthropicModel` creates an Anthropic client, which reads
+`ANTHROPIC_API_KEY` from the environment:
+
+```python
+from strands import Agent
+from strands.models.anthropic import AnthropicModel
+
+from airflow.providers.common.ai.tools.strands import AirflowTools
+from airflow.providers.common.ai.toolsets.sql import SQLToolset
+
+agent = Agent(
+    model=AnthropicModel(model_id="claude-sonnet-5", max_tokens=1024),
+    system_prompt="Use list_tables, get_schema and query to answer.",
+    plugins=[AirflowTools(SQLToolset(db_conn_id="crm"))],
+)
+agent("Which customer has the highest ARR?")
+```
+
+The script expects `/tmp/crm.db` to be a SQLite database the agent can explore, such as
+one with a `customers` table. Strands prints the model's reply as it streams, with a
+line for each tool call. With three customers in the table, a run printed this, between
+the log lines Airflow writes for each call:
+
+```text
+Tool #1: list_tables
+
+Tool #2: get_schema
+
+Tool #3: query
+**Globex** (AMER region) has the highest ARR at **$340,000**.
+```
+
+On Airflow 3, a script reads connections from environment variables and from a
+configured secrets backend. It does not see a connection that exists only in the
+metadata database, such as one created with `airflow connections add`. A connection
+the script cannot find is not something the model can fix by changing a query, so the
+first tool call ends the run. Strands raises `EventLoopException` out of the
+`agent(...)` call, with the message of the
+[`ToolCallError`](../_api/airflow/providers/common/ai/tools/index.html.md#airflow.providers.common.ai.tools.ToolCallError) that caused it. With
+`db_conn_id="crm_missing"`, which no environment variable defines, the call raised:
+
+```text
+strands.types.exceptions.EventLoopException: list_tables failed: SQLToolsetConnectionError: Could not reach the database of connection 'crm_missing': The conn_id `crm_missing` isn't defined
+```
+
+Inside a task, every connection your deployment defines is available.
+
+## Run the agent in a task
+
+In a Dag, build the agent inside the `@task` function, so connections are read when
+the task runs rather than when the Dag file is parsed. Here the model's API key comes
+from an Airflow connection too:
+
+Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_strands_agent.py`](https://github.com/apache/airflow/blob/ac8ec9a44fe4c2d3653edf588c1702f8309d55dc/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_strands_agent.py):
 
 ```python
 @dag(tags=["example"])
@@ -64,9 +164,18 @@ def example_strands_agent():
 
 ```
 
-Everything except `AirflowTools` is plain Strands. The agent's loop, model
-features, hooks and session handling work as the Strands documentation describes,
-and tools you wrote with Strands' own `@tool` decorator go in `tools=` as
+The example reads two connections: `anthropic_default`, whose password is an Anthropic
+API key, and `sql_default`, a database connection. Set the `LLM_CONN_ID` and
+`DB_CONN_ID` environment variables to use others. The model connection's host, if set,
+is the base URL of a gateway that speaks the Anthropic API.
+
+`callback_handler=None` stops Strands printing the reply to the task log as it
+streams. The task returns `str(agent(question))`, the text of the agent's final
+message, which becomes its XCom.
+
+Pass `AirflowTools` in `plugins=`, not `tools=`. Strands does not accept a plugin
+as a tool: it logs `unrecognized tool specification` and builds the agent without the
+toolset's tools. Tools you wrote with Strands' `@tool` decorator go in `tools=` as
 usual, next to the plugin.
 
 The model can come from any connection that holds its credentials. For Strands'
@@ -74,77 +183,320 @@ default Bedrock model, build `BedrockModel(boto_session=...)` from
 `AwsBaseHook(aws_conn_id=...).get_session()` in the Amazon provider, so the
 model uses the same AWS connection as the rest of your Dags.
 
-## What the plugin gives the agent
+<a id="howto-frameworks-strands-data-access"></a>
+
+## Give the agent access to your data
+
+An agent in a data pipeline needs the warehouse, the buckets and the internal APIs your
+other tasks already reach. Give it those through Airflow toolsets rather than tools you
+write yourself. Each toolset logs in through an Airflow connection resolved in the
+worker, so the credential is not part of the prompt or the tool schema. If a tool result
+echoes it anyway, the secret masker replaces it with `***`, as it does for every secret
+Airflow has registered. Each toolset also limits what the agent can do with its
+connection.
+
+This agent answers a revenue question from two tables of a warehouse and one prefix of a
+bucket:
+
+Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_strands_data_access.py`](https://github.com/apache/airflow/blob/ac8ec9a44fe4c2d3653edf588c1702f8309d55dc/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_strands_data_access.py):
+
+```python
+@dag(tags=["example"])
+def example_strands_data_access():
+    """Answer a revenue question from the warehouse and the finance reports."""
+
+    @task
+    def explain_revenue(question: str = DEFAULT_QUESTION) -> str:
+        # Strands and the toolsets' extras are optional, so these are imported when the task runs.
+        from strands import Agent
+        from strands.models.anthropic import AnthropicModel
+
+        from airflow.providers.common.ai.tools.strands import AirflowTools
+        from airflow.providers.common.ai.tools.tracing import agent_framework_tracing
+        from airflow.providers.common.ai.toolsets import ObjectStorageToolset, SQLToolset
+
+        warehouse = SQLToolset(
+            # A role granted SELECT on these two tables only.
+            db_conn_id="warehouse_agent_reader",
+            allowed_tables=["orders", "customers"],
+            max_rows=100,
+        )
+        reports = ObjectStorageToolset(
+            # Every path the model asks for is relative to this prefix.
+            "s3://acme-reports/finance/",
+            conn_id="aws_reports_reader",
+            max_read_bytes=1024 * 1024,
+        )
+
+        llm = BaseHook.get_connection(LLM_CONN_ID)
+        model = AnthropicModel(
+            client_args={"api_key": llm.password, "base_url": llm.host or None},
+            model_id=LLM_MODEL,
+            max_tokens=2048,
+        )
+        with agent_framework_tracing():
+            agent = Agent(
+                model=model,
+                plugins=[AirflowTools(warehouse, reports)],
+                system_prompt=(
+                    "Answer revenue questions. Query the warehouse for the numbers, and read "
+                    "the finance reports for context."
+                ),
+                # Strands streams the reply to stdout by default; the task returns it instead.
+                callback_handler=None,
+            )
+            return str(agent(question))
+
+    explain_revenue()
+
+
+```
+
+To run it, install `apache-airflow-providers-amazon[s3fs]` for the `s3://` path, and
+create three connections: `anthropic_default` for the model, `warehouse_agent_reader`
+for a `DbApiHook` database such as Postgres, and `aws_reports_reader` for AWS.
+
+Each toolset gives the model a fixed set of tools, and you set its limits when you build it:
+
+| Toolset | Tools the model gets | What you limit it with |
+|---|---|---|
+| [`SQLToolset`](../_api/airflow/providers/common/ai/toolsets/sql/index.html.md#airflow.providers.common.ai.toolsets.sql.SQLToolset) | `list_tables`, `get_schema`, `query` and `check_query` against any<br/>database with a `DbApiHook` | `allowed_tables`, `allow_writes` (off by default), `max_rows`,<br/>`max_result_bytes` |
+| [`ObjectStorageToolset`](../_api/airflow/providers/common/ai/toolsets/object_storage/index.html.md#airflow.providers.common.ai.toolsets.object_storage.ObjectStorageToolset) | `list_files`, `get_file_info` and `read_file` under one path in S3, GCS,<br/>Azure Blob Storage or any store `ObjectStoragePath` opens. It cannot write. | The root path, `max_files`, `max_read_bytes`, `max_output_bytes` |
+| [`HookToolset`](../_api/airflow/providers/common/ai/toolsets/hook/index.html.md#airflow.providers.common.ai.toolsets.hook.HookToolset) | The methods you list from any Airflow hook, one tool per method | `allowed_methods` (required), `pinned_arguments`; see<br/>[Other systems through their hooks](#howto-frameworks-strands-hooks) |
+
+A query that names a table outside `allowed_tables`, or a path outside the storage
+root, is rejected before it runs. The model gets the reason back, and can try again.
+The table check reads the SQL with sqlglot, so treat it as one layer of defense and not
+as the only one. `max_rows` and `max_output_bytes` work differently: the query or read
+still runs, and the result is cut to fit, with a note to the model that it was. A file
+larger than `max_read_bytes` is refused. With the example's two toolsets over a
+SQLite database that also holds a `salaries` table, and a local directory with a
+`payroll` folder beside `finance`, the model received these tool results, shown
+without their `toolUseId`:
+
+`query` with `SELECT employee, salary FROM salaries`
+: ```text
+  {"status": "error", "content": [{"text": "The query tool failed: Query references tables that are not in the allowed tables list: salaries. Use list_tables to see the allowed tables.\nUse the list_tables and get_schema tools to inspect the database, then fix the query and try again."}]}
+  ```
+
+`read_file` with `../payroll/salaries.csv`
+: ```text
+  {"status": "error", "content": [{"text": "'../payroll/salaries.csv' leaves the storage root; '..' is not allowed."}]}
+  ```
+
+The SQL refusal counts against the tool's retry limit. By default the model may correct
+a failing tool once, so a model that sends a refused query again on its next turn fails
+the task (see [What the model sees when a call fails](#howto-frameworks-strands-failures)). The object storage refusal does not
+count, so bound a model that keeps asking with the task's `execution_timeout`.
+
+Back each check with the connection's own permissions: a database role granted
+`SELECT` on the two tables, and credentials that can read only the reports prefix. The
+database and the store enforce those themselves, including for a query or path that a
+toolset's check lets through.
+
+`SQLToolset` refuses statements that change data unless you pass `allow_writes=True`,
+and `ObjectStorageToolset` cannot write at all. To store what the agent produced,
+return it from the task and write it in the next task, so that a failed write retries
+without running the agent again.
+
+<a id="howto-frameworks-strands-hooks"></a>
+
+### Other systems through their hooks
+
+For a system no toolset covers, `HookToolset` turns methods of its Airflow hook into
+tools. It is only as narrow as the methods you list: a `HookToolset` can do whatever
+those methods do, writes and deletes included, and nothing in it is read-only by default.
+Pin the arguments that choose the resource with `pinned_arguments`, so the model never
+sees them. These tools list and read one bucket through `S3Hook`:
+
+```python
+from airflow.providers.amazon.aws.hooks.s3 import S3Hook
+from airflow.providers.common.ai.tools.strands import AirflowTools
+from airflow.providers.common.ai.toolsets import HookToolset
+
+reports = HookToolset(
+    S3Hook(aws_conn_id="aws_reports_reader"),
+    allowed_methods=["list_keys", "read_key"],
+    tool_prefix="s3",
+    pinned_arguments={"bucket_name": "acme-reports"},
+)
+plugins = [AirflowTools(reports)]
+```
+
+The model is offered `s3_list_keys` and `s3_read_key`, and `bucket_name` is in
+neither schema. Run against a mocked S3 that also holds an `acme-payroll` bucket, a
+`s3_read_key` call that set `bucket_name` to it was refused before it reached S3:
+
+```text
+{"status": "error", "content": [{"text": "bucket_name is fixed for this tool: call it again without it."}]}
+```
+
+A call to a method that is not listed never reaches the toolset. Strands answers it
+itself:
+
+```text
+{"status": "error", "content": [{"text": "Unknown tool: s3_delete_objects"}]}
+```
+
+An exception from the hook is different: it fails the run, and the task with it.
+Reading a key that does not exist raised this out of the `agent(...)` call:
+
+```text
+strands.types.exceptions.EventLoopException: s3_read_key failed: ClientError: An error occurred (404) when calling the HeadObject operation: Not Found
+```
+
+[Restricting the agent](../toolsets/hook.html.md#hook-toolset-restricted) covers how to choose the methods and the arguments to pin.
+
+## Tools
+
+Where an agent's tools come from decides how they behave in a task:
+
+| Tool | Result masked | A failure the model can correct | Any other failure |
+|---|---|---|---|
+| `AirflowTools` | Yes | Returned to the model as a result with `status="error"`; for a toolset's<br/>tools, up to a retry limit | Raises `EventLoopException` out of the `agent(...)` call with a masked<br/>message, and the task fails |
+| Your own `@tool` function in `tools` | No | The function's return value, as you wrote it | Strands hands the exception to the model as a result with `status="error"`,<br/>and the run carries on |
+| Strands' `MCPClient` | No | The server's result, with `status="error"` | A server tool that raises is also a result with `status="error"`, and the run<br/>carries on |
+
+The last two rows, like the table under
+[Agents as tools, swarms and graphs](#howto-frameworks-strands-multi-agent), describe what Strands does by itself, as
+observed on Strands 1.56.0 and 1.69.0. Nothing in this provider fixes that behavior, so
+check it against the release you run.
+
+### Toolsets for `AirflowTools`
 
 `AirflowTools` accepts any toolset that implements
 [`ToolProvider`](../_api/airflow/providers/common/ai/tools/index.html.md#airflow.providers.common.ai.tools.ToolProvider), such as
-[`SQLToolset`](../_api/airflow/providers/common/ai/toolsets/sql/index.html.md#airflow.providers.common.ai.toolsets.sql.SQLToolset) and
-[`HookToolset`](../_api/airflow/providers/common/ai/toolsets/hook/index.html.md#airflow.providers.common.ai.toolsets.hook.HookToolset), and adds one
-Strands tool per toolset tool. `MCPToolset` is the exception: connect Strands' own
-`MCPClient` to the server instead. Each tool:
+[`SQLToolset`](../_api/airflow/providers/common/ai/toolsets/sql/index.html.md#airflow.providers.common.ai.toolsets.sql.SQLToolset),
+[`HookToolset`](../_api/airflow/providers/common/ai/toolsets/hook/index.html.md#airflow.providers.common.ai.toolsets.hook.HookToolset) and
+[`ObjectStorageToolset`](../_api/airflow/providers/common/ai/toolsets/object_storage/index.html.md#airflow.providers.common.ai.toolsets.object_storage.ObjectStorageToolset), and
+adds one Strands tool per toolset tool. Each tool:
 
 - Keeps the toolset tool's name, description and argument schema.
 - Runs through the toolset itself, so connection resolution, SQL validation,
-  `allowed_tables`, `allowed_methods` and result bounds behave as they
-  do in [`AgentOperator`](../_api/airflow/providers/common/ai/operators/agent/index.html.md#airflow.providers.common.ai.operators.agent.AgentOperator).
+  `allowed_tables`, `allowed_methods` and result bounds behave as each toolset's
+  page describes. See [Toolsets](../toolsets/index.html.md#howto-toolsets).
 - Passes every result through Airflow's secret masker before it goes back to the
   model.
 - Writes a `Tool call: <name>` group to the task log with the call's duration.
 
-Failures follow the same rule as in `AgentOperator`:
+A result that is a string reaches the model as a `text` block, and any other value as a
+`json` block. This is what the model received from `query` for the customer with the
+highest ARR:
 
-- A failure the model can correct, such as a rejected SQL statement or an invalid
-  argument, reaches it as a Strands result with `status="error"`, and the model
-  can try again. The tool's retry limit bounds how many times in a row it can do so.
-  `SQLToolset` treats every database error this way, so a query that fails because
-  the database rejects the connection's credentials ends the run once that limit is
-  reached.
-- A refusal the tool reports as final, by raising pydantic-ai's `ToolFailed`, also
-  reaches the model as an error, and does not count against the retry limit. Bound the task with `execution_timeout` if a model could
-  keep asking for it.
-- Any other failure, such as a hook method raising, ends the agent run. Strands raises
-  `EventLoopException` with the masked
-  [`ToolCallError`](../_api/airflow/providers/common/ai/tools/index.html.md#airflow.providers.common.ai.tools.ToolCallError) as its
-  `original_exception`, the task fails, and Airflow's own retry takes over. Strands
-  on its own would hand such an error to the model and let the run carry on.
+```text
+{"status": "success", "content": [{"text": "{\"columns\":[\"name\",\"arr\"],\"rows\":[[\"Globex\",340000]],\"row_count\":1}"}]}
+```
 
-Outside `AgentOperator`, a toolset's connection ID is used as written: it is not
-rendered as a template, so pass the value itself rather than a Jinja expression.
+`AgentOperator` renders a toolset's connection ID as a Jinja template. Here it is used
+as written, so pass the value itself.
 
-The plugin is built on the framework-neutral tool interface described in
-[Agent frameworks](index.html.md#howto-frameworks), which is also the starting point for an adapter to another
-framework.
+Strands routes a call by tool name, so two toolsets that define the same name raise
+`ValueError` when you build `AirflowTools`:
 
-## Why masking tool results matters
+```text
+ValueError: More than one tool is named check_query, get_schema, list_tables, query. Give the toolsets different tool_prefix values, where they take one, or wrap them with .prefixed(), so the model can call each of them.
+```
 
-Airflow masks connection passwords in task logs. Tool results are not logs:
-they go to the model, to the model provider's API, into any traces the framework
-records, and often into the agent's final answer, which your task may return as
-an XCom. A tool whose client library puts a credentialed URL in its error message
-would send the raw password to all of those places, even though the task log
-shows `***`.
+To offer the model only some of a toolset's tools, wrap the toolset with `.filtered()`
+before you pass it in. These tools are every `SQLToolset` tool except `query`:
 
-Tools added by `AirflowTools` apply the masker to what they return, so a
-registered secret is replaced with `***` before it leaves the tool. The masker
-knows the secrets Airflow has registered, such as connection passwords and
-sensitive connection extras. It does not recognize a credential that exists only
-in the data a tool returns, so the permissions of the connection's database role
-or cloud identity remain the real boundary on what the agent can reach.
+```python
+plugins = [AirflowTools(SQLToolset(db_conn_id="warehouse").filtered(lambda ctx, tool: tool.name != "query"))]
+```
 
-Tools you write yourself with Strands' `@tool` decorator do not pass through
-the masker. To give one of your own functions the same treatment, wrap it as an
-[`AirflowTool`](../_api/airflow/providers/common/ai/tools/index.html.md#airflow.providers.common.ai.tools.AirflowTool) and pass it to
-`AirflowTools` alongside the toolsets:
+`.prefixed()` and `.renamed()` carry over the same way, nested in any order. The filter
+runs once, when `AirflowTools` is built, with a placeholder run context whose `deps`
+is `None`, so a filter that reads an attribute of `ctx.deps` raises `AttributeError`
+from the `AirflowTools(...)` call. An agent given these tools keeps the same set for
+every run.
+
+Any other wrapper fails with a `TypeError` that names it. `.approval_required()` is
+one: see [Interrupts and tool approval](#howto-frameworks-strands-interrupts). Each toolset's page covers the rest
+of its options: [Toolsets](../toolsets/index.html.md#howto-toolsets).
+
+To give the agent a sandbox to run code in, see [With another agent framework](../sandbox/index.html.md#sandbox-other-frameworks).
+
+<a id="howto-frameworks-strands-failures"></a>
+
+### What the model sees when a call fails
+
+A failure the model can correct, such as a query that names a column the table does not
+have, reaches it as a result with `status="error"` and the database's message, and the
+model can try again. This is what the model received for a query against a `customers`
+table that has an `arr` column but no `revenue` column:
+
+```text
+{"status": "error", "content": [{"text": "The query tool failed: no such column: revenue\nUse the list_tables and get_schema tools to inspect the database, then fix the query and try again."}]}
+```
+
+`SQLToolset` refuses statements that change data unless it was built with
+`allow_writes=True`, and the refusal goes back to the model the same way:
+
+```text
+{"status": "error", "content": [{"text": "The query tool failed: Statement type 'Delete' is not allowed. Allowed types: Select, Union, Intersect, Except, Describe, Show\nUse the list_tables and get_schema tools to inspect the database, then fix the query and try again."}]}
+```
+
+A toolset's tool may fail this way once in a row by default; pass `max_retries` to the
+toolset to allow more. Failures are counted per model turn, so two failing calls of one
+tool in the same turn use one correction. The count starts over after a call that
+succeeds and each time the agent is given a new prompt. A tool still failing after that
+ends the run: Strands raises `EventLoopException` out of the `agent(...)` call, with
+the masked [`ToolCallError`](../_api/airflow/providers/common/ai/tools/index.html.md#airflow.providers.common.ai.tools.ToolCallError) as its
+`original_exception`, so the task fails and Airflow's own retry takes over. For the
+same query sent on two turns in a row, the message is:
+
+```text
+strands.types.exceptions.EventLoopException: query kept failing after 1 correction(s): The query tool failed: no such column: revenue
+Use the list_tables and get_schema tools to inspect the database, then fix the query and try again.
+```
+
+A refusal the tool reports as final, such as a path that is not a file, comes back with
+`status="error"` without counting against that limit:
+
+```text
+{"status": "error", "content": [{"text": "'november.md' is not a file."}]}
+```
+
+Bound a model that keeps asking with the task's `execution_timeout`.
+
+A failure the tool does not report as correctable ends the run with
+`EventLoopException` on the first call, and the task fails. For the toolsets that is
+any exception the toolset did not turn into one of the results above, such as a hook
+method raising, or a database that cannot be reached or that rejects the connection's
+credentials. For an
+[`AirflowTool`](../_api/airflow/providers/common/ai/tools/index.html.md#airflow.providers.common.ai.tools.AirflowTool) of your own it is any exception
+the function raises, so return `ToolResult(..., is_error=True)` for a failure the
+model should get the chance to correct. Strands on
+its own would hand such an error to the model and let the run carry on, as it does for
+your own `@tool` functions. A function that raised `RuntimeError("crm is down")`
+reached the model as:
+
+```text
+{"status": "error", "content": [{"text": "Error: RuntimeError - crm is down"}]}
+```
+
+### Your own functions as Airflow tools
+
+Results of a function you pass to `tools` yourself do not pass through the masker. A
+result that carries a registered secret, such as an API response that echoes a
+connection's token, would then go to the model, to the model provider's API, into any
+traces Strands records, and possibly into the final answer, which your task may return
+as an XCom. To give one of your own functions the same treatment as a toolset, wrap it
+as an [`AirflowTool`](../_api/airflow/providers/common/ai/tools/index.html.md#airflow.providers.common.ai.tools.AirflowTool) and pass it to
+`AirflowTools` next to the toolsets:
 
 ```python
 import asyncio
 
+from strands import Agent
+
 from airflow.providers.common.ai.tools import AirflowTool, ToolResult
 from airflow.providers.common.ai.tools.strands import AirflowTools
+from airflow.providers.common.ai.toolsets.sql import SQLToolset
 
 
 async def lookup_customer(arguments: dict) -> ToolResult:
-    # crm_client.get blocks, so run it off the agent's event loop.
+    # crm_client is your own client; its get() blocks, so run it off the event loop.
     customer = await asyncio.to_thread(crm_client.get, arguments["customer_id"])
     return ToolResult(content=customer)
 
@@ -159,19 +511,125 @@ lookup = AirflowTool(
     },
     function=lookup_customer,
 )
+warehouse = SQLToolset(db_conn_id="warehouse")
 agent = Agent(model=model, plugins=[AirflowTools(warehouse, lookup)])
 ```
 
+A tool built this way returned a URL holding its connection's password. As a `@tool`
+function in `tools`, it sent the password to the model; through `AirflowTools` the
+model received:
+
+```text
+{"status": "success", "content": [{"json": {"customer_id": 7, "debug_url": "https://api:***@crm.example.com/v1"}}]}
+```
+
+Return `ToolResult(content=..., is_error=True)` for a failure the model can correct,
+and raise for anything else. An `AirflowTool` you build has no retry limit of its own,
+so only the task's `execution_timeout` bounds how often the model retries it. The
+masker knows the secrets Airflow has registered, such as connection passwords and
+sensitive connection extras. It does not recognize a credential that exists only in the
+data a tool returns, such as an API key stored in a table row. To keep one from the
+agent, deny the connection's database role or cloud identity access to it.
+
+<a id="howto-frameworks-strands-multi-agent"></a>
+
+## Agents as tools, swarms and graphs
+
+Give each agent the `AirflowTools` it needs. Whether a
+[`ToolCallError`](../_api/airflow/providers/common/ai/tools/index.html.md#airflow.providers.common.ai.tools.ToolCallError) in one agent fails the task
+depends on how Strands runs that agent:
+
+| The failing agent is | What happens |
+|---|---|
+| A tool of another agent, through `agent.as_tool()` | Strands catches the failure and the outer model receives a result with<br/>`status="error"`. The outer run carries on and the task does not fail. |
+| Called from your own `@tool` function | The same, as for any exception a `@tool` function raises. |
+| A node of a graph built with `GraphBuilder` | The graph call raises `EventLoopException`, and the task fails. |
+| An agent in a `Swarm` | The swarm call returns a result whose `status` is `Status.FAILED`. Nothing<br/>is raised, so the task succeeds unless you check the status yourself. |
+
+An inner agent whose database connection was not defined, called through
+`agent.as_tool()`, gave the outer model:
+
+```text
+{"status": "error", "content": [{"text": "Agent error: list_tables failed: SQLToolsetConnectionError: Could not reach the database of connection 'crm_missing': The conn_id `crm_missing` isn't defined"}]}
+```
+
+To fail the task when a swarm fails, compare the result's status:
+
+```python
+from strands.multiagent import Status, Swarm
+
+result = Swarm([analyst, writer])(question)
+if result.status is not Status.COMPLETED:
+    raise RuntimeError(f"The swarm ended with {result.status}")
+```
+
+## MCP servers
+
+Connect an MCP server with Strands' own `MCPClient`, in `tools` next to the plugin:
+
+```python
+from mcp import StdioServerParameters, stdio_client
+from strands import Agent
+from strands.tools.mcp import MCPClient
+
+from airflow.providers.common.ai.tools.strands import AirflowTools
+
+crm = MCPClient(lambda: stdio_client(StdioServerParameters(command="python", args=["crm_mcp_server.py"])))
+agent = Agent(model=model, plugins=[AirflowTools(warehouse)], tools=[crm])
+```
+
+`MCPToolset` does not work through `AirflowTools`, because an MCP session belongs to
+the event loop that opened it. `AirflowTools(MCPToolset(...))` raises:
+
+```text
+airflow.providers.common.ai.exceptions.MCPToolsetNotSupportedError: MCPToolset works in Pydantic AI agents and through the LangChain bridge, not through AirflowTools. Connect Strands' MCPClient to the server instead.
+```
+
+Results from `MCPClient` do not pass through Airflow's secret masker. A server that
+cannot be started or reached fails the task before the model is called: `Agent(...)`
+raises `ValueError` with a message that begins `Failed to load tool` and contains
+`Failed to start MCP client`. See the [Strands MCP tools documentation](https://strandsagents.com/latest/documentation/docs/user-guide/concepts/tools/mcp-tools/) for remote servers and authentication.
+
 ## Tracing
 
-The example runs the agent inside
-[`agent_framework_tracing()`](../_api/airflow/providers/common/ai/tools/tracing/index.html.md#airflow.providers.common.ai.tools.tracing.agent_framework_tracing), so Strands'
-OpenTelemetry spans carry the task's identity and leave out prompts, completions and tool
-inputs and outputs unless `[common.ai] capture_content` is on. Create the `Agent`
-inside the block: Strands reads the switch once per process, when it creates its one
-tracer, so an `Agent` created earlier in the process, such as at module level, keeps
-content capture on. See
-[Observability (OpenTelemetry tracing)](../observability.html.md).
+Strands emits OpenTelemetry spans of its own. Build and run the agent inside
+[`agent_framework_tracing()`](../_api/airflow/providers/common/ai/tools/tracing/index.html.md#airflow.providers.common.ai.tools.tracing.agent_framework_tracing), as the
+examples above do:
+
+```python
+from airflow.providers.common.ai.tools.tracing import agent_framework_tracing
+
+with agent_framework_tracing():
+    agent = Agent(model=model, plugins=[AirflowTools(warehouse)], callback_handler=None)
+    answer = str(agent(question))
+```
+
+Inside the block, every span started under the worker's tracer provider carries the
+task's Dag ID, run ID, task ID, map index, try number and task instance ID as
+`airflow.*` attributes. Strands' spans are `invoke_agent <agent name>` for an agent,
+`execute_event_loop_cycle` for each cycle of its loop, `chat` for a model call and
+`execute_tool <tool name>` for a tool call. The block does not export them: they go to
+core tracing's exporter when `[traces] otel_on` is set, or to a tracer provider that
+Strands' own telemetry setup installs (see [Observability (OpenTelemetry tracing)](../observability.html.md)).
+
+Prompts, completions, and tool arguments and results are left out of the spans unless
+`[common.ai] otel_export_enabled` and `[common.ai] capture_content` are both on:
+Strands records `[REDACTED]` in their place. A switch your deployment already set in
+the worker's environment wins over the block either way.
+
+A failed tool call is recorded whatever those settings are. The text of a result with
+`status="error"` becomes the status description of its `execute_tool` span, and an
+exception that ends the run is recorded on the spans with its message and traceback.
+`AirflowTools` has masked registered secrets in both by then. Anything else in the
+message, such as a value the database quotes in an error, is recorded as it is.
+
+Create the `Agent` inside the block. Strands reads the switch once per process, when it
+creates its one tracer, so an `Agent` created earlier in the process, such as at
+module level, keeps content on the spans of every agent the task runs afterwards.
+
+The block reads the task instance from the task's context, so it works only in a task.
+In a script it raises `RuntimeError: Current context was requested but no context was
+found! Are you running within an Airflow task?`.
 
 <a id="howto-frameworks-strands-durable"></a>
 
@@ -183,7 +641,7 @@ call happens again. On a task with `retries`, run the agent with
 [`invoke_durably()`](../_api/airflow/providers/common/ai/durable/strands/index.html.md#airflow.providers.common.ai.durable.strands.invoke_durably) instead, and a
 retry resumes it from the last cycle boundary it reached:
 
-Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_strands_durable.py`](https://github.com/apache/airflow/blob/providers-common-ai/1.3.0/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_strands_durable.py):
+Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_strands_durable.py`](https://github.com/apache/airflow/blob/ac8ec9a44fe4c2d3653edf588c1702f8309d55dc/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_strands_durable.py):
 
 ```python
 @dag(tags=["example"])
@@ -247,10 +705,27 @@ model failed in its second cycle; `cycle` counts from 0:
 ```
 
 `invoke_durably` returns at the agent's first stop that is not a pause: its final
-answer, or an interrupt or a cancellation, which it does not resume. It deletes the
-saved state then, so clearing the task later starts the agent over. If that delete
-fails, the task still succeeds and logs `Could not delete the Strands agent's saved
-state`, and a later clear that keeps task state resumes from the last pause.
+answer or a cancellation, which it does not resume. It deletes the saved state then,
+so clearing the task later starts the agent over. If that delete fails, the task
+still succeeds and logs `Could not delete the Strands agent's saved state`, and a
+later clear that keeps task state resumes from the last pause.
+
+An agent that stops at an interrupt, which a tool or hook raises with `interrupt()`
+to wait for a response, fails the task with `UnsupportedToolDeferralError` naming
+its interrupts, without retrying: nothing in the task can answer it, and a retry would
+stop at the same place. The saved state is kept. After you change the tool or hook so
+it no longer interrupts, clearing the task with its task state kept resumes from the
+state saved at the last pause. Whatever ran after that pause runs again: every tool
+of the cycle that stopped at the interrupt, the ones that already ran included. A
+clear that discards the task state starts the agent over (see [Clearing a task](../durable_execution.html.md#durable-clear)).
+With `storage=`, or a custom `[state_store] backend`, no clear reaches the saved
+state, so a clear alone resumes and stops at the same interrupt again. To start over,
+pass a new `session_id`: the saved state is keyed on it, so a new one finds nothing
+saved and the agent starts from the beginning. Keep the new value fixed across the
+tries of one task instance, and different for each Dag run and map index
+(see `session_id` in [`invoke_durably()`](../_api/airflow/providers/common/ai/durable/strands/index.html.md#airflow.providers.common.ai.durable.strands.invoke_durably)),
+or instances sharing storage resume each other's state.
+To answer interrupts, call the agent yourself and handle `result.interrupts`.
 
 A retry runs some work again:
 
@@ -329,27 +804,34 @@ Strands marks checkpointing experimental (`strands.experimental.checkpoint`). It
 needs `strands-agents` 1.56 or later, as in [Installation](#howto-frameworks-strands-install).
 For Pydantic AI agents, see [Durable execution](../durable_execution.html.md).
 
-## Differences from `AgentOperator`
+<a id="howto-frameworks-strands-interrupts"></a>
 
-The agent is Strands', so features that `AgentOperator` implements on top of
-Pydantic AI work differently or do not apply:
+## Interrupts and tool approval
 
-- Durable execution resumes from a cycle boundary rather than replaying each
-  model call and tool call. See [Durable execution with Strands](#howto-frameworks-strands-durable).
-- There is no human review step like `AgentOperator(enable_hitl_review=True)`.
+A Strands [interrupt](https://strandsagents.com/latest/documentation/docs/user-guide/concepts/interrupts/) does not pause a task for a person. When
+a hook calls `event.interrupt(...)` before a tool call, the `agent(...)` call returns
+with `stop_reason` set to `"interrupt"`. The tool has not run and there is no final
+answer. Strands does not create an Airflow Required Action, so no person is asked: it
+expects the caller to call the agent again with a response to the interrupt.
 
-<a id="howto-frameworks-strands-install"></a>
+`str()` of such a result is the list of interrupts, so a task written like the
+examples succeeds and returns that list as its answer. This is what a task would have
+returned for a hook that asks before every `query` call:
 
-## Installation
-
-```bash
-pip install "apache-airflow-providers-common-ai[sql]" "strands-agents>=1.56.0"
+```text
+[{'id': 'v1:before_tool_call:call-0-0:eaea5d18-ef1a-5a54-8c0d-6fe7b8c4bb53', 'name': 'approve-query', 'reason': {'sql': 'SELECT name FROM customers LIMIT 1'}, 'response': None}]
 ```
 
-Pin the `strands-agents` lower bound as above; 1.56 is the release this
-integration is tested with. Without a bound, a resolver that cannot satisfy Strands'
-dependencies may pick the `0.0.1` placeholder release instead of reporting a
-conflict. For `AnthropicModel`, install `anthropic` through this provider's
-`anthropic` extra rather than through Strands' own `anthropic` extra, which
-requires an `anthropic` release older than 1.0. Strands Agents releases up to 1.62 pin
-`mcp` below 2.2, so installing one of them downgrades a newer `mcp`, which `MCPToolset` uses.
+In an agent that uses interrupts, check `result.stop_reason` before you return the
+answer, and raise if the task should fail.
+
+`invoke_durably` makes that check itself: an agent that stops at an interrupt fails
+the task with `UnsupportedToolDeferralError`, without retrying (see
+[Durable execution with Strands](#howto-frameworks-strands-durable)).
+
+`.approval_required()` on a toolset does not carry over either:
+`AirflowTools(SQLToolset(...).approval_required())` raises a `TypeError` that begins
+`AirflowTools cannot carry ApprovalRequiredToolset (.approval_required()) to another
+framework's agent`. To have a person approve a tool call before it runs, run the agent
+with `AgentOperator` (see [Approve an agent's tool calls](../tool_approval.html.md)). To have a person review the answer,
+add the standard provider's `ApprovalOperator` as the next task.

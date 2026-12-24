@@ -57,7 +57,7 @@ With `allow_writes=False` (the default), the tables you register are the only on
 the agent can query; there is no separate allow-list. This agent can query two tables,
 cannot write, and gets bounded results:
 
-Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_datafusion_toolset.py`](https://github.com/apache/airflow/blob/providers-common-ai/1.3.0/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_datafusion_toolset.py):
+Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_datafusion_toolset.py`](https://github.com/apache/airflow/blob/ac8ec9a44fe4c2d3653edf588c1702f8309d55dc/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_datafusion_toolset.py):
 
 ```python
     @dag(tags=["example"])
@@ -143,7 +143,8 @@ read only those prefixes.
   `apache-airflow-providers-common-ai[sql]`.
 - `allow_writes`: Allow data-modifying SQL (CREATE TABLE, CREATE VIEW,
   INSERT INTO, etc.). Default `False`: only SELECT-family statements are
-  permitted. DataFusion on object stores is mostly read-only, but it does
+  permitted, and a query with a SQL comment or a Unicode-escaped identifier or
+  string (`U&"..."`) is rejected. DataFusion on object stores is mostly read-only, but it does
   support DDL for in-memory tables; this guard blocks those by default.
 - `max_rows`: Maximum rows returned from the `query` tool. Default `50`.
 - `max_result_bytes`: Budget for the serialized `query` result, and the byte backstop

@@ -17,7 +17,7 @@
             <link rel="stylesheet" type="text/css" href="../../../../../_static/_gen/css/main-custom.min.css?v=63a05bb6" />
             <link rel="stylesheet" type="text/css" href="../../../../../_static/css/pagefind.css" />
             <link rel="stylesheet" type="text/css" href="../../../../../_static/graphviz.css?v=4ae1632d" />
-            <link rel="stylesheet" type="text/css" href="../../../../../_static/sphinx-design.min.css?v=95c83b7e" />
+            <link rel="stylesheet" type="text/css" href="../../../../../_static/sphinx-design.min.css?v=6a604523" />
             <link rel="stylesheet" type="text/css" href="../../../../../_static/custom.css?v=b9dc6846" />
             <link rel="index" title="Index" href="../../../../../genindex.html" />
             <link rel="search" title="Search" href="../../../../../search.html" />
@@ -366,7 +366,7 @@
 <div id="docs-version-selector" class="docs-version-selector sidebar__version-selector">
     <a class="dropdown-toggle" href="#" id="versionDropdown" role="button" data-bs-toggle="dropdown" aria-haspopup="true"
        aria-expanded="false">
-        <span class="version-label">Version: </span><span class="version">1.0.1</span>
+        <span class="version-label">Version: </span><span class="version">2.0.0</span>
     </a>
     <div class="dropdown-menu" aria-labelledby="versionDropdown">
         <div class="version-filter-wrapper">
@@ -424,7 +424,7 @@
 </ul>
 <p class="caption" role="heading"><span class="caption-text">Resources</span></p>
 <ul>
-<li class="toctree-l1"><a class="reference external" href="https://github.com/apache/airflow/tree/providers-clickhousedb/1.0.1/providers/clickhousedb/tests/system/clickhouse">Example Dags</a></li>
+<li class="toctree-l1"><a class="reference external" href="https://github.com/apache/airflow/tree/providers-clickhousedb/2.0.0/providers/clickhousedb/tests/system/clickhouse">Example Dags</a></li>
 <li class="toctree-l1"><a class="reference external" href="https://pypi.org/project/apache-airflow-providers-clickhousedb/">PyPI Repository</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../../../../installing-providers-from-sources.html">Installing from sources</a></li>
 </ul>
@@ -481,7 +481,7 @@
 <div id="docs-version-selector" class="docs-version-selector sidebar__version-selector">
     <a class="dropdown-toggle" href="#" id="versionDropdown" role="button" data-bs-toggle="dropdown" aria-haspopup="true"
        aria-expanded="false">
-        <span class="version-label">Version: </span><span class="version">1.0.1</span>
+        <span class="version-label">Version: </span><span class="version">2.0.0</span>
     </a>
     <div class="dropdown-menu" aria-labelledby="versionDropdown">
         <div class="version-filter-wrapper">
@@ -539,7 +539,7 @@
 </ul>
 <p class="caption" role="heading"><span class="caption-text">Resources</span></p>
 <ul>
-<li class="toctree-l1"><a class="reference external" href="https://github.com/apache/airflow/tree/providers-clickhousedb/1.0.1/providers/clickhousedb/tests/system/clickhouse">Example Dags</a></li>
+<li class="toctree-l1"><a class="reference external" href="https://github.com/apache/airflow/tree/providers-clickhousedb/2.0.0/providers/clickhousedb/tests/system/clickhouse">Example Dags</a></li>
 <li class="toctree-l1"><a class="reference external" href="https://pypi.org/project/apache-airflow-providers-clickhousedb/">PyPI Repository</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../../../../installing-providers-from-sources.html">Installing from sources</a></li>
 </ul>
@@ -669,13 +669,18 @@ window.PAGEFIND_PATH = '../../../../../_pagefind/pagefind.js';
 
 <span class="kn">from</span><span class="w"> </span><span class="nn">__future__</span><span class="w"> </span><span class="kn">import</span> <span class="n">annotations</span>
 
+<span class="kn">import</span><span class="w"> </span><span class="nn">contextlib</span>
 <span class="kn">import</span><span class="w"> </span><span class="nn">json</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">uuid</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">functools</span><span class="w"> </span><span class="kn">import</span> <span class="n">cache</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">TYPE_CHECKING</span><span class="p">,</span> <span class="n">Any</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">urllib.parse</span><span class="w"> </span><span class="kn">import</span> <span class="n">quote_plus</span>
 
 <span class="kn">from</span><span class="w"> </span><span class="nn">airflow.providers.common.sql.hooks.sql</span><span class="w"> </span><span class="kn">import</span> <span class="n">DbApiHook</span>
 
 <span class="k">if</span> <span class="n">TYPE_CHECKING</span><span class="p">:</span>
+    <span class="kn">from</span><span class="w"> </span><span class="nn">collections.abc</span><span class="w"> </span><span class="kn">import</span> <span class="n">Callable</span>
+
     <span class="kn">import</span><span class="w"> </span><span class="nn">clickhouse_connect.driver.client</span>
     <span class="kn">from</span><span class="w"> </span><span class="nn">clickhouse_connect.dbapi.cursor</span><span class="w"> </span><span class="kn">import</span> <span class="n">Cursor</span> <span class="k">as</span> <span class="n">ClickHouseDbApiCursor</span>
 
@@ -735,6 +740,52 @@ window.PAGEFIND_PATH = '../../../../../_pagefind/pagefind.js';
     <span class="k">return</span> <span class="n">name</span>
 
 
+<span class="k">def</span><span class="w"> </span><span class="nf">_uses_session_per_connection</span><span class="p">(</span><span class="n">client_kwargs</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="nb">bool</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">"""</span>
+<span class="sd">    Return whether :meth:`ClickHouseHook.get_conn` should open a session per connection.</span>
+
+<span class="sd">    False if ``autogenerate_session_id`` or ``session_id`` is set, or sessions are off globally.</span>
+<span class="sd">    """</span>
+    <span class="k">if</span> <span class="s2">"autogenerate_session_id"</span> <span class="ow">in</span> <span class="n">client_kwargs</span> <span class="ow">or</span> <span class="n">client_kwargs</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"session_id"</span><span class="p">):</span>
+        <span class="k">return</span> <span class="kc">False</span>
+    <span class="k">if</span> <span class="s2">"session_id"</span> <span class="ow">in</span> <span class="p">(</span><span class="n">client_kwargs</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"settings"</span><span class="p">)</span> <span class="ow">or</span> <span class="p">{}):</span>
+        <span class="k">return</span> <span class="kc">False</span>
+    <span class="kn">from</span><span class="w"> </span><span class="nn">clickhouse_connect</span><span class="w"> </span><span class="kn">import</span> <span class="n">common</span>
+
+    <span class="k">return</span> <span class="nb">bool</span><span class="p">(</span><span class="n">common</span><span class="o">.</span><span class="n">get_setting</span><span class="p">(</span><span class="s2">"autogenerate_session_id"</span><span class="p">))</span>
+
+
+<span class="nd">@cache</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">_session_cursor_class</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="n">Callable</span><span class="p">[</span>
+    <span class="p">[</span><span class="n">clickhouse_connect</span><span class="o">.</span><span class="n">driver</span><span class="o">.</span><span class="n">client</span><span class="o">.</span><span class="n">Client</span><span class="p">,</span> <span class="nb">str</span><span class="p">],</span> <span class="n">ClickHouseDbApiCursor</span>
+<span class="p">]:</span>
+<span class="w">    </span><span class="sd">"""Build the session-aware cursor class on first use, so ``clickhouse_connect`` is imported lazily."""</span>
+    <span class="kn">from</span><span class="w"> </span><span class="nn">clickhouse_connect.dbapi.cursor</span><span class="w"> </span><span class="kn">import</span> <span class="n">Cursor</span>
+
+    <span class="k">class</span><span class="w"> </span><span class="nc">_SessionCursor</span><span class="p">(</span><span class="n">Cursor</span><span class="p">):</span>
+<span class="w">        </span><span class="sd">"""</span>
+<span class="sd">        DB-API cursor that runs every statement in one ClickHouse session.</span>
+
+<span class="sd">        ``session_id`` is added to the ``settings`` of ``execute()`` and ``executemany()``, so the</span>
+<span class="sd">        shared client itself is never modified. Settings passed by the caller take precedence.</span>
+<span class="sd">        """</span>
+
+        <span class="k">def</span><span class="w"> </span><span class="fm">__init__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">client</span><span class="p">:</span> <span class="n">clickhouse_connect</span><span class="o">.</span><span class="n">driver</span><span class="o">.</span><span class="n">client</span><span class="o">.</span><span class="n">Client</span><span class="p">,</span> <span class="n">session_id</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="nb">super</span><span class="p">()</span><span class="o">.</span><span class="fm">__init__</span><span class="p">(</span><span class="n">client</span><span class="p">)</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">_session_id</span> <span class="o">=</span> <span class="n">session_id</span>
+
+        <span class="k">def</span><span class="w"> </span><span class="nf">_with_session</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">settings</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]:</span>
+            <span class="k">return</span> <span class="p">{</span><span class="s2">"session_id"</span><span class="p">:</span> <span class="bp">self</span><span class="o">.</span><span class="n">_session_id</span><span class="p">,</span> <span class="o">**</span><span class="p">(</span><span class="n">settings</span> <span class="ow">or</span> <span class="p">{})}</span>
+
+        <span class="k">def</span><span class="w"> </span><span class="nf">execute</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">operation</span><span class="p">,</span> <span class="n">parameters</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">settings</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="o">*</span><span class="n">args</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="nb">super</span><span class="p">()</span><span class="o">.</span><span class="n">execute</span><span class="p">(</span><span class="n">operation</span><span class="p">,</span> <span class="n">parameters</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">_with_session</span><span class="p">(</span><span class="n">settings</span><span class="p">),</span> <span class="o">*</span><span class="n">args</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">)</span>
+
+        <span class="k">def</span><span class="w"> </span><span class="nf">executemany</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">operation</span><span class="p">,</span> <span class="n">parameters</span><span class="p">,</span> <span class="n">settings</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="o">*</span><span class="n">args</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="nb">super</span><span class="p">()</span><span class="o">.</span><span class="n">executemany</span><span class="p">(</span><span class="n">operation</span><span class="p">,</span> <span class="n">parameters</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">_with_session</span><span class="p">(</span><span class="n">settings</span><span class="p">),</span> <span class="o">*</span><span class="n">args</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">)</span>
+
+    <span class="k">return</span> <span class="n">_SessionCursor</span>
+
+
 <div class="viewcode-block" id="ClickHouseConnection">
 <a class="viewcode-back" href="../../../../../_api/airflow/providers/clickhousedb/hooks/clickhouse/index.html#airflow.providers.clickhousedb.hooks.clickhouse.ClickHouseConnection">[docs]</a>
 <span class="k">class</span><span class="w"> </span><span class="nc">ClickHouseConnection</span><span class="p">:</span>
@@ -751,6 +802,8 @@ window.PAGEFIND_PATH = '../../../../../_pagefind/pagefind.js';
 <span class="sd">    the ``autocommit`` attribute is always ``True``.  ``DbApiHook.run()`` checks</span>
 <span class="sd">    ``conn.autocommit`` via :meth:`ClickHouseHook.get_autocommit` and skips the</span>
 <span class="sd">    ``conn.commit()`` call when it is truthy.</span>
+
+<span class="sd">    With ``session_id``, all statements on this connection share that ClickHouse session.</span>
 <span class="sd">    """</span>
 
     <span class="c1"># Signals to DbApiHook.get_autocommit() that no explicit commit is needed.</span>
@@ -759,21 +812,28 @@ window.PAGEFIND_PATH = '../../../../../_pagefind/pagefind.js';
     <span class="n">autocommit</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span></div>
 
 
-    <span class="k">def</span><span class="w"> </span><span class="fm">__init__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">client</span><span class="p">:</span> <span class="n">clickhouse_connect</span><span class="o">.</span><span class="n">driver</span><span class="o">.</span><span class="n">client</span><span class="o">.</span><span class="n">Client</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+    <span class="k">def</span><span class="w"> </span><span class="fm">__init__</span><span class="p">(</span>
+        <span class="bp">self</span><span class="p">,</span>
+        <span class="n">client</span><span class="p">:</span> <span class="n">clickhouse_connect</span><span class="o">.</span><span class="n">driver</span><span class="o">.</span><span class="n">client</span><span class="o">.</span><span class="n">Client</span><span class="p">,</span>
+        <span class="n">session_id</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_client</span> <span class="o">=</span> <span class="n">client</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">_session_id</span> <span class="o">=</span> <span class="n">session_id</span>
 
 <div class="viewcode-block" id="ClickHouseConnection.cursor">
 <a class="viewcode-back" href="../../../../../_api/airflow/providers/clickhousedb/hooks/clickhouse/index.html#airflow.providers.clickhousedb.hooks.clickhouse.ClickHouseConnection.cursor">[docs]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">cursor</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">ClickHouseDbApiCursor</span><span class="p">:</span>
         <span class="kn">from</span><span class="w"> </span><span class="nn">clickhouse_connect.dbapi.cursor</span><span class="w"> </span><span class="kn">import</span> <span class="n">Cursor</span>
 
-        <span class="k">return</span> <span class="n">Cursor</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_client</span><span class="p">)</span></div>
+        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">_session_id</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="k">return</span> <span class="n">Cursor</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_client</span><span class="p">)</span>
+        <span class="k">return</span> <span class="n">_session_cursor_class</span><span class="p">()(</span><span class="bp">self</span><span class="o">.</span><span class="n">_client</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">_session_id</span><span class="p">)</span></div>
 
 
 <div class="viewcode-block" id="ClickHouseConnection.close">
 <a class="viewcode-back" href="../../../../../_api/airflow/providers/clickhousedb/hooks/clickhouse/index.html#airflow.providers.clickhousedb.hooks.clickhouse.ClickHouseConnection.close">[docs]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">close</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
-        <span class="bp">self</span><span class="o">.</span><span class="n">_client</span><span class="o">.</span><span class="n">close</span><span class="p">()</span></div>
+<span class="w">        </span><span class="sd">"""No-op: the wrapped client is owned/reused by ClickHouseHook; use ClickHouseHook.close()."""</span></div>
 
 
 <div class="viewcode-block" id="ClickHouseConnection.commit">
@@ -801,6 +861,16 @@ window.PAGEFIND_PATH = '../../../../../_pagefind/pagefind.js';
 <span class="sd">    :class:`~airflow.providers.common.sql.operators.sql.SQLExecuteQueryOperator`</span>
 <span class="sd">    features work out of the box (templating, ``handler``, ``split_statements``,</span>
 <span class="sd">    etc.).</span>
+
+<span class="sd">    The client is created lazily on first use and reused for the lifetime of the</span>
+<span class="sd">    hook instance (see :meth:`get_client`). Call :meth:`close` when done, or use the</span>
+<span class="sd">    hook as a context manager (``with ClickHouseHook(...) as hook:``).</span>
+
+<span class="sd">    Each :meth:`get_conn` connection runs in its own ClickHouse session, so temporary tables</span>
+<span class="sd">    and ``SET`` statements carry over between the statements of one ``run()``. The shared</span>
+<span class="sd">    client from :meth:`get_client` has no session. Set ``autogenerate_session_id`` in</span>
+<span class="sd">    ``client_kwargs`` to change this: ``True`` uses one session for every call (not</span>
+<span class="sd">    thread-safe), ``False`` turns sessions off.</span>
 
 <span class="sd">    :param database: Optional database name.  Overrides the ``schema`` field of the</span>
 <span class="sd">        Airflow connection.  Useful when one connection points to a ClickHouse cluster</span>
@@ -886,6 +956,9 @@ window.PAGEFIND_PATH = '../../../../../_pagefind/pagefind.js';
 <a class="viewcode-back" href="../../../../../_api/airflow/providers/clickhousedb/hooks/clickhouse/index.html#airflow.providers.clickhousedb.hooks.clickhouse.ClickHouseHook.client_kwargs">[docs]</a>
         <span class="bp">self</span><span class="o">.</span><span class="n">client_kwargs</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="n">client_kwargs</span> <span class="ow">or</span> <span class="p">{}</span></div>
 
+        <span class="bp">self</span><span class="o">.</span><span class="n">_client</span><span class="p">:</span> <span class="n">clickhouse_connect</span><span class="o">.</span><span class="n">driver</span><span class="o">.</span><span class="n">client</span><span class="o">.</span><span class="n">Client</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
+        <span class="c1"># Whether get_conn() opens a session per connection; None until computed from the client kwargs.</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">_session_per_connection</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
 
     <span class="k">def</span><span class="w"> </span><span class="nf">_get_client_kwargs</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]:</span>
 <span class="w">        </span><span class="sd">"""</span>
@@ -912,6 +985,9 @@ window.PAGEFIND_PATH = '../../../../../_pagefind/pagefind.js';
 <span class="sd">        ``session_settings`` from ``extra`` and from the constructor ``session_settings``</span>
 <span class="sd">        argument are **merged**, with the constructor argument taking precedence on</span>
 <span class="sd">        conflicting keys.</span>
+
+<span class="sd">        This method has no side effects; the ``autogenerate_session_id`` default is applied in</span>
+<span class="sd">        :meth:`get_client`.</span>
 <span class="sd">        """</span>
         <span class="n">conn</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">get_connection</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">get_conn_id</span><span class="p">())</span>
         <span class="n">extra</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="n">conn</span><span class="o">.</span><span class="n">extra_dejson</span>
@@ -946,7 +1022,8 @@ window.PAGEFIND_PATH = '../../../../../_pagefind/pagefind.js';
                 <span class="s2">"password"</span><span class="p">:</span> <span class="n">conn</span><span class="o">.</span><span class="n">password</span> <span class="ow">or</span> <span class="s2">""</span><span class="p">,</span>
                 <span class="s2">"database"</span><span class="p">:</span> <span class="bp">self</span><span class="o">.</span><span class="n">database</span> <span class="ow">or</span> <span class="n">conn</span><span class="o">.</span><span class="n">schema</span> <span class="ow">or</span> <span class="s2">"default"</span><span class="p">,</span>
                 <span class="s2">"secure"</span><span class="p">:</span> <span class="nb">bool</span><span class="p">(</span><span class="n">extra</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"secure"</span><span class="p">,</span> <span class="kc">False</span><span class="p">)),</span>
-                <span class="s2">"verify"</span><span class="p">:</span> <span class="nb">bool</span><span class="p">(</span><span class="n">extra</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"verify"</span><span class="p">,</span> <span class="kc">True</span><span class="p">)),</span>
+                <span class="c1"># A null or empty ``verify`` (untouched connection form field) keeps the default of True.</span>
+                <span class="s2">"verify"</span><span class="p">:</span> <span class="n">extra</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"verify"</span><span class="p">)</span> <span class="ow">in</span> <span class="p">(</span><span class="kc">None</span><span class="p">,</span> <span class="s2">""</span><span class="p">)</span> <span class="ow">or</span> <span class="nb">bool</span><span class="p">(</span><span class="n">extra</span><span class="p">[</span><span class="s2">"verify"</span><span class="p">]),</span>
             <span class="p">}</span>
         <span class="p">)</span>
 
@@ -973,26 +1050,80 @@ window.PAGEFIND_PATH = '../../../../../_pagefind/pagefind.js';
 <div class="viewcode-block" id="ClickHouseHook.get_conn">
 <a class="viewcode-back" href="../../../../../_api/airflow/providers/clickhousedb/hooks/clickhouse/index.html#airflow.providers.clickhousedb.hooks.clickhouse.ClickHouseHook.get_conn">[docs]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">get_conn</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">ClickHouseConnection</span><span class="p">:</span>
-<span class="w">        </span><span class="sd">"""Return a DB-API 2.0 compatible connection backed by ``clickhouse_connect``."""</span>
-        <span class="kn">import</span><span class="w"> </span><span class="nn">clickhouse_connect</span>
-
-        <span class="n">client</span> <span class="o">=</span> <span class="n">clickhouse_connect</span><span class="o">.</span><span class="n">get_client</span><span class="p">(</span><span class="o">**</span><span class="bp">self</span><span class="o">.</span><span class="n">_get_client_kwargs</span><span class="p">())</span>
-        <span class="k">return</span> <span class="n">ClickHouseConnection</span><span class="p">(</span><span class="n">client</span><span class="p">)</span></div>
+<span class="w">        </span><span class="sd">"""Return a DB-API 2.0 connection on the shared client, in a new ClickHouse session by default."""</span>
+        <span class="n">client</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">get_client</span><span class="p">()</span>
+        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">_session_per_connection</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="c1"># The client did not come from get_client() (e.g. a subclass or test set it directly).</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">_session_per_connection</span> <span class="o">=</span> <span class="n">_uses_session_per_connection</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_get_client_kwargs</span><span class="p">())</span>
+        <span class="n">session_id</span> <span class="o">=</span> <span class="nb">str</span><span class="p">(</span><span class="n">uuid</span><span class="o">.</span><span class="n">uuid4</span><span class="p">())</span> <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">_session_per_connection</span> <span class="k">else</span> <span class="kc">None</span>
+        <span class="k">return</span> <span class="n">ClickHouseConnection</span><span class="p">(</span><span class="n">client</span><span class="p">,</span> <span class="n">session_id</span><span class="o">=</span><span class="n">session_id</span><span class="p">)</span></div>
 
 
 <div class="viewcode-block" id="ClickHouseHook.get_client">
 <a class="viewcode-back" href="../../../../../_api/airflow/providers/clickhousedb/hooks/clickhouse/index.html#airflow.providers.clickhousedb.hooks.clickhouse.ClickHouseHook.get_client">[docs]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">get_client</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">clickhouse_connect</span><span class="o">.</span><span class="n">driver</span><span class="o">.</span><span class="n">client</span><span class="o">.</span><span class="n">Client</span><span class="p">:</span>
 <span class="w">        </span><span class="sd">"""</span>
-<span class="sd">        Return the raw ``clickhouse_connect`` Client for ClickHouse-specific operations.</span>
+<span class="sd">        Return the shared ``clickhouse_connect`` Client, creating it lazily on first use.</span>
 
-<span class="sd">        Use this for bulk inserts, streaming queries, or any operation that</span>
-<span class="sd">        benefits from the native ``clickhouse_connect`` API rather than DB-API</span>
-<span class="sd">        cursors.  The caller is responsible for closing the client.</span>
+<span class="sd">        The client is owned by the hook: do not close it yourself (earlier versions told callers to),</span>
+<span class="sd">        call :meth:`close` or use the hook as a context manager instead.</span>
+
+<span class="sd">        The shared client has no ClickHouse session, because one session cannot serve concurrent</span>
+<span class="sd">        queries. Statements run through :meth:`get_conn` get a session per connection, but calls made</span>
+<span class="sd">        directly on this client, including :meth:`bulk_insert_rows`, run without one.</span>
+<span class="sd">        Sessions only work when all statements reach the same server, so they are unreliable behind a</span>
+<span class="sd">        load balancer and on ClickHouse Cloud; see "Multi-statement SQL and sessions" in the operator docs.</span>
 <span class="sd">        """</span>
-        <span class="kn">import</span><span class="w"> </span><span class="nn">clickhouse_connect</span>
+        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">_client</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="kn">import</span><span class="w"> </span><span class="nn">clickhouse_connect</span>
 
-        <span class="k">return</span> <span class="n">clickhouse_connect</span><span class="o">.</span><span class="n">get_client</span><span class="p">(</span><span class="o">**</span><span class="bp">self</span><span class="o">.</span><span class="n">_get_client_kwargs</span><span class="p">())</span></div>
+            <span class="n">kwargs</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_get_client_kwargs</span><span class="p">()</span>
+            <span class="c1"># One session cannot run concurrent queries, so the shared client gets none unless the</span>
+            <span class="c1"># caller opts in; get_conn() opens a session per connection instead.</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">_session_per_connection</span> <span class="o">=</span> <span class="n">_uses_session_per_connection</span><span class="p">(</span><span class="n">kwargs</span><span class="p">)</span>
+            <span class="n">kwargs</span><span class="o">.</span><span class="n">setdefault</span><span class="p">(</span><span class="s2">"autogenerate_session_id"</span><span class="p">,</span> <span class="kc">False</span><span class="p">)</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">_client</span> <span class="o">=</span> <span class="n">clickhouse_connect</span><span class="o">.</span><span class="n">get_client</span><span class="p">(</span><span class="o">**</span><span class="n">kwargs</span><span class="p">)</span>
+        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">_client</span></div>
+
+
+<div class="viewcode-block" id="ClickHouseHook.close">
+<a class="viewcode-back" href="../../../../../_api/airflow/providers/clickhousedb/hooks/clickhouse/index.html#airflow.providers.clickhousedb.hooks.clickhouse.ClickHouseHook.close">[docs]</a>
+    <span class="k">def</span><span class="w"> </span><span class="nf">close</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+<span class="w">        </span><span class="sd">"""Close the shared ``clickhouse_connect`` client, if one was created, and release its pool."""</span>
+        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">_client</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">_client</span><span class="o">.</span><span class="n">close</span><span class="p">()</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">_client</span> <span class="o">=</span> <span class="kc">None</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">_session_per_connection</span> <span class="o">=</span> <span class="kc">None</span></div>
+
+
+<div class="viewcode-block" id="ClickHouseHook.__del__">
+<a class="viewcode-back" href="../../../../../_api/airflow/providers/clickhousedb/hooks/clickhouse/index.html#airflow.providers.clickhousedb.hooks.clickhouse.ClickHouseHook.__del__">[docs]</a>
+    <span class="k">def</span><span class="w"> </span><span class="fm">__del__</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="c1"># Safety net for callers that never call close(); the client's pool would otherwise stay open.</span>
+        <span class="k">with</span> <span class="n">contextlib</span><span class="o">.</span><span class="n">suppress</span><span class="p">(</span><span class="ne">Exception</span><span class="p">):</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">close</span><span class="p">()</span></div>
+
+
+<div class="viewcode-block" id="ClickHouseHook.test_connection">
+<a class="viewcode-back" href="../../../../../_api/airflow/providers/clickhousedb/hooks/clickhouse/index.html#airflow.providers.clickhousedb.hooks.clickhouse.ClickHouseHook.test_connection">[docs]</a>
+    <span class="k">def</span><span class="w"> </span><span class="nf">test_connection</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
+<span class="w">        </span><span class="sd">"""Test the connection, then release the client so repeated tests do not leak connection pools."""</span>
+        <span class="k">try</span><span class="p">:</span>
+            <span class="k">return</span> <span class="nb">super</span><span class="p">()</span><span class="o">.</span><span class="n">test_connection</span><span class="p">()</span>
+        <span class="k">finally</span><span class="p">:</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">close</span><span class="p">()</span></div>
+
+
+<div class="viewcode-block" id="ClickHouseHook.__enter__">
+<a class="viewcode-back" href="../../../../../_api/airflow/providers/clickhousedb/hooks/clickhouse/index.html#airflow.providers.clickhousedb.hooks.clickhouse.ClickHouseHook.__enter__">[docs]</a>
+    <span class="k">def</span><span class="w"> </span><span class="fm">__enter__</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">ClickHouseHook</span><span class="p">:</span>
+        <span class="k">return</span> <span class="bp">self</span></div>
+
+
+<div class="viewcode-block" id="ClickHouseHook.__exit__">
+<a class="viewcode-back" href="../../../../../_api/airflow/providers/clickhousedb/hooks/clickhouse/index.html#airflow.providers.clickhousedb.hooks.clickhouse.ClickHouseHook.__exit__">[docs]</a>
+    <span class="k">def</span><span class="w"> </span><span class="fm">__exit__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">exc_type</span><span class="p">,</span> <span class="n">exc_val</span><span class="p">,</span> <span class="n">exc_tb</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">close</span><span class="p">()</span></div>
 
 
 <div class="viewcode-block" id="ClickHouseHook.bulk_insert_rows">
@@ -1015,6 +1146,11 @@ window.PAGEFIND_PATH = '../../../../../_pagefind/pagefind.js';
 <span class="sd">        insert context is created once and reused across chunks to avoid a</span>
 <span class="sd">        repeated ``DESCRIBE TABLE`` round-trip per batch.</span>
 
+<span class="sd">        Uses the hook's shared client (see :meth:`get_client`); not closed here. That client has no</span>
+<span class="sd">        ClickHouse session, so the insert does not share a session with :meth:`get_conn` statements.</span>
+<span class="sd">        Sessions are also unreliable behind a load balancer and on ClickHouse Cloud; see</span>
+<span class="sd">        "Multi-statement SQL and sessions" in the operator docs.</span>
+
 <span class="sd">        :param table: Target table name.</span>
 <span class="sd">        :param rows: List of row tuples to insert.</span>
 <span class="sd">        :param column_names: Column names matching each position in the row tuples.</span>
@@ -1028,16 +1164,13 @@ window.PAGEFIND_PATH = '../../../../../_pagefind/pagefind.js';
             <span class="k">return</span>
 
         <span class="n">client</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">get_client</span><span class="p">()</span>
-        <span class="k">try</span><span class="p">:</span>
-            <span class="k">if</span> <span class="n">batch_size</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
-                <span class="n">client</span><span class="o">.</span><span class="n">insert</span><span class="p">(</span><span class="n">table</span><span class="p">,</span> <span class="n">rows</span><span class="p">,</span> <span class="n">column_names</span><span class="o">=</span><span class="n">column_names</span><span class="p">)</span>
-            <span class="k">else</span><span class="p">:</span>
-                <span class="n">ctx</span> <span class="o">=</span> <span class="n">client</span><span class="o">.</span><span class="n">create_insert_context</span><span class="p">(</span><span class="n">table</span><span class="p">,</span> <span class="n">column_names</span><span class="o">=</span><span class="n">column_names</span><span class="p">)</span>
-                <span class="k">for</span> <span class="n">i</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="nb">len</span><span class="p">(</span><span class="n">rows</span><span class="p">),</span> <span class="n">batch_size</span><span class="p">):</span>
-                    <span class="n">client</span><span class="o">.</span><span class="n">insert</span><span class="p">(</span><span class="n">data</span><span class="o">=</span><span class="n">rows</span><span class="p">[</span><span class="n">i</span> <span class="p">:</span> <span class="n">i</span> <span class="o">+</span> <span class="n">batch_size</span><span class="p">],</span> <span class="n">context</span><span class="o">=</span><span class="n">ctx</span><span class="p">)</span>
-            <span class="bp">self</span><span class="o">.</span><span class="n">log</span><span class="o">.</span><span class="n">info</span><span class="p">(</span><span class="s2">"Inserted </span><span class="si">%d</span><span class="s2"> rows into </span><span class="si">%s</span><span class="s2">"</span><span class="p">,</span> <span class="nb">len</span><span class="p">(</span><span class="n">rows</span><span class="p">),</span> <span class="n">table</span><span class="p">)</span>
-        <span class="k">finally</span><span class="p">:</span>
-            <span class="n">client</span><span class="o">.</span><span class="n">close</span><span class="p">()</span></div>
+        <span class="k">if</span> <span class="n">batch_size</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="n">client</span><span class="o">.</span><span class="n">insert</span><span class="p">(</span><span class="n">table</span><span class="p">,</span> <span class="n">rows</span><span class="p">,</span> <span class="n">column_names</span><span class="o">=</span><span class="n">column_names</span><span class="p">)</span>
+        <span class="k">else</span><span class="p">:</span>
+            <span class="n">ctx</span> <span class="o">=</span> <span class="n">client</span><span class="o">.</span><span class="n">create_insert_context</span><span class="p">(</span><span class="n">table</span><span class="p">,</span> <span class="n">column_names</span><span class="o">=</span><span class="n">column_names</span><span class="p">)</span>
+            <span class="k">for</span> <span class="n">i</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="nb">len</span><span class="p">(</span><span class="n">rows</span><span class="p">),</span> <span class="n">batch_size</span><span class="p">):</span>
+                <span class="n">client</span><span class="o">.</span><span class="n">insert</span><span class="p">(</span><span class="n">data</span><span class="o">=</span><span class="n">rows</span><span class="p">[</span><span class="n">i</span> <span class="p">:</span> <span class="n">i</span> <span class="o">+</span> <span class="n">batch_size</span><span class="p">],</span> <span class="n">context</span><span class="o">=</span><span class="n">ctx</span><span class="p">)</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">log</span><span class="o">.</span><span class="n">info</span><span class="p">(</span><span class="s2">"Inserted </span><span class="si">%d</span><span class="s2"> rows into </span><span class="si">%s</span><span class="s2">"</span><span class="p">,</span> <span class="nb">len</span><span class="p">(</span><span class="n">rows</span><span class="p">),</span> <span class="n">table</span><span class="p">)</span></div>
 
 
 <div class="viewcode-block" id="ClickHouseHook.get_uri">
@@ -1066,10 +1199,10 @@ window.PAGEFIND_PATH = '../../../../../_pagefind/pagefind.js';
         <span class="n">params</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="p">{}</span>
         <span class="k">if</span> <span class="n">extra</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"secure"</span><span class="p">,</span> <span class="kc">False</span><span class="p">):</span>
             <span class="n">params</span><span class="p">[</span><span class="s2">"secure"</span><span class="p">]</span> <span class="o">=</span> <span class="s2">"true"</span>
-        <span class="k">if</span> <span class="s2">"verify"</span> <span class="ow">in</span> <span class="n">extra</span> <span class="ow">and</span> <span class="ow">not</span> <span class="n">extra</span><span class="p">[</span><span class="s2">"verify"</span><span class="p">]:</span>
+        <span class="k">if</span> <span class="n">extra</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"verify"</span><span class="p">)</span> <span class="ow">not</span> <span class="ow">in</span> <span class="p">(</span><span class="kc">None</span><span class="p">,</span> <span class="s2">""</span><span class="p">)</span> <span class="ow">and</span> <span class="ow">not</span> <span class="n">extra</span><span class="p">[</span><span class="s2">"verify"</span><span class="p">]:</span>
             <span class="n">params</span><span class="p">[</span><span class="s2">"verify"</span><span class="p">]</span> <span class="o">=</span> <span class="s2">"false"</span>
         <span class="k">for</span> <span class="n">key</span> <span class="ow">in</span> <span class="n">_OPTIONAL_CLIENT_KWARGS</span><span class="p">:</span>
-            <span class="k">if</span> <span class="n">key</span> <span class="ow">in</span> <span class="n">extra</span><span class="p">:</span>
+            <span class="k">if</span> <span class="n">extra</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">key</span><span class="p">)</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
                 <span class="n">value</span> <span class="o">=</span> <span class="n">extra</span><span class="p">[</span><span class="n">key</span><span class="p">]</span>
                 <span class="n">params</span><span class="p">[</span><span class="n">key</span><span class="p">]</span> <span class="o">=</span> <span class="nb">str</span><span class="p">(</span><span class="n">value</span><span class="p">)</span><span class="o">.</span><span class="n">lower</span><span class="p">()</span> <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">value</span><span class="p">,</span> <span class="nb">bool</span><span class="p">)</span> <span class="k">else</span> <span class="nb">str</span><span class="p">(</span><span class="n">value</span><span class="p">)</span>
 
@@ -1343,13 +1476,13 @@ window.PAGEFIND_PATH = '../../../../../_pagefind/pagefind.js';
     <script src="../../../../../_static/_gen/external/js/jquery-3.4.1.min.js" integrity="sha256-CSXorXvZcTkaix6Yvo6HppcZGetbYMGWSFlBw8HfCJo=" crossorigin="anonymous"></script>
     <script src="../../../../../_static/_gen/external/js/popper-2.11.8.min.js"></script>
     <script src="../../../../../_static/_gen/external/js/bootstrap-5.3.3.min.js"></script>
-        <script src="../../../../../_static/documentation_options.js?v=292eb321"></script>
+        <script src="../../../../../_static/documentation_options.js?v=51b770b3"></script>
         <script src="../../../../../_static/doctools.js?v=fd6eb6e6"></script>
         <script src="../../../../../_static/sphinx_highlight.js?v=6ffebe34"></script>
         <script src="../../../../../_static/clipboard.min.js?v=a7894cd8"></script>
         <script src="../../../../../_static/copybutton.js?v=f281be69"></script>
         <script src="../../../../../_static/js/globaltoc.js?v=32f50df6"></script>
         <script src="../../../../../_static/js/search.js"></script>
-        <script src="../../../../../_static/design-tabs.js?v=f930bc37"></script>
+        <script data-sd-tabs-storage-prefix="sphinx-design-tab-id-" src="../../../../../_static/design-tabs.js?v=fcb327ea"></script>
 </body>
 </html>

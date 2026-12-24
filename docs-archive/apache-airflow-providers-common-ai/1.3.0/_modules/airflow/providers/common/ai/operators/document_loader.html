@@ -17,7 +17,7 @@
             <link rel="stylesheet" type="text/css" href="../../../../../../_static/_gen/css/main-custom.min.css?v=63a05bb6" />
             <link rel="stylesheet" type="text/css" href="../../../../../../_static/css/pagefind.css" />
             <link rel="stylesheet" type="text/css" href="../../../../../../_static/graphviz.css?v=4ae1632d" />
-            <link rel="stylesheet" type="text/css" href="../../../../../../_static/sphinx-design.min.css?v=95c83b7e" />
+            <link rel="stylesheet" type="text/css" href="../../../../../../_static/sphinx-design.min.css?v=6a604523" />
             <link rel="stylesheet" type="text/css" href="../../../../../../_static/custom.css?v=b9dc6846" />
             <link rel="index" title="Index" href="../../../../../../genindex.html" />
             <link rel="search" title="Search" href="../../../../../../search.html" />
@@ -709,13 +709,17 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
 
 <span class="kn">import</span><span class="w"> </span><span class="nn">csv</span>
 <span class="kn">import</span><span class="w"> </span><span class="nn">glob</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">hashlib</span>
 <span class="kn">import</span><span class="w"> </span><span class="nn">io</span>
 <span class="kn">import</span><span class="w"> </span><span class="nn">json</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">collections.abc</span><span class="w"> </span><span class="kn">import</span> <span class="n">Iterator</span><span class="p">,</span> <span class="n">Sequence</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">pathlib</span><span class="w"> </span><span class="kn">import</span> <span class="n">Path</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">TYPE_CHECKING</span><span class="p">,</span> <span class="n">Any</span><span class="p">,</span> <span class="n">BinaryIO</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">TYPE_CHECKING</span><span class="p">,</span> <span class="n">Any</span><span class="p">,</span> <span class="n">BinaryIO</span><span class="p">,</span> <span class="n">Literal</span>
 
+<span class="kn">from</span><span class="w"> </span><span class="nn">airflow.providers.common.ai.document_parsers.html</span><span class="w"> </span><span class="kn">import</span> <span class="n">html_to_text</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">airflow.providers.common.compat.sdk</span><span class="w"> </span><span class="kn">import</span> <span class="p">(</span>
+    <span class="n">AirflowException</span><span class="p">,</span>
+    <span class="n">AirflowFailException</span><span class="p">,</span>
     <span class="n">AirflowOptionalProviderFeatureException</span><span class="p">,</span>
     <span class="n">BaseOperator</span><span class="p">,</span>
 <span class="p">)</span>
@@ -731,11 +735,13 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
     <span class="kn">from</span><span class="w"> </span><span class="nn">airflow.sdk</span><span class="w"> </span><span class="kn">import</span> <span class="n">Context</span>
 
 
+<span class="c1"># The skipped files named in the warning; the skipped_files XCom lists them all.</span>
+<span class="n">_MAX_SKIPPED_FILES_SHOWN</span> <span class="o">=</span> <span class="mi">5</span>
+
 <span class="c1"># Type alias for path-like inputs that the parsers can read from. ``Path`` is</span>
 <span class="c1"># the local filesystem; ``ObjectStoragePath`` covers ``s3://``, ``gs://``,</span>
 <span class="c1"># ``azure://``, ``file://``, ... via fsspec. Both expose the methods we need</span>
-<span class="c1"># (``read_bytes``, ``open``, ``name``, ``suffix``) so the parsers stay</span>
-<span class="c1"># polymorphic.</span>
+<span class="c1"># (``read_bytes``, ``name``, ``suffix``) so the loader stays polymorphic.</span>
 <div class="viewcode-block" id="FilePathT">
 <a class="viewcode-back" href="../../../../../../_api/airflow/providers/common/ai/operators/document_loader/index.html#airflow.providers.common.ai.operators.document_loader.FilePathT">[docs]</a>
 <span class="n">FilePathT</span> <span class="o">=</span> <span class="n">Any</span>  <span class="c1"># Path | ObjectStoragePath</span></div>
@@ -840,6 +846,24 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
         <span class="k">return</span> <span class="s2">""</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">parts</span><span class="p">)</span>
 
 
+<span class="c1"># The most page ranges a log line or error lists; a fully scanned 500-page PDF is one range.</span>
+<span class="n">_MAX_PAGE_RANGES_SHOWN</span> <span class="o">=</span> <span class="mi">5</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_format_page_numbers</span><span class="p">(</span><span class="n">pages</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="nb">int</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">"""Format ascending page numbers as ranges, for example ``pages 1-3, 7``, listing the first few."""</span>
+    <span class="n">ranges</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="nb">tuple</span><span class="p">[</span><span class="nb">int</span><span class="p">,</span> <span class="nb">int</span><span class="p">]]</span> <span class="o">=</span> <span class="p">[]</span>
+    <span class="k">for</span> <span class="n">page</span> <span class="ow">in</span> <span class="n">pages</span><span class="p">:</span>
+        <span class="k">if</span> <span class="n">ranges</span> <span class="ow">and</span> <span class="n">page</span> <span class="o">==</span> <span class="n">ranges</span><span class="p">[</span><span class="o">-</span><span class="mi">1</span><span class="p">][</span><span class="mi">1</span><span class="p">]</span> <span class="o">+</span> <span class="mi">1</span><span class="p">:</span>
+            <span class="n">ranges</span><span class="p">[</span><span class="o">-</span><span class="mi">1</span><span class="p">]</span> <span class="o">=</span> <span class="p">(</span><span class="n">ranges</span><span class="p">[</span><span class="o">-</span><span class="mi">1</span><span class="p">][</span><span class="mi">0</span><span class="p">],</span> <span class="n">page</span><span class="p">)</span>
+        <span class="k">else</span><span class="p">:</span>
+            <span class="n">ranges</span><span class="o">.</span><span class="n">append</span><span class="p">((</span><span class="n">page</span><span class="p">,</span> <span class="n">page</span><span class="p">))</span>
+    <span class="n">shown</span> <span class="o">=</span> <span class="p">[</span><span class="nb">str</span><span class="p">(</span><span class="n">a</span><span class="p">)</span> <span class="k">if</span> <span class="n">a</span> <span class="o">==</span> <span class="n">b</span> <span class="k">else</span> <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">a</span><span class="si">}</span><span class="s2">-</span><span class="si">{</span><span class="n">b</span><span class="si">}</span><span class="s2">"</span> <span class="k">for</span> <span class="n">a</span><span class="p">,</span> <span class="n">b</span> <span class="ow">in</span> <span class="n">ranges</span><span class="p">[:</span><span class="n">_MAX_PAGE_RANGES_SHOWN</span><span class="p">]]</span>
+    <span class="k">if</span> <span class="nb">len</span><span class="p">(</span><span class="n">ranges</span><span class="p">)</span> <span class="o">&gt;</span> <span class="n">_MAX_PAGE_RANGES_SHOWN</span><span class="p">:</span>
+        <span class="n">shown</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="s2">"..."</span><span class="p">)</span>
+    <span class="k">return</span> <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="s1">'page'</span><span class="w"> </span><span class="k">if</span><span class="w"> </span><span class="nb">len</span><span class="p">(</span><span class="n">pages</span><span class="p">)</span><span class="w"> </span><span class="o">==</span><span class="w"> </span><span class="mi">1</span><span class="w"> </span><span class="k">else</span><span class="w"> </span><span class="s1">'pages'</span><span class="si">}</span><span class="s2"> </span><span class="si">{</span><span class="s1">', '</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">shown</span><span class="p">)</span><span class="si">}</span><span class="s2">"</span>
+
+
 <div class="viewcode-block" id="DocumentLoaderOperator">
 <a class="viewcode-back" href="../../../../../../_api/airflow/providers/common/ai/operators/document_loader/index.html#airflow.providers.common.ai.operators.document_loader.DocumentLoaderOperator">[docs]</a>
 <span class="k">class</span><span class="w"> </span><span class="nc">DocumentLoaderOperator</span><span class="p">(</span><span class="n">BaseOperator</span><span class="p">):</span>
@@ -856,8 +880,8 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
 <span class="sd">    with metadata). Framework-agnostic: no LlamaIndex, LangChain, or other</span>
 <span class="sd">    AI framework dependency.</span>
 
-<span class="sd">    Built-in parsers handle ``.txt``, ``.md``, ``.csv``, ``.json``, and</span>
-<span class="sd">    ``.jsonl`` with zero extra dependencies. PDF and DOCX support require</span>
+<span class="sd">    Built-in parsers handle ``.txt``, ``.md``, ``.csv``, ``.json``, ``.jsonl``,</span>
+<span class="sd">    ``.html`` and ``.htm`` with zero extra dependencies. PDF and DOCX support require</span>
 <span class="sd">    optional packages installable via extras::</span>
 
 <span class="sd">        pip install apache-airflow-providers-common-ai[pdf]    # pypdf</span>
@@ -896,10 +920,11 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
 <span class="sd">        ignores files whose name starts with a dot.</span>
 <span class="sd">    :param metadata_fields: Extra key-value pairs merged into every</span>
 <span class="sd">        document's ``metadata`` dict. Auto-extracted fields such as</span>
-<span class="sd">        ``file_name``, ``file_path``, ``row_index``, ``item_index``, and</span>
-<span class="sd">        ``page_number`` take precedence over keys with the same name.</span>
+<span class="sd">        ``file_name``, ``file_path``, ``row_index``, ``item_index``,</span>
+<span class="sd">        ``page_number``, ``has_text``, and ``content_sha256`` and ``file_size`` when</span>
+<span class="sd">        ``content_hash=True`` take precedence over keys with the same name.</span>
 <span class="sd">    :param encoding: Text encoding used for</span>
-<span class="sd">        ``.txt``/``.md``/``.csv``/``.json``/``.jsonl`` and for the bytes path.</span>
+<span class="sd">        ``.txt``/``.md``/``.csv``/``.json``/``.jsonl``/``.html``/``.htm`` and for the bytes path.</span>
 <span class="sd">        Defaults to ``"utf-8"``.</span>
 <span class="sd">    :param encoding_errors: How decode errors are handled. Defaults to</span>
 <span class="sd">        ``"strict"``; set to ``"replace"`` or ``"ignore"`` to tolerate</span>
@@ -910,6 +935,30 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
 <span class="sd">        when it is a single dict, or to each JSON Lines record. When ``None``</span>
 <span class="sd">        (default), the operator flattens dicts into ``"k: v, k: v"`` text</span>
 <span class="sd">        (same shape as the CSV parser).</span>
+<span class="sd">    :param on_empty_page: What to do with a PDF page that has no text layer, such as a</span>
+<span class="sd">        scanned page. ``"skip"`` (default) leaves it out; ``"keep"`` returns it with empty</span>
+<span class="sd">        ``text`` and ``has_text: False`` in its metadata, so a later task can OCR it;</span>
+<span class="sd">        ``"fail"`` fails the task without retrying. With ``"skip"`` and ``"keep"``, a</span>
+<span class="sd">        warning lists such pages. PDF pages with text have ``has_text: True``.</span>
+<span class="sd">    :param on_file_error: What to do with a file whose content cannot be parsed.</span>
+<span class="sd">        ``"raise"`` (default) raises the parser's error as it is, so the task's retries apply:</span>
+<span class="sd">        a file read while its producer is still writing it can parse on a later try.</span>
+<span class="sd">        ``"fail"`` fails the task without retrying, for files that are complete when the task</span>
+<span class="sd">        runs, since the same file then fails the same way on every retry; the parser's error</span>
+<span class="sd">        is the cause. ``"skip"`` leaves the file out, logs a warning and pushes the skipped</span>
+<span class="sd">        files and their errors to XCom under ``skipped_files`` (an empty list when nothing</span>
+<span class="sd">        was skipped), so one corrupt file does not stop the rest. When ``source_path`` is a</span>
+<span class="sd">        directory or a glob and none of its files can be parsed, the task fails without</span>
+<span class="sd">        retrying; a single named file, or ``source_bytes``, gives no documents. None of these applies</span>
+<span class="sd">        to a file that cannot be read, which raises as before so a retry can read it again,</span>
+<span class="sd">        nor to a ``parser``, ``file_type`` or ``encoding`` the loader cannot use, which fails</span>
+<span class="sd">        the task without retrying under every choice.</span>
+<span class="sd">    :param content_hash: When ``True``, add ``content_sha256`` and ``file_size`` (bytes) of</span>
+<span class="sd">        the source file to every document's metadata, so a pipeline can skip unchanged</span>
+<span class="sd">        files and spot duplicates. They are computed from the bytes read to parse the file,</span>
+<span class="sd">        so they cost no extra read. A file that parses to no documents, such as an empty or</span>
+<span class="sd">        header-only CSV, has no document to carry them, so its hash is not recorded.</span>
+<span class="sd">        Defaults to ``False``.</span>
 <span class="sd">    """</span>
 
 <div class="viewcode-block" id="DocumentLoaderOperator.template_fields">
@@ -934,6 +983,8 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
         <span class="s2">".jsonl"</span><span class="p">:</span> <span class="s2">"jsonl"</span><span class="p">,</span>
         <span class="s2">".pdf"</span><span class="p">:</span> <span class="s2">"pypdf"</span><span class="p">,</span>
         <span class="s2">".docx"</span><span class="p">:</span> <span class="s2">"python-docx"</span><span class="p">,</span>
+        <span class="s2">".html"</span><span class="p">:</span> <span class="s2">"html"</span><span class="p">,</span>
+        <span class="s2">".htm"</span><span class="p">:</span> <span class="s2">"html"</span><span class="p">,</span>
     <span class="p">}</span></div>
 
 
@@ -950,15 +1001,22 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
         <span class="n">encoding</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"utf-8"</span><span class="p">,</span>
         <span class="n">encoding_errors</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"strict"</span><span class="p">,</span>
         <span class="n">json_text_field</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+        <span class="n">on_empty_page</span><span class="p">:</span> <span class="n">Literal</span><span class="p">[</span><span class="s2">"skip"</span><span class="p">,</span> <span class="s2">"keep"</span><span class="p">,</span> <span class="s2">"fail"</span><span class="p">]</span> <span class="o">=</span> <span class="s2">"skip"</span><span class="p">,</span>
+        <span class="n">on_file_error</span><span class="p">:</span> <span class="n">Literal</span><span class="p">[</span><span class="s2">"raise"</span><span class="p">,</span> <span class="s2">"fail"</span><span class="p">,</span> <span class="s2">"skip"</span><span class="p">]</span> <span class="o">=</span> <span class="s2">"raise"</span><span class="p">,</span>
+        <span class="n">content_hash</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span>
         <span class="o">**</span><span class="n">kwargs</span><span class="p">:</span> <span class="n">Any</span><span class="p">,</span>
     <span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
         <span class="nb">super</span><span class="p">()</span><span class="o">.</span><span class="fm">__init__</span><span class="p">(</span><span class="o">**</span><span class="n">kwargs</span><span class="p">)</span>
+        <span class="k">if</span> <span class="n">on_empty_page</span> <span class="ow">not</span> <span class="ow">in</span> <span class="p">(</span><span class="s2">"skip"</span><span class="p">,</span> <span class="s2">"keep"</span><span class="p">,</span> <span class="s2">"fail"</span><span class="p">):</span>
+            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"on_empty_page must be 'skip', 'keep' or 'fail', got </span><span class="si">{</span><span class="n">on_empty_page</span><span class="si">!r}</span><span class="s2">."</span><span class="p">)</span>
         <span class="k">if</span> <span class="n">source_path</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="ow">and</span> <span class="n">source_bytes</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
             <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">"Provide exactly one of 'source_path' or 'source_bytes', not both."</span><span class="p">)</span>
         <span class="k">if</span> <span class="n">source_path</span> <span class="ow">is</span> <span class="kc">None</span> <span class="ow">and</span> <span class="n">source_bytes</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
             <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">"Provide exactly one of 'source_path' or 'source_bytes'."</span><span class="p">)</span>
         <span class="k">if</span> <span class="n">source_bytes</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="ow">and</span> <span class="n">file_type</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
             <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">"'file_type' is required when using 'source_bytes' (e.g. '.pdf')."</span><span class="p">)</span>
+        <span class="k">if</span> <span class="n">on_file_error</span> <span class="ow">not</span> <span class="ow">in</span> <span class="p">(</span><span class="s2">"raise"</span><span class="p">,</span> <span class="s2">"fail"</span><span class="p">,</span> <span class="s2">"skip"</span><span class="p">):</span>
+            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"on_file_error must be 'raise', 'fail' or 'skip', got </span><span class="si">{</span><span class="n">on_file_error</span><span class="si">!r}</span><span class="s2">."</span><span class="p">)</span>
 <div class="viewcode-block" id="DocumentLoaderOperator.source_path">
 <a class="viewcode-back" href="../../../../../../_api/airflow/providers/common/ai/operators/document_loader/index.html#airflow.providers.common.ai.operators.document_loader.DocumentLoaderOperator.source_path">[docs]</a>
         <span class="bp">self</span><span class="o">.</span><span class="n">source_path</span> <span class="o">=</span> <span class="n">source_path</span></div>
@@ -999,6 +1057,18 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
 <a class="viewcode-back" href="../../../../../../_api/airflow/providers/common/ai/operators/document_loader/index.html#airflow.providers.common.ai.operators.document_loader.DocumentLoaderOperator.json_text_field">[docs]</a>
         <span class="bp">self</span><span class="o">.</span><span class="n">json_text_field</span> <span class="o">=</span> <span class="n">json_text_field</span></div>
 
+<div class="viewcode-block" id="DocumentLoaderOperator.on_empty_page">
+<a class="viewcode-back" href="../../../../../../_api/airflow/providers/common/ai/operators/document_loader/index.html#airflow.providers.common.ai.operators.document_loader.DocumentLoaderOperator.on_empty_page">[docs]</a>
+        <span class="bp">self</span><span class="o">.</span><span class="n">on_empty_page</span> <span class="o">=</span> <span class="n">on_empty_page</span></div>
+
+<div class="viewcode-block" id="DocumentLoaderOperator.on_file_error">
+<a class="viewcode-back" href="../../../../../../_api/airflow/providers/common/ai/operators/document_loader/index.html#airflow.providers.common.ai.operators.document_loader.DocumentLoaderOperator.on_file_error">[docs]</a>
+        <span class="bp">self</span><span class="o">.</span><span class="n">on_file_error</span> <span class="o">=</span> <span class="n">on_file_error</span></div>
+
+<div class="viewcode-block" id="DocumentLoaderOperator.content_hash">
+<a class="viewcode-back" href="../../../../../../_api/airflow/providers/common/ai/operators/document_loader/index.html#airflow.providers.common.ai.operators.document_loader.DocumentLoaderOperator.content_hash">[docs]</a>
+        <span class="bp">self</span><span class="o">.</span><span class="n">content_hash</span> <span class="o">=</span> <span class="n">content_hash</span></div>
+
 
 <div class="viewcode-block" id="DocumentLoaderOperator.execute">
 <a class="viewcode-back" href="../../../../../../_api/airflow/providers/common/ai/operators/document_loader/index.html#airflow.providers.common.ai.operators.document_loader.DocumentLoaderOperator.execute">[docs]</a>
@@ -1007,7 +1077,7 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
         <span class="c1"># Both guards below exist for a different reason: file_type and source_path are</span>
         <span class="c1"># template fields, so a supplied argument can still arrive here as None once it has</span>
         <span class="c1"># been rendered. __init__ cannot catch that, because it only ever sees the unrendered</span>
-        <span class="c1"># template string; _parse_bytes and _resolve_files need the rendered value to be real.</span>
+        <span class="c1"># template string; _parse_or_skip and _resolve_files need the rendered value to be real.</span>
         <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">source_bytes</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="ow">and</span> <span class="bp">self</span><span class="o">.</span><span class="n">file_type</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
             <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
                 <span class="s2">"'file_type' was supplied but rendered to None. Check the template or the "</span>
@@ -1022,22 +1092,38 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
         <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">source_bytes</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
             <span class="k">if</span> <span class="n">TYPE_CHECKING</span><span class="p">:</span>
                 <span class="k">assert</span> <span class="bp">self</span><span class="o">.</span><span class="n">file_type</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span>
-            <span class="n">documents</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_parse_bytes</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">source_bytes</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">file_type</span><span class="p">)</span>
+            <span class="n">skipped</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]]</span> <span class="o">=</span> <span class="p">[]</span>
+            <span class="n">ext</span> <span class="o">=</span> <span class="n">_with_dot</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">file_type</span><span class="p">)</span>
+            <span class="n">documents</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_parse_or_skip</span><span class="p">(</span>
+                <span class="bp">self</span><span class="o">.</span><span class="n">source_bytes</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">_resolve_backend</span><span class="p">(</span><span class="n">ext</span><span class="p">),</span> <span class="n">source_hint</span><span class="o">=</span><span class="sa">f</span><span class="s2">"&lt;bytes:</span><span class="si">{</span><span class="n">ext</span><span class="si">}</span><span class="s2">&gt;"</span><span class="p">,</span> <span class="n">skipped</span><span class="o">=</span><span class="n">skipped</span>
+            <span class="p">)</span>
+            <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">content_hash</span><span class="p">:</span>
+                <span class="n">info</span> <span class="o">=</span> <span class="n">_get_content_info</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">source_bytes</span><span class="p">)</span>
+                <span class="k">for</span> <span class="n">doc</span> <span class="ow">in</span> <span class="n">documents</span><span class="p">:</span>
+                    <span class="n">doc</span><span class="p">[</span><span class="s2">"metadata"</span><span class="p">]</span><span class="o">.</span><span class="n">update</span><span class="p">(</span><span class="n">info</span><span class="p">)</span>
             <span class="n">file_count</span> <span class="o">=</span> <span class="mi">1</span>
+            <span class="n">names_one_file</span> <span class="o">=</span> <span class="kc">True</span>
         <span class="k">else</span><span class="p">:</span>
             <span class="k">if</span> <span class="n">TYPE_CHECKING</span><span class="p">:</span>
                 <span class="k">assert</span> <span class="bp">self</span><span class="o">.</span><span class="n">source_path</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span>
-            <span class="n">files</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_resolve_files</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">source_path</span><span class="p">)</span>
+            <span class="n">files</span><span class="p">,</span> <span class="n">names_one_file</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_resolve_files</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">source_path</span><span class="p">)</span>
             <span class="k">if</span> <span class="ow">not</span> <span class="n">files</span><span class="p">:</span>
                 <span class="k">raise</span> <span class="ne">FileNotFoundError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"No files found matching '</span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">source_path</span><span class="si">}</span><span class="s2">'."</span><span class="p">)</span>
             <span class="n">file_count</span> <span class="o">=</span> <span class="nb">len</span><span class="p">(</span><span class="n">files</span><span class="p">)</span>
             <span class="n">documents</span> <span class="o">=</span> <span class="p">[]</span>
+            <span class="n">skipped</span> <span class="o">=</span> <span class="p">[]</span>
             <span class="k">for</span> <span class="n">file_path</span> <span class="ow">in</span> <span class="n">files</span><span class="p">:</span>
-                <span class="n">ext</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">file_type</span> <span class="ow">or</span> <span class="n">file_path</span><span class="o">.</span><span class="n">suffix</span><span class="o">.</span><span class="n">lower</span><span class="p">()</span>
-                <span class="n">parsed</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_parse_file</span><span class="p">(</span><span class="n">file_path</span><span class="p">,</span> <span class="n">ext</span><span class="p">)</span>
+                <span class="c1"># The parser is chosen before the file is read, so a file no parser can read</span>
+                <span class="c1"># fails before it is downloaded from object storage.</span>
+                <span class="n">backend</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_resolve_backend</span><span class="p">(</span><span class="n">_with_dot</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">file_type</span> <span class="ow">or</span> <span class="n">file_path</span><span class="o">.</span><span class="n">suffix</span><span class="o">.</span><span class="n">lower</span><span class="p">()))</span>
+                <span class="c1"># Each file is read once: the parser and the content hash see the same bytes.</span>
+                <span class="n">raw</span> <span class="o">=</span> <span class="n">file_path</span><span class="o">.</span><span class="n">read_bytes</span><span class="p">()</span>
+                <span class="n">parsed</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_parse_or_skip</span><span class="p">(</span><span class="n">raw</span><span class="p">,</span> <span class="n">backend</span><span class="p">,</span> <span class="n">source_hint</span><span class="o">=</span><span class="nb">str</span><span class="p">(</span><span class="n">file_path</span><span class="p">),</span> <span class="n">skipped</span><span class="o">=</span><span class="n">skipped</span><span class="p">)</span>
+                <span class="n">file_info</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="p">{</span><span class="s2">"file_name"</span><span class="p">:</span> <span class="n">file_path</span><span class="o">.</span><span class="n">name</span><span class="p">,</span> <span class="s2">"file_path"</span><span class="p">:</span> <span class="nb">str</span><span class="p">(</span><span class="n">file_path</span><span class="p">)}</span>
+                <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">content_hash</span><span class="p">:</span>
+                    <span class="n">file_info</span><span class="o">.</span><span class="n">update</span><span class="p">(</span><span class="n">_get_content_info</span><span class="p">(</span><span class="n">raw</span><span class="p">))</span>
                 <span class="k">for</span> <span class="n">doc</span> <span class="ow">in</span> <span class="n">parsed</span><span class="p">:</span>
-                    <span class="n">doc</span><span class="p">[</span><span class="s2">"metadata"</span><span class="p">][</span><span class="s2">"file_name"</span><span class="p">]</span> <span class="o">=</span> <span class="n">file_path</span><span class="o">.</span><span class="n">name</span>
-                    <span class="n">doc</span><span class="p">[</span><span class="s2">"metadata"</span><span class="p">][</span><span class="s2">"file_path"</span><span class="p">]</span> <span class="o">=</span> <span class="nb">str</span><span class="p">(</span><span class="n">file_path</span><span class="p">)</span>
+                    <span class="n">doc</span><span class="p">[</span><span class="s2">"metadata"</span><span class="p">]</span><span class="o">.</span><span class="n">update</span><span class="p">(</span><span class="n">file_info</span><span class="p">)</span>
                 <span class="n">documents</span><span class="o">.</span><span class="n">extend</span><span class="p">(</span><span class="n">parsed</span><span class="p">)</span>
 
         <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">metadata_fields</span><span class="p">:</span>
@@ -1046,11 +1132,68 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
                 <span class="k">for</span> <span class="n">key</span><span class="p">,</span> <span class="n">value</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">metadata_fields</span><span class="o">.</span><span class="n">items</span><span class="p">():</span>
                     <span class="n">doc</span><span class="p">[</span><span class="s2">"metadata"</span><span class="p">]</span><span class="o">.</span><span class="n">setdefault</span><span class="p">(</span><span class="n">key</span><span class="p">,</span> <span class="n">value</span><span class="p">)</span>
 
+        <span class="n">ti</span> <span class="o">=</span> <span class="n">context</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"ti"</span><span class="p">)</span>
+        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">on_file_error</span> <span class="o">==</span> <span class="s2">"skip"</span> <span class="ow">and</span> <span class="n">ti</span><span class="p">:</span>
+            <span class="c1"># Pushed on every run, empty when nothing was skipped, so a downstream task can tell</span>
+            <span class="c1"># a clean run from one that skipped files.</span>
+            <span class="n">ti</span><span class="o">.</span><span class="n">xcom_push</span><span class="p">(</span><span class="n">key</span><span class="o">=</span><span class="s2">"skipped_files"</span><span class="p">,</span> <span class="n">value</span><span class="o">=</span><span class="n">skipped</span><span class="p">)</span>
+        <span class="k">if</span> <span class="n">skipped</span><span class="p">:</span>
+            <span class="c1"># Name only the first few: a glob over a broken export can skip hundreds of files,</span>
+            <span class="c1"># and the full list with each file's error goes to XCom.</span>
+            <span class="n">shown</span> <span class="o">=</span> <span class="s2">", "</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">item</span><span class="p">[</span><span class="s2">"file_path"</span><span class="p">]</span> <span class="k">for</span> <span class="n">item</span> <span class="ow">in</span> <span class="n">skipped</span><span class="p">[:</span><span class="n">_MAX_SKIPPED_FILES_SHOWN</span><span class="p">])</span>
+            <span class="k">if</span> <span class="nb">len</span><span class="p">(</span><span class="n">skipped</span><span class="p">)</span> <span class="o">&gt;</span> <span class="n">_MAX_SKIPPED_FILES_SHOWN</span><span class="p">:</span>
+                <span class="n">shown</span> <span class="o">+=</span> <span class="sa">f</span><span class="s2">" and </span><span class="si">{</span><span class="nb">len</span><span class="p">(</span><span class="n">skipped</span><span class="p">)</span><span class="w"> </span><span class="o">-</span><span class="w"> </span><span class="n">_MAX_SKIPPED_FILES_SHOWN</span><span class="si">}</span><span class="s2"> more"</span>
+            <span class="k">if</span> <span class="n">ti</span><span class="p">:</span>
+                <span class="n">shown</span> <span class="o">+=</span> <span class="s2">"; each file's error is in the skipped_files XCom"</span>
+            <span class="k">if</span> <span class="ow">not</span> <span class="n">names_one_file</span> <span class="ow">and</span> <span class="nb">len</span><span class="p">(</span><span class="n">skipped</span><span class="p">)</span> <span class="o">==</span> <span class="n">file_count</span><span class="p">:</span>
+                <span class="c1"># A directory or glob with no file that parses points to a setting or an export</span>
+                <span class="c1"># to fix, not to a few bad files, and a retry reads the same files. A file named</span>
+                <span class="c1"># on its own was asked to be skipped if it cannot be parsed, as a task mapped</span>
+                <span class="c1"># over files one at a time does, so it gives no documents instead.</span>
+                <span class="n">files_found</span> <span class="o">=</span> <span class="s2">"the only file"</span> <span class="k">if</span> <span class="n">file_count</span> <span class="o">==</span> <span class="mi">1</span> <span class="k">else</span> <span class="sa">f</span><span class="s2">"any of the </span><span class="si">{</span><span class="n">file_count</span><span class="si">}</span><span class="s2"> files"</span>
+                <span class="k">raise</span> <span class="n">AirflowFailException</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Could not parse </span><span class="si">{</span><span class="n">files_found</span><span class="si">}</span><span class="s2"> in </span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">source_path</span><span class="si">}</span><span class="s2">: </span><span class="si">{</span><span class="n">shown</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">log</span><span class="o">.</span><span class="n">warning</span><span class="p">(</span>
+                <span class="s2">"Skipped </span><span class="si">%d</span><span class="s2"> of </span><span class="si">%d</span><span class="s2"> files that could not be parsed: </span><span class="si">%s</span><span class="s2">"</span><span class="p">,</span> <span class="nb">len</span><span class="p">(</span><span class="n">skipped</span><span class="p">),</span> <span class="n">file_count</span><span class="p">,</span> <span class="n">shown</span>
+            <span class="p">)</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">log</span><span class="o">.</span><span class="n">info</span><span class="p">(</span><span class="s2">"Parsed </span><span class="si">%d</span><span class="s2"> documents from </span><span class="si">%d</span><span class="s2"> file(s)"</span><span class="p">,</span> <span class="nb">len</span><span class="p">(</span><span class="n">documents</span><span class="p">),</span> <span class="n">file_count</span><span class="p">)</span>
         <span class="k">return</span> <span class="n">documents</span></div>
 
 
-    <span class="k">def</span><span class="w"> </span><span class="nf">_resolve_files</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">source_path</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">[</span><span class="n">FilePathT</span><span class="p">]:</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">_parse_or_skip</span><span class="p">(</span>
+        <span class="bp">self</span><span class="p">,</span>
+        <span class="n">raw</span><span class="p">:</span> <span class="nb">bytes</span><span class="p">,</span>
+        <span class="n">backend</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
+        <span class="o">*</span><span class="p">,</span>
+        <span class="n">source_hint</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
+        <span class="n">skipped</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]],</span>
+    <span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">[</span><span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]:</span>
+<span class="w">        </span><span class="sd">"""</span>
+<span class="sd">        Parse one file's bytes, and handle content the parser cannot read as ``on_file_error`` says.</span>
+
+<span class="sd">        ``source_hint`` names the file in errors and warnings.</span>
+<span class="sd">        """</span>
+        <span class="k">try</span><span class="p">:</span>
+            <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">_parse_bytes</span><span class="p">(</span><span class="n">raw</span><span class="p">,</span> <span class="n">backend</span><span class="p">,</span> <span class="n">source_hint</span><span class="o">=</span><span class="n">source_hint</span><span class="p">)</span>
+        <span class="k">except</span> <span class="p">(</span><span class="n">AirflowException</span><span class="p">,</span> <span class="ne">MemoryError</span><span class="p">):</span>
+            <span class="c1"># A setting to fix, a missing extra, a task timeout or a worker out of memory is not</span>
+            <span class="c1"># a problem with the file.</span>
+            <span class="k">raise</span>
+        <span class="k">except</span> <span class="ne">Exception</span> <span class="k">as</span> <span class="n">e</span><span class="p">:</span>
+            <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">on_file_error</span> <span class="o">==</span> <span class="s2">"raise"</span><span class="p">:</span>
+                <span class="c1"># As it is, so the task's retries apply: a file read while its producer is</span>
+                <span class="c1"># still writing it can parse on a later try.</span>
+                <span class="k">raise</span>
+            <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">on_file_error</span> <span class="o">==</span> <span class="s2">"skip"</span><span class="p">:</span>
+                <span class="n">skipped</span><span class="o">.</span><span class="n">append</span><span class="p">({</span><span class="s2">"file_path"</span><span class="p">:</span> <span class="n">source_hint</span><span class="p">,</span> <span class="s2">"error"</span><span class="p">:</span> <span class="nb">repr</span><span class="p">(</span><span class="n">e</span><span class="p">)})</span>
+                <span class="k">return</span> <span class="p">[]</span>
+            <span class="c1"># The bytes are already read, so the same file fails the same way on every retry.</span>
+            <span class="c1"># The loader's own errors, such as a decode error, already name the file.</span>
+            <span class="n">detail</span> <span class="o">=</span> <span class="nb">str</span><span class="p">(</span><span class="n">e</span><span class="p">)</span>
+            <span class="n">message</span> <span class="o">=</span> <span class="n">detail</span> <span class="k">if</span> <span class="n">source_hint</span> <span class="ow">in</span> <span class="n">detail</span> <span class="k">else</span> <span class="sa">f</span><span class="s2">"Could not parse </span><span class="si">{</span><span class="n">source_hint</span><span class="si">}</span><span class="s2">: </span><span class="si">{</span><span class="n">detail</span><span class="si">}</span><span class="s2">"</span>
+            <span class="k">raise</span> <span class="n">AirflowFailException</span><span class="p">(</span><span class="n">message</span><span class="p">)</span> <span class="kn">from</span><span class="w"> </span><span class="nn">e</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">_resolve_files</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">source_path</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">tuple</span><span class="p">[</span><span class="nb">list</span><span class="p">[</span><span class="n">FilePathT</span><span class="p">],</span> <span class="nb">bool</span><span class="p">]:</span>
+<span class="w">        </span><span class="sd">"""Return the files ``source_path`` names, and whether it names a single file, not a directory or glob."""</span>
         <span class="c1"># A storage URI (``s3://``, ``gs://``, ``file://``, ...) goes through</span>
         <span class="c1"># ObjectStoragePath / fsspec; a bare local path keeps the existing</span>
         <span class="c1"># glob behaviour. The heuristic is intentionally simple: presence of</span>
@@ -1059,10 +1202,10 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
             <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">_resolve_remote_files</span><span class="p">(</span><span class="n">source_path</span><span class="p">)</span>
         <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">_resolve_local_files</span><span class="p">(</span><span class="n">source_path</span><span class="p">)</span>
 
-    <span class="k">def</span><span class="w"> </span><span class="nf">_resolve_local_files</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">source_path</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">[</span><span class="n">Path</span><span class="p">]:</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">_resolve_local_files</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">source_path</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">tuple</span><span class="p">[</span><span class="nb">list</span><span class="p">[</span><span class="n">Path</span><span class="p">],</span> <span class="nb">bool</span><span class="p">]:</span>
         <span class="n">path</span> <span class="o">=</span> <span class="n">Path</span><span class="p">(</span><span class="n">source_path</span><span class="p">)</span>
         <span class="k">if</span> <span class="n">path</span><span class="o">.</span><span class="n">is_file</span><span class="p">():</span>
-            <span class="k">return</span> <span class="p">[</span><span class="n">path</span><span class="p">]</span>
+            <span class="k">return</span> <span class="p">[</span><span class="n">path</span><span class="p">],</span> <span class="kc">True</span>
 
         <span class="k">if</span> <span class="n">path</span><span class="o">.</span><span class="n">is_dir</span><span class="p">():</span>
             <span class="n">candidates</span> <span class="o">=</span> <span class="nb">sorted</span><span class="p">(</span><span class="n">p</span> <span class="k">for</span> <span class="n">p</span> <span class="ow">in</span> <span class="n">path</span><span class="o">.</span><span class="n">iterdir</span><span class="p">()</span> <span class="k">if</span> <span class="ow">not</span> <span class="n">p</span><span class="o">.</span><span class="n">name</span><span class="o">.</span><span class="n">startswith</span><span class="p">(</span><span class="s2">"."</span><span class="p">))</span>
@@ -1072,9 +1215,12 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
             <span class="n">candidates</span> <span class="o">=</span> <span class="p">[</span><span class="n">Path</span><span class="p">(</span><span class="n">p</span><span class="p">)</span> <span class="k">for</span> <span class="n">p</span> <span class="ow">in</span> <span class="nb">sorted</span><span class="p">(</span><span class="n">glob</span><span class="o">.</span><span class="n">glob</span><span class="p">(</span><span class="n">source_path</span><span class="p">,</span> <span class="n">recursive</span><span class="o">=</span><span class="kc">True</span><span class="p">))]</span>
             <span class="n">is_directory_mode</span> <span class="o">=</span> <span class="kc">False</span>
 
-        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">_filter_files</span><span class="p">([</span><span class="n">p</span> <span class="k">for</span> <span class="n">p</span> <span class="ow">in</span> <span class="n">candidates</span> <span class="k">if</span> <span class="n">p</span><span class="o">.</span><span class="n">is_file</span><span class="p">()],</span> <span class="n">is_directory_mode</span><span class="o">=</span><span class="n">is_directory_mode</span><span class="p">)</span>
+        <span class="n">files</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_filter_files</span><span class="p">(</span>
+            <span class="p">[</span><span class="n">p</span> <span class="k">for</span> <span class="n">p</span> <span class="ow">in</span> <span class="n">candidates</span> <span class="k">if</span> <span class="n">p</span><span class="o">.</span><span class="n">is_file</span><span class="p">()],</span> <span class="n">is_directory_mode</span><span class="o">=</span><span class="n">is_directory_mode</span>
+        <span class="p">)</span>
+        <span class="k">return</span> <span class="n">files</span><span class="p">,</span> <span class="kc">False</span>
 
-    <span class="k">def</span><span class="w"> </span><span class="nf">_resolve_remote_files</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">source_path</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">[</span><span class="n">FilePathT</span><span class="p">]:</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">_resolve_remote_files</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">source_path</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">tuple</span><span class="p">[</span><span class="nb">list</span><span class="p">[</span><span class="n">FilePathT</span><span class="p">],</span> <span class="nb">bool</span><span class="p">]:</span>
         <span class="kn">from</span><span class="w"> </span><span class="nn">airflow.providers.common.compat.sdk</span><span class="w"> </span><span class="kn">import</span> <span class="n">ObjectStoragePath</span>
 
         <span class="k">if</span> <span class="nb">any</span><span class="p">(</span><span class="n">char</span> <span class="ow">in</span> <span class="n">source_path</span> <span class="k">for</span> <span class="n">char</span> <span class="ow">in</span> <span class="s2">"*?["</span><span class="p">):</span>
@@ -1083,7 +1229,7 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
         <span class="n">root</span> <span class="o">=</span> <span class="n">ObjectStoragePath</span><span class="p">(</span><span class="n">source_path</span><span class="p">,</span> <span class="n">conn_id</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">source_conn_id</span><span class="p">)</span>
         <span class="k">try</span><span class="p">:</span>
             <span class="k">if</span> <span class="n">root</span><span class="o">.</span><span class="n">is_file</span><span class="p">():</span>
-                <span class="k">return</span> <span class="p">[</span><span class="n">root</span><span class="p">]</span>
+                <span class="k">return</span> <span class="p">[</span><span class="n">root</span><span class="p">],</span> <span class="kc">True</span>
         <span class="k">except</span> <span class="ne">FileNotFoundError</span><span class="p">:</span>
             <span class="c1"># Some fsspec backends raise instead of returning False.</span>
             <span class="k">pass</span>
@@ -1095,9 +1241,9 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
             <span class="p">(</span><span class="n">p</span> <span class="k">for</span> <span class="n">p</span> <span class="ow">in</span> <span class="n">root</span><span class="o">.</span><span class="n">iterdir</span><span class="p">()</span> <span class="k">if</span> <span class="ow">not</span> <span class="n">p</span><span class="o">.</span><span class="n">name</span><span class="o">.</span><span class="n">startswith</span><span class="p">(</span><span class="s2">"."</span><span class="p">)),</span>
             <span class="n">key</span><span class="o">=</span><span class="nb">str</span><span class="p">,</span>
         <span class="p">)</span>
-        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">_filter_files</span><span class="p">([</span><span class="n">p</span> <span class="k">for</span> <span class="n">p</span> <span class="ow">in</span> <span class="n">candidates</span> <span class="k">if</span> <span class="n">p</span><span class="o">.</span><span class="n">is_file</span><span class="p">()],</span> <span class="n">is_directory_mode</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">_filter_files</span><span class="p">([</span><span class="n">p</span> <span class="k">for</span> <span class="n">p</span> <span class="ow">in</span> <span class="n">candidates</span> <span class="k">if</span> <span class="n">p</span><span class="o">.</span><span class="n">is_file</span><span class="p">()],</span> <span class="n">is_directory_mode</span><span class="o">=</span><span class="kc">True</span><span class="p">),</span> <span class="kc">False</span>
 
-    <span class="k">def</span><span class="w"> </span><span class="nf">_resolve_remote_glob</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">source_path</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">[</span><span class="n">FilePathT</span><span class="p">]:</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">_resolve_remote_glob</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">source_path</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">tuple</span><span class="p">[</span><span class="nb">list</span><span class="p">[</span><span class="n">FilePathT</span><span class="p">],</span> <span class="nb">bool</span><span class="p">]:</span>
         <span class="kn">from</span><span class="w"> </span><span class="nn">airflow.providers.common.compat.sdk</span><span class="w"> </span><span class="kn">import</span> <span class="n">ObjectStoragePath</span>
 
         <span class="n">segments</span> <span class="o">=</span> <span class="n">source_path</span><span class="o">.</span><span class="n">split</span><span class="p">(</span><span class="s2">"/"</span><span class="p">)</span>
@@ -1110,7 +1256,7 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
 
         <span class="n">root</span> <span class="o">=</span> <span class="n">ObjectStoragePath</span><span class="p">(</span><span class="s2">"/"</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">segments</span><span class="p">[:</span><span class="n">magic_at</span><span class="p">]),</span> <span class="n">conn_id</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">source_conn_id</span><span class="p">)</span>
         <span class="n">candidates</span> <span class="o">=</span> <span class="nb">sorted</span><span class="p">(</span><span class="n">root</span><span class="o">.</span><span class="n">glob</span><span class="p">(</span><span class="s2">"/"</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">segments</span><span class="p">[</span><span class="n">magic_at</span><span class="p">:])),</span> <span class="n">key</span><span class="o">=</span><span class="nb">str</span><span class="p">)</span>
-        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">_filter_files</span><span class="p">([</span><span class="n">p</span> <span class="k">for</span> <span class="n">p</span> <span class="ow">in</span> <span class="n">candidates</span> <span class="k">if</span> <span class="n">p</span><span class="o">.</span><span class="n">is_file</span><span class="p">()],</span> <span class="n">is_directory_mode</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">_filter_files</span><span class="p">([</span><span class="n">p</span> <span class="k">for</span> <span class="n">p</span> <span class="ow">in</span> <span class="n">candidates</span> <span class="k">if</span> <span class="n">p</span><span class="o">.</span><span class="n">is_file</span><span class="p">()],</span> <span class="n">is_directory_mode</span><span class="o">=</span><span class="kc">False</span><span class="p">),</span> <span class="kc">False</span>
 
     <span class="k">def</span><span class="w"> </span><span class="nf">_filter_files</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">results</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="n">FilePathT</span><span class="p">],</span> <span class="o">*</span><span class="p">,</span> <span class="n">is_directory_mode</span><span class="p">:</span> <span class="nb">bool</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">[</span><span class="n">FilePathT</span><span class="p">]:</span>
         <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">file_extensions</span><span class="p">:</span>
@@ -1134,13 +1280,10 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
 
         <span class="k">return</span> <span class="n">results</span>
 
-    <span class="k">def</span><span class="w"> </span><span class="nf">_parse_bytes</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">raw</span><span class="p">:</span> <span class="nb">bytes</span><span class="p">,</span> <span class="n">file_type</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">[</span><span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]:</span>
-        <span class="n">ext</span> <span class="o">=</span> <span class="n">file_type</span> <span class="k">if</span> <span class="n">file_type</span><span class="o">.</span><span class="n">startswith</span><span class="p">(</span><span class="s2">"."</span><span class="p">)</span> <span class="k">else</span> <span class="sa">f</span><span class="s2">".</span><span class="si">{</span><span class="n">file_type</span><span class="si">}</span><span class="s2">"</span>
-        <span class="n">backend</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_resolve_backend</span><span class="p">(</span><span class="n">ext</span><span class="p">)</span>
-        <span class="n">source_hint</span> <span class="o">=</span> <span class="sa">f</span><span class="s2">"&lt;bytes:</span><span class="si">{</span><span class="n">ext</span><span class="si">}</span><span class="s2">&gt;"</span>
-
+    <span class="k">def</span><span class="w"> </span><span class="nf">_parse_bytes</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">raw</span><span class="p">:</span> <span class="nb">bytes</span><span class="p">,</span> <span class="n">backend</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">source_hint</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">[</span><span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]:</span>
+<span class="w">        </span><span class="sd">"""Parse the bytes of one file with ``backend``; ``source_hint`` names it in errors and warnings."""</span>
         <span class="k">if</span> <span class="n">backend</span> <span class="o">==</span> <span class="s2">"pypdf"</span><span class="p">:</span>
-            <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">_parse_pdf_stream</span><span class="p">(</span><span class="n">io</span><span class="o">.</span><span class="n">BytesIO</span><span class="p">(</span><span class="n">raw</span><span class="p">))</span>
+            <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">_parse_pdf_stream</span><span class="p">(</span><span class="n">io</span><span class="o">.</span><span class="n">BytesIO</span><span class="p">(</span><span class="n">raw</span><span class="p">),</span> <span class="n">source_hint</span><span class="o">=</span><span class="n">source_hint</span><span class="p">)</span>
         <span class="k">if</span> <span class="n">backend</span> <span class="o">==</span> <span class="s2">"python-docx"</span><span class="p">:</span>
             <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">_parse_docx_stream</span><span class="p">(</span><span class="n">io</span><span class="o">.</span><span class="n">BytesIO</span><span class="p">(</span><span class="n">raw</span><span class="p">),</span> <span class="n">source_hint</span><span class="o">=</span><span class="n">source_hint</span><span class="p">)</span>
 
@@ -1151,38 +1294,26 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
             <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">_parse_json_text</span><span class="p">(</span><span class="n">text</span><span class="p">)</span>
         <span class="k">if</span> <span class="n">backend</span> <span class="o">==</span> <span class="s2">"jsonl"</span><span class="p">:</span>
             <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">_parse_json_lines_text</span><span class="p">(</span><span class="n">text</span><span class="p">,</span> <span class="n">source_hint</span><span class="o">=</span><span class="n">source_hint</span><span class="p">)</span>
+        <span class="k">if</span> <span class="n">backend</span> <span class="o">==</span> <span class="s2">"html"</span><span class="p">:</span>
+            <span class="k">return</span> <span class="p">[{</span><span class="s2">"text"</span><span class="p">:</span> <span class="n">html_to_text</span><span class="p">(</span><span class="n">text</span><span class="p">),</span> <span class="s2">"metadata"</span><span class="p">:</span> <span class="p">{}}]</span>
         <span class="k">return</span> <span class="p">[{</span><span class="s2">"text"</span><span class="p">:</span> <span class="n">text</span><span class="p">,</span> <span class="s2">"metadata"</span><span class="p">:</span> <span class="p">{}}]</span>
 
-    <span class="k">def</span><span class="w"> </span><span class="nf">_parse_file</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">file_path</span><span class="p">:</span> <span class="n">Path</span><span class="p">,</span> <span class="n">ext</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">[</span><span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]:</span>
-        <span class="n">backend</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_resolve_backend</span><span class="p">(</span><span class="n">ext</span><span class="p">)</span>
-
-        <span class="k">if</span> <span class="n">backend</span> <span class="o">==</span> <span class="s2">"text"</span><span class="p">:</span>
-            <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">_parse_text</span><span class="p">(</span><span class="n">file_path</span><span class="p">)</span>
-        <span class="k">if</span> <span class="n">backend</span> <span class="o">==</span> <span class="s2">"csv"</span><span class="p">:</span>
-            <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">_parse_csv</span><span class="p">(</span><span class="n">file_path</span><span class="p">)</span>
-        <span class="k">if</span> <span class="n">backend</span> <span class="o">==</span> <span class="s2">"json"</span><span class="p">:</span>
-            <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">_parse_json</span><span class="p">(</span><span class="n">file_path</span><span class="p">)</span>
-        <span class="k">if</span> <span class="n">backend</span> <span class="o">==</span> <span class="s2">"jsonl"</span><span class="p">:</span>
-            <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">_parse_json_lines</span><span class="p">(</span><span class="n">file_path</span><span class="p">)</span>
-        <span class="k">if</span> <span class="n">backend</span> <span class="o">==</span> <span class="s2">"pypdf"</span><span class="p">:</span>
-            <span class="k">with</span> <span class="n">file_path</span><span class="o">.</span><span class="n">open</span><span class="p">(</span><span class="s2">"rb"</span><span class="p">)</span> <span class="k">as</span> <span class="n">fh</span><span class="p">:</span>
-                <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">_parse_pdf_stream</span><span class="p">(</span><span class="n">fh</span><span class="p">)</span>
-        <span class="k">if</span> <span class="n">backend</span> <span class="o">==</span> <span class="s2">"python-docx"</span><span class="p">:</span>
-            <span class="k">with</span> <span class="n">file_path</span><span class="o">.</span><span class="n">open</span><span class="p">(</span><span class="s2">"rb"</span><span class="p">)</span> <span class="k">as</span> <span class="n">fh</span><span class="p">:</span>
-                <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">_parse_docx_stream</span><span class="p">(</span><span class="n">fh</span><span class="p">,</span> <span class="n">source_hint</span><span class="o">=</span><span class="nb">str</span><span class="p">(</span><span class="n">file_path</span><span class="p">))</span>
-
-        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"No parser found for backend '</span><span class="si">{</span><span class="n">backend</span><span class="si">}</span><span class="s2">'."</span><span class="p">)</span>
-
     <span class="k">def</span><span class="w"> </span><span class="nf">_resolve_backend</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">ext</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
+<span class="w">        </span><span class="sd">"""</span>
+<span class="sd">        Return the parsing backend for ``ext``, or for ``parser`` when it is set.</span>
+
+<span class="sd">        A missing backend is a setting to fix, and a retry renders the same setting, so it fails</span>
+<span class="sd">        the task without retrying.</span>
+<span class="sd">        """</span>
         <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">parser</span> <span class="o">!=</span> <span class="s2">"auto"</span><span class="p">:</span>
             <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">parser</span> <span class="ow">not</span> <span class="ow">in</span> <span class="nb">set</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">EXTENSION_BACKEND_MAP</span><span class="o">.</span><span class="n">values</span><span class="p">()):</span>
-                <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"No parser found for backend '</span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">parser</span><span class="si">}</span><span class="s2">'."</span><span class="p">)</span>
+                <span class="k">raise</span> <span class="n">AirflowFailException</span><span class="p">(</span><span class="sa">f</span><span class="s2">"No parser found for backend '</span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">parser</span><span class="si">}</span><span class="s2">'."</span><span class="p">)</span>
             <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">parser</span>
 
         <span class="n">ext</span> <span class="o">=</span> <span class="n">ext</span><span class="o">.</span><span class="n">lower</span><span class="p">()</span>
         <span class="k">if</span> <span class="n">ext</span> <span class="ow">not</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">EXTENSION_BACKEND_MAP</span><span class="p">:</span>
             <span class="n">supported</span> <span class="o">=</span> <span class="s2">", "</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="nb">sorted</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">EXTENSION_BACKEND_MAP</span><span class="o">.</span><span class="n">keys</span><span class="p">()))</span>
-            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
+            <span class="k">raise</span> <span class="n">AirflowFailException</span><span class="p">(</span>
                 <span class="sa">f</span><span class="s2">"No parser registered for extension '</span><span class="si">{</span><span class="n">ext</span><span class="si">}</span><span class="s2">'. "</span>
                 <span class="sa">f</span><span class="s2">"Supported extensions: </span><span class="si">{</span><span class="n">supported</span><span class="si">}</span><span class="s2">. "</span>
                 <span class="sa">f</span><span class="s2">"Set 'parser' explicitly to override auto-detection."</span>
@@ -1197,15 +1328,13 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
                 <span class="sa">f</span><span class="s2">"Failed to decode </span><span class="si">{</span><span class="n">source_hint</span><span class="si">}</span><span class="s2"> as </span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">encoding</span><span class="si">!r}</span><span class="s2">: </span><span class="si">{</span><span class="n">e</span><span class="si">}</span><span class="s2">. "</span>
                 <span class="sa">f</span><span class="s2">"Pass encoding=... or encoding_errors='replace' to tolerate this."</span>
             <span class="p">)</span> <span class="kn">from</span><span class="w"> </span><span class="nn">e</span>
-
-    <span class="k">def</span><span class="w"> </span><span class="nf">_read_text</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">file_path</span><span class="p">:</span> <span class="n">Path</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
-        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">_decode</span><span class="p">(</span><span class="n">file_path</span><span class="o">.</span><span class="n">read_bytes</span><span class="p">(),</span> <span class="n">source_hint</span><span class="o">=</span><span class="nb">str</span><span class="p">(</span><span class="n">file_path</span><span class="p">))</span>
-
-    <span class="k">def</span><span class="w"> </span><span class="nf">_parse_text</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">file_path</span><span class="p">:</span> <span class="n">Path</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">[</span><span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]:</span>
-        <span class="k">return</span> <span class="p">[{</span><span class="s2">"text"</span><span class="p">:</span> <span class="bp">self</span><span class="o">.</span><span class="n">_read_text</span><span class="p">(</span><span class="n">file_path</span><span class="p">),</span> <span class="s2">"metadata"</span><span class="p">:</span> <span class="p">{}}]</span>
-
-    <span class="k">def</span><span class="w"> </span><span class="nf">_parse_csv</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">file_path</span><span class="p">:</span> <span class="n">Path</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">[</span><span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]:</span>
-        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">_parse_csv_text</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_read_text</span><span class="p">(</span><span class="n">file_path</span><span class="p">))</span>
+        <span class="k">except</span> <span class="ne">LookupError</span> <span class="k">as</span> <span class="n">e</span><span class="p">:</span>
+            <span class="c1"># A mistyped or non-text encoding, or an unknown error handler, is a setting to fix:</span>
+            <span class="c1"># it fails every text file alike, and a retry renders the same setting.</span>
+            <span class="k">raise</span> <span class="n">AirflowFailException</span><span class="p">(</span>
+                <span class="sa">f</span><span class="s2">"Cannot decode </span><span class="si">{</span><span class="n">source_hint</span><span class="si">}</span><span class="s2"> with encoding=</span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">encoding</span><span class="si">!r}</span><span class="s2"> and "</span>
+                <span class="sa">f</span><span class="s2">"encoding_errors=</span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">encoding_errors</span><span class="si">!r}</span><span class="s2">: </span><span class="si">{</span><span class="n">e</span><span class="si">}</span><span class="s2">"</span>
+            <span class="p">)</span> <span class="kn">from</span><span class="w"> </span><span class="nn">e</span>
 
     <span class="k">def</span><span class="w"> </span><span class="nf">_parse_csv_text</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">text</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">[</span><span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]:</span>
         <span class="n">reader</span> <span class="o">=</span> <span class="n">csv</span><span class="o">.</span><span class="n">DictReader</span><span class="p">(</span><span class="n">io</span><span class="o">.</span><span class="n">StringIO</span><span class="p">(</span><span class="n">text</span><span class="p">))</span>
@@ -1216,17 +1345,11 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
             <span class="n">documents</span><span class="o">.</span><span class="n">append</span><span class="p">({</span><span class="s2">"text"</span><span class="p">:</span> <span class="n">row_text</span><span class="p">,</span> <span class="s2">"metadata"</span><span class="p">:</span> <span class="p">{</span><span class="s2">"row_index"</span><span class="p">:</span> <span class="n">row_idx</span><span class="p">}})</span>
         <span class="k">return</span> <span class="n">documents</span>
 
-    <span class="k">def</span><span class="w"> </span><span class="nf">_parse_json</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">file_path</span><span class="p">:</span> <span class="n">Path</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">[</span><span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]:</span>
-        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">_parse_json_text</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_read_text</span><span class="p">(</span><span class="n">file_path</span><span class="p">))</span>
-
     <span class="k">def</span><span class="w"> </span><span class="nf">_parse_json_text</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">text</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">[</span><span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]:</span>
         <span class="n">data</span> <span class="o">=</span> <span class="n">json</span><span class="o">.</span><span class="n">loads</span><span class="p">(</span><span class="n">text</span><span class="p">)</span>
         <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">data</span><span class="p">,</span> <span class="nb">list</span><span class="p">):</span>
             <span class="k">return</span> <span class="p">[</span><span class="bp">self</span><span class="o">.</span><span class="n">_json_item_to_doc</span><span class="p">(</span><span class="n">item</span><span class="p">,</span> <span class="n">item_index</span><span class="o">=</span><span class="n">idx</span><span class="p">)</span> <span class="k">for</span> <span class="n">idx</span><span class="p">,</span> <span class="n">item</span> <span class="ow">in</span> <span class="nb">enumerate</span><span class="p">(</span><span class="n">data</span><span class="p">)]</span>
         <span class="k">return</span> <span class="p">[</span><span class="bp">self</span><span class="o">.</span><span class="n">_json_item_to_doc</span><span class="p">(</span><span class="n">data</span><span class="p">,</span> <span class="n">item_index</span><span class="o">=</span><span class="kc">None</span><span class="p">)]</span>
-
-    <span class="k">def</span><span class="w"> </span><span class="nf">_parse_json_lines</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">file_path</span><span class="p">:</span> <span class="n">Path</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">[</span><span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]:</span>
-        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">_parse_json_lines_text</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_read_text</span><span class="p">(</span><span class="n">file_path</span><span class="p">),</span> <span class="n">source_hint</span><span class="o">=</span><span class="nb">str</span><span class="p">(</span><span class="n">file_path</span><span class="p">))</span>
 
     <span class="k">def</span><span class="w"> </span><span class="nf">_parse_json_lines_text</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">text</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">source_hint</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">[</span><span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]:</span>
         <span class="n">documents</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="p">[]</span>
@@ -1276,18 +1399,40 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
 
         <span class="k">return</span> <span class="p">{</span><span class="s2">"text"</span><span class="p">:</span> <span class="n">text</span><span class="p">,</span> <span class="s2">"metadata"</span><span class="p">:</span> <span class="n">metadata</span><span class="p">}</span>
 
-    <span class="k">def</span><span class="w"> </span><span class="nf">_parse_pdf_stream</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">stream</span><span class="p">:</span> <span class="n">BinaryIO</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">[</span><span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]:</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">_parse_pdf_stream</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">stream</span><span class="p">:</span> <span class="n">BinaryIO</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">source_hint</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">[</span><span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]:</span>
         <span class="k">try</span><span class="p">:</span>
             <span class="kn">from</span><span class="w"> </span><span class="nn">pypdf</span><span class="w"> </span><span class="kn">import</span> <span class="n">PdfReader</span>
+            <span class="kn">from</span><span class="w"> </span><span class="nn">pypdf.errors</span><span class="w"> </span><span class="kn">import</span> <span class="n">DependencyError</span>
         <span class="k">except</span> <span class="ne">ImportError</span> <span class="k">as</span> <span class="n">e</span><span class="p">:</span>
             <span class="k">raise</span> <span class="n">AirflowOptionalProviderFeatureException</span><span class="p">(</span><span class="n">e</span><span class="p">)</span>
 
-        <span class="n">reader</span> <span class="o">=</span> <span class="n">PdfReader</span><span class="p">(</span><span class="n">stream</span><span class="p">)</span>
+        <span class="k">try</span><span class="p">:</span>
+            <span class="n">reader</span> <span class="o">=</span> <span class="n">PdfReader</span><span class="p">(</span><span class="n">stream</span><span class="p">)</span>
+            <span class="n">page_texts</span> <span class="o">=</span> <span class="p">[</span><span class="n">page</span><span class="o">.</span><span class="n">extract_text</span><span class="p">()</span> <span class="ow">or</span> <span class="s2">""</span> <span class="k">for</span> <span class="n">page</span> <span class="ow">in</span> <span class="n">reader</span><span class="o">.</span><span class="n">pages</span><span class="p">]</span>
+        <span class="k">except</span> <span class="n">DependencyError</span> <span class="k">as</span> <span class="n">e</span><span class="p">:</span>
+            <span class="c1"># An AES-encrypted PDF needs the ``cryptography`` package: a missing extra, not a</span>
+            <span class="c1"># problem with the file, so it is never skipped.</span>
+            <span class="k">raise</span> <span class="n">AirflowOptionalProviderFeatureException</span><span class="p">(</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">source_hint</span><span class="si">}</span><span class="s2">: </span><span class="si">{</span><span class="n">e</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span> <span class="kn">from</span><span class="w"> </span><span class="nn">e</span>
         <span class="n">documents</span> <span class="o">=</span> <span class="p">[]</span>
-        <span class="k">for</span> <span class="n">page_num</span><span class="p">,</span> <span class="n">page</span> <span class="ow">in</span> <span class="nb">enumerate</span><span class="p">(</span><span class="n">reader</span><span class="o">.</span><span class="n">pages</span><span class="p">):</span>
-            <span class="n">text</span> <span class="o">=</span> <span class="n">page</span><span class="o">.</span><span class="n">extract_text</span><span class="p">()</span> <span class="ow">or</span> <span class="s2">""</span>
+        <span class="n">empty_pages</span> <span class="o">=</span> <span class="p">[]</span>
+        <span class="k">for</span> <span class="n">page_num</span><span class="p">,</span> <span class="n">text</span> <span class="ow">in</span> <span class="nb">enumerate</span><span class="p">(</span><span class="n">page_texts</span><span class="p">,</span> <span class="n">start</span><span class="o">=</span><span class="mi">1</span><span class="p">):</span>
             <span class="k">if</span> <span class="n">text</span><span class="o">.</span><span class="n">strip</span><span class="p">():</span>
-                <span class="n">documents</span><span class="o">.</span><span class="n">append</span><span class="p">({</span><span class="s2">"text"</span><span class="p">:</span> <span class="n">text</span><span class="p">,</span> <span class="s2">"metadata"</span><span class="p">:</span> <span class="p">{</span><span class="s2">"page_number"</span><span class="p">:</span> <span class="n">page_num</span> <span class="o">+</span> <span class="mi">1</span><span class="p">}})</span>
+                <span class="n">documents</span><span class="o">.</span><span class="n">append</span><span class="p">({</span><span class="s2">"text"</span><span class="p">:</span> <span class="n">text</span><span class="p">,</span> <span class="s2">"metadata"</span><span class="p">:</span> <span class="p">{</span><span class="s2">"page_number"</span><span class="p">:</span> <span class="n">page_num</span><span class="p">,</span> <span class="s2">"has_text"</span><span class="p">:</span> <span class="kc">True</span><span class="p">}})</span>
+                <span class="k">continue</span>
+            <span class="n">empty_pages</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">page_num</span><span class="p">)</span>
+            <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">on_empty_page</span> <span class="o">==</span> <span class="s2">"keep"</span><span class="p">:</span>
+                <span class="n">documents</span><span class="o">.</span><span class="n">append</span><span class="p">({</span><span class="s2">"text"</span><span class="p">:</span> <span class="s2">""</span><span class="p">,</span> <span class="s2">"metadata"</span><span class="p">:</span> <span class="p">{</span><span class="s2">"page_number"</span><span class="p">:</span> <span class="n">page_num</span><span class="p">,</span> <span class="s2">"has_text"</span><span class="p">:</span> <span class="kc">False</span><span class="p">}})</span>
+        <span class="k">if</span> <span class="n">empty_pages</span><span class="p">:</span>
+            <span class="n">message</span> <span class="o">=</span> <span class="p">(</span>
+                <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">source_hint</span><span class="si">}</span><span class="s2">: no text layer on </span><span class="si">{</span><span class="nb">len</span><span class="p">(</span><span class="n">empty_pages</span><span class="p">)</span><span class="si">}</span><span class="s2"> of </span><span class="si">{</span><span class="nb">len</span><span class="p">(</span><span class="n">page_texts</span><span class="p">)</span><span class="si">}</span><span class="s2"> pages "</span>
+                <span class="sa">f</span><span class="s2">"(</span><span class="si">{</span><span class="n">_format_page_numbers</span><span class="p">(</span><span class="n">empty_pages</span><span class="p">)</span><span class="si">}</span><span class="s2">), for example scanned pages"</span>
+            <span class="p">)</span>
+            <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">on_empty_page</span> <span class="o">==</span> <span class="s2">"fail"</span><span class="p">:</span>
+                <span class="c1"># A scanned page won't grow a text layer on retry, so skip retries.</span>
+                <span class="k">raise</span> <span class="n">AirflowFailException</span><span class="p">(</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">message</span><span class="si">}</span><span class="s2">. Set on_empty_page='keep' to pass them on for OCR."</span><span class="p">)</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">log</span><span class="o">.</span><span class="n">warning</span><span class="p">(</span>
+                <span class="s2">"</span><span class="si">%s</span><span class="s2">; </span><span class="si">%s</span><span class="s2">."</span><span class="p">,</span> <span class="n">message</span><span class="p">,</span> <span class="s2">"kept with has_text=False"</span> <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">on_empty_page</span> <span class="o">==</span> <span class="s2">"keep"</span> <span class="k">else</span> <span class="s2">"skipped"</span>
+            <span class="p">)</span>
         <span class="k">return</span> <span class="n">documents</span>
 
     <span class="k">def</span><span class="w"> </span><span class="nf">_parse_docx_stream</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">stream</span><span class="p">:</span> <span class="n">BinaryIO</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">source_hint</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">[</span><span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]:</span>
@@ -1474,6 +1619,16 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
                 <span class="n">parts</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">text</span><span class="p">)</span>
         <span class="k">return</span> <span class="s2">" "</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">parts</span><span class="p">)</span></div>
 
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_with_dot</span><span class="p">(</span><span class="n">file_type</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">"""Return a file type such as ``"pdf"`` as an extension, ``".pdf"``."""</span>
+    <span class="k">return</span> <span class="n">file_type</span> <span class="k">if</span> <span class="n">file_type</span><span class="o">.</span><span class="n">startswith</span><span class="p">(</span><span class="s2">"."</span><span class="p">)</span> <span class="k">else</span> <span class="sa">f</span><span class="s2">".</span><span class="si">{</span><span class="n">file_type</span><span class="si">}</span><span class="s2">"</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_get_content_info</span><span class="p">(</span><span class="n">raw</span><span class="p">:</span> <span class="nb">bytes</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]:</span>
+<span class="w">    </span><span class="sd">"""Return the SHA-256 and the size in bytes of a file's content."""</span>
+    <span class="k">return</span> <span class="p">{</span><span class="s2">"content_sha256"</span><span class="p">:</span> <span class="n">hashlib</span><span class="o">.</span><span class="n">sha256</span><span class="p">(</span><span class="n">raw</span><span class="p">)</span><span class="o">.</span><span class="n">hexdigest</span><span class="p">(),</span> <span class="s2">"file_size"</span><span class="p">:</span> <span class="nb">len</span><span class="p">(</span><span class="n">raw</span><span class="p">)}</span>
 </pre></div>
 
     <div class="pager" role="navigation" aria-label="related navigation"><button class="btn-hollow btn-blue bodytext__medium--cerulean-blue" disabled>Previous</button><button class="btn-hollow btn-blue bodytext__medium--cerulean-blue" disabled>Next</button>
@@ -1740,6 +1895,6 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
         <script src="../../../../../../_static/copybutton.js?v=f281be69"></script>
         <script src="../../../../../../_static/js/globaltoc.js?v=32f50df6"></script>
         <script src="../../../../../../_static/js/search.js"></script>
-        <script src="../../../../../../_static/design-tabs.js?v=f930bc37"></script>
+        <script data-sd-tabs-storage-prefix="sphinx-design-tab-id-" src="../../../../../../_static/design-tabs.js?v=fcb327ea"></script>
 </body>
 </html>

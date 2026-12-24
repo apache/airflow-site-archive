@@ -21,7 +21,7 @@ replay and human review; see [Agent frameworks](index.html.md).
 This task answers a question about a database. The client's API key comes from an
 Airflow connection:
 
-Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_claude_agent_sdk.py`](https://github.com/apache/airflow/blob/providers-common-ai/1.3.0/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_claude_agent_sdk.py):
+Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_claude_agent_sdk.py`](https://github.com/apache/airflow/blob/ac8ec9a44fe4c2d3653edf588c1702f8309d55dc/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_claude_agent_sdk.py):
 
 ```python
 @dag(tags=["example"])

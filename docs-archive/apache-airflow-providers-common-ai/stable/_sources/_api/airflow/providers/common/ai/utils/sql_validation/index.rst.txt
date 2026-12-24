@@ -20,6 +20,7 @@ Attributes
 
    airflow.providers.common.ai.utils.sql_validation.DEFAULT_ALLOWED_TYPES
    airflow.providers.common.ai.utils.sql_validation.READ_ONLY_METADATA_TYPES
+   airflow.providers.common.ai.utils.sql_validation.DATAFUSION_DIALECT_READINGS
 
 
 Exceptions
@@ -161,13 +162,19 @@ Module Contents
    :return: A :class:`TableScan` of real table references and unverifiable constructs.
 
 
-.. py:function:: validate_sql(sql, *, allowed_types = None, dialect = None, allow_multiple_statements = False, allow_read_only_metadata = False)
+.. py:function:: validate_sql(sql, *, allowed_types = None, dialect = None, allow_multiple_statements = False, allow_read_only_metadata = False, dialect_readings = None)
 
    Parse SQL and verify all statements are in the allowed types list.
 
    By default, only a single SELECT-family statement is allowed. Multi-statement
    SQL (separated by semicolons) is rejected unless ``allow_multiple_statements=True``,
    because multi-statement inputs can hide dangerous operations after a benign SELECT.
+
+   SQL that contains a comment or a Unicode-escaped identifier or string such as
+   ``U&"..."`` is rejected: callers execute ``sql`` itself rather than the parsed
+   statements, so the checks only hold while the engine and sqlglot read the same
+   statement. Without a ``dialect``, the SQL is also read as MySQL and PostgreSQL would
+   read it, unless ``dialect_readings`` names the readings to use instead.
 
    Returns parsed statements on success, raises :class:`SQLSafetyError` on violation.
 
@@ -185,8 +192,18 @@ Module Contents
        (``DESCRIBE``/``SHOW``) on top of the default read-only allow-list. Ignored
        when ``allowed_types`` is supplied. Note ``SHOW`` only parses to a metadata
        statement when a ``dialect`` that supports it is given. Default ``False``.
+   :param dialect_readings: Dialects to use when checking for comments and Unicode
+       escapes if no ``dialect`` is given. By default, these checks use sqlglot's
+       default dialect (``None``), MySQL, and PostgreSQL.
+       Pass :data:`DATAFUSION_DIALECT_READINGS` for DataFusion.
    :return: List of parsed sqlglot Expression objects.
    :raises SQLSafetyError: If the SQL is empty, contains disallowed statement types,
-       or has multiple statements when not permitted.
+       contains a comment or a Unicode escape, or has multiple statements when not
+       permitted.
+
+
+.. py:data:: DATAFUSION_DIALECT_READINGS
+   :type:  tuple[str | None, ...]
+   :value: (None, 'postgres')
 
 

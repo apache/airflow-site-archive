@@ -17,7 +17,7 @@
             <link rel="stylesheet" type="text/css" href="../../../../_static/_gen/css/main-custom.min.css?v=63a05bb6" />
             <link rel="stylesheet" type="text/css" href="../../../../_static/css/pagefind.css" />
             <link rel="stylesheet" type="text/css" href="../../../../_static/graphviz.css?v=4ae1632d" />
-            <link rel="stylesheet" type="text/css" href="../../../../_static/sphinx-design.min.css?v=95c83b7e" />
+            <link rel="stylesheet" type="text/css" href="../../../../_static/sphinx-design.min.css?v=6a604523" />
             <link rel="stylesheet" type="text/css" href="../../../../_static/custom.css?v=b9dc6846" />
             <link rel="index" title="Index" href="../../../../genindex.html" />
             <link rel="search" title="Search" href="../../../../search.html" />
@@ -366,7 +366,7 @@
 <div id="docs-version-selector" class="docs-version-selector sidebar__version-selector">
     <a class="dropdown-toggle" href="#" id="versionDropdown" role="button" data-bs-toggle="dropdown" aria-haspopup="true"
        aria-expanded="false">
-        <span class="version-label">Version: </span><span class="version">9.42.0</span>
+        <span class="version-label">Version: </span><span class="version">9.43.0</span>
     </a>
     <div class="dropdown-menu" aria-labelledby="versionDropdown">
         <div class="version-filter-wrapper">
@@ -495,7 +495,7 @@
 <div id="docs-version-selector" class="docs-version-selector sidebar__version-selector">
     <a class="dropdown-toggle" href="#" id="versionDropdown" role="button" data-bs-toggle="dropdown" aria-haspopup="true"
        aria-expanded="false">
-        <span class="version-label">Version: </span><span class="version">9.42.0</span>
+        <span class="version-label">Version: </span><span class="version">9.43.0</span>
     </a>
     <div class="dropdown-menu" aria-labelledby="versionDropdown">
         <div class="version-filter-wrapper">
@@ -697,7 +697,7 @@ window.PAGEFIND_PATH = '../../../../_pagefind/pagefind.js';
 <span class="kn">import</span><span class="w"> </span><span class="nn">logging</span>
 <span class="kn">import</span><span class="w"> </span><span class="nn">os.path</span>
 <span class="kn">import</span><span class="w"> </span><span class="nn">tempfile</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">datetime</span><span class="w"> </span><span class="kn">import</span> <span class="n">datetime</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">datetime</span><span class="w"> </span><span class="kn">import</span> <span class="n">datetime</span><span class="p">,</span> <span class="n">timedelta</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">time</span><span class="w"> </span><span class="kn">import</span> <span class="n">sleep</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">urllib.request</span><span class="w"> </span><span class="kn">import</span> <span class="n">urlretrieve</span>
 
@@ -961,10 +961,11 @@ window.PAGEFIND_PATH = '../../../../_pagefind/pagefind.js';
     <span class="c1"># own principal. AOSS data access policies propagate per principal, and the Bedrock</span>
     <span class="c1"># ingestion job runs as the Knowledge Base role, so probing with this task's (already</span>
     <span class="c1"># propagated) credentials would not prove the ingestion job can reach the index. Waiting</span>
-    <span class="c1"># until the search succeeds as the Knowledge Base role closes the propagation race that</span>
-    <span class="c1"># intermittently failed the ingestion job sensor with:</span>
+    <span class="c1"># until the search succeeds as the Knowledge Base role narrows the propagation race that</span>
+    <span class="c1"># intermittently failed the ingestion job with:</span>
     <span class="c1">#   [security_exception] authentication/authorization failure. Call to Amazon OpenSearch</span>
     <span class="c1">#   Serverless Vector Database did not succeed.</span>
+    <span class="c1"># The policy can still deny the role after the probe passes, so ingest_data also retries.</span>
     <span class="n">assumed</span> <span class="o">=</span> <span class="n">StsHook</span><span class="p">()</span><span class="o">.</span><span class="n">conn</span><span class="o">.</span><span class="n">assume_role</span><span class="p">(</span><span class="n">RoleArn</span><span class="o">=</span><span class="n">bedrock_role_arn</span><span class="p">,</span> <span class="n">RoleSessionName</span><span class="o">=</span><span class="s2">"AossIndexReadinessProbe"</span><span class="p">)</span>
     <span class="n">kb_role_session</span> <span class="o">=</span> <span class="n">boto3</span><span class="o">.</span><span class="n">Session</span><span class="p">(</span>
         <span class="n">aws_access_key_id</span><span class="o">=</span><span class="n">assumed</span><span class="p">[</span><span class="s2">"Credentials"</span><span class="p">][</span><span class="s2">"AccessKeyId"</span><span class="p">],</span>
@@ -1248,7 +1249,10 @@ window.PAGEFIND_PATH = '../../../../_pagefind/pagefind.js';
         <span class="n">data_source_id</span><span class="o">=</span><span class="n">create_data_source</span><span class="o">.</span><span class="n">output</span><span class="p">,</span>
     <span class="p">)</span>
     <span class="c1"># [END howto_operator_bedrock_ingest_data]</span>
-    <span class="n">ingest_data</span><span class="o">.</span><span class="n">wait_for_completion</span> <span class="o">=</span> <span class="kc">False</span>
+    <span class="c1"># The access policy can still deny the Knowledge Base role after the readiness probe passes;</span>
+    <span class="c1"># each retry starts a new ingestion job.</span>
+    <span class="n">ingest_data</span><span class="o">.</span><span class="n">retries</span> <span class="o">=</span> <span class="mi">2</span>
+    <span class="n">ingest_data</span><span class="o">.</span><span class="n">retry_delay</span> <span class="o">=</span> <span class="n">timedelta</span><span class="p">(</span><span class="n">seconds</span><span class="o">=</span><span class="mi">30</span><span class="p">)</span>
 
     <span class="c1"># [START howto_sensor_bedrock_ingest_data]</span>
     <span class="n">await_ingest</span> <span class="o">=</span> <span class="n">BedrockIngestionJobSensor</span><span class="p">(</span>
@@ -1589,13 +1593,13 @@ window.PAGEFIND_PATH = '../../../../_pagefind/pagefind.js';
     <script src="../../../../_static/_gen/external/js/jquery-3.4.1.min.js" integrity="sha256-CSXorXvZcTkaix6Yvo6HppcZGetbYMGWSFlBw8HfCJo=" crossorigin="anonymous"></script>
     <script src="../../../../_static/_gen/external/js/popper-2.11.8.min.js"></script>
     <script src="../../../../_static/_gen/external/js/bootstrap-5.3.3.min.js"></script>
-        <script src="../../../../_static/documentation_options.js?v=8662584f"></script>
+        <script src="../../../../_static/documentation_options.js?v=f7b71216"></script>
         <script src="../../../../_static/doctools.js?v=fd6eb6e6"></script>
         <script src="../../../../_static/sphinx_highlight.js?v=6ffebe34"></script>
         <script src="../../../../_static/clipboard.min.js?v=a7894cd8"></script>
         <script src="../../../../_static/copybutton.js?v=f281be69"></script>
         <script src="../../../../_static/js/globaltoc.js?v=32f50df6"></script>
         <script src="../../../../_static/js/search.js"></script>
-        <script src="../../../../_static/design-tabs.js?v=f930bc37"></script>
+        <script data-sd-tabs-storage-prefix="sphinx-design-tab-id-" src="../../../../_static/design-tabs.js?v=fcb327ea"></script>
 </body>
 </html>

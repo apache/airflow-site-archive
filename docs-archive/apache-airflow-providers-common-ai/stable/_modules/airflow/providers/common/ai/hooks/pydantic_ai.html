@@ -17,7 +17,7 @@
             <link rel="stylesheet" type="text/css" href="../../../../../../_static/_gen/css/main-custom.min.css?v=63a05bb6" />
             <link rel="stylesheet" type="text/css" href="../../../../../../_static/css/pagefind.css" />
             <link rel="stylesheet" type="text/css" href="../../../../../../_static/graphviz.css?v=4ae1632d" />
-            <link rel="stylesheet" type="text/css" href="../../../../../../_static/sphinx-design.min.css?v=95c83b7e" />
+            <link rel="stylesheet" type="text/css" href="../../../../../../_static/sphinx-design.min.css?v=6a604523" />
             <link rel="stylesheet" type="text/css" href="../../../../../../_static/custom.css?v=b9dc6846" />
             <link rel="index" title="Index" href="../../../../../../genindex.html" />
             <link rel="search" title="Search" href="../../../../../../search.html" />
@@ -715,7 +715,7 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
 <span class="kn">import</span><span class="w"> </span><span class="nn">re</span>
 <span class="kn">import</span><span class="w"> </span><span class="nn">time</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">pathlib</span><span class="w"> </span><span class="kn">import</span> <span class="n">Path</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">TYPE_CHECKING</span><span class="p">,</span> <span class="n">Any</span><span class="p">,</span> <span class="n">Protocol</span><span class="p">,</span> <span class="n">TypeVar</span><span class="p">,</span> <span class="n">overload</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">TYPE_CHECKING</span><span class="p">,</span> <span class="n">Any</span><span class="p">,</span> <span class="n">ParamSpec</span><span class="p">,</span> <span class="n">Protocol</span><span class="p">,</span> <span class="n">TypeVar</span><span class="p">,</span> <span class="n">overload</span>
 
 <span class="kn">import</span><span class="w"> </span><span class="nn">pydantic_ai</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">pydantic_ai</span><span class="w"> </span><span class="kn">import</span> <span class="n">Agent</span>
@@ -723,7 +723,6 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
 <span class="kn">from</span><span class="w"> </span><span class="nn">pydantic_ai.models</span><span class="w"> </span><span class="kn">import</span> <span class="n">infer_model</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">pydantic_ai.models.fallback</span><span class="w"> </span><span class="kn">import</span> <span class="n">FallbackModel</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">pydantic_ai.providers</span><span class="w"> </span><span class="kn">import</span> <span class="n">infer_provider_class</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">typing_extensions</span><span class="w"> </span><span class="kn">import</span> <span class="n">ParamSpec</span>
 
 <span class="kn">from</span><span class="w"> </span><span class="nn">airflow.providers.common.ai.durable.member_stamp</span><span class="w"> </span><span class="kn">import</span> <span class="n">MemberStampingModel</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">airflow.providers.common.ai.hooks.ollama</span><span class="w"> </span><span class="kn">import</span> <span class="n">OllamaBackend</span>
@@ -739,6 +738,12 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
 <div class="viewcode-block" id="OutputT">
 <a class="viewcode-back" href="../../../../../../_api/airflow/providers/common/ai/hooks/pydantic_ai/index.html#airflow.providers.common.ai.hooks.pydantic_ai.OutputT">[docs]</a>
 <span class="n">OutputT</span> <span class="o">=</span> <span class="n">TypeVar</span><span class="p">(</span><span class="s2">"OutputT"</span><span class="p">)</span></div>
+
+<span class="c1"># Providers that take no credential from the connection and authenticate with the worker's ambient</span>
+<span class="c1"># OAuth login (Codex CLI ``auth.json`` / ChatGPT sign-in). pydantic-ai-slim 2.77.0 gave them a</span>
+<span class="c1"># ``base_url``, so a connection's Host would redirect that login unless the connection opts in.</span>
+<span class="n">_AMBIENT_OAUTH_PROVIDERS</span> <span class="o">=</span> <span class="nb">frozenset</span><span class="p">({</span><span class="s2">"openai-codex"</span><span class="p">,</span> <span class="s2">"openai-chatgpt"</span><span class="p">})</span>
+<span class="n">_ALLOW_AMBIENT_OAUTH_HOST</span> <span class="o">=</span> <span class="s2">"allow_ambient_oauth_host"</span>
 
 <div class="viewcode-block" id="P">
 <a class="viewcode-back" href="../../../../../../_api/airflow/providers/common/ai/hooks/pydantic_ai/index.html#airflow.providers.common.ai.hooks.pydantic_ai.P">[docs]</a>
@@ -1395,6 +1400,18 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
             <span class="bp">self</span><span class="o">.</span><span class="n">_logged_explicit_credentials</span> <span class="o">=</span> <span class="kc">True</span>
 
             <span class="k">def</span><span class="w"> </span><span class="nf">_provider_factory</span><span class="p">(</span><span class="n">pname</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Any</span><span class="p">:</span>
+                <span class="k">if</span> <span class="p">(</span>
+                    <span class="n">pname</span> <span class="ow">in</span> <span class="n">_AMBIENT_OAUTH_PROVIDERS</span>
+                    <span class="ow">and</span> <span class="s2">"base_url"</span> <span class="ow">in</span> <span class="n">_kwargs</span>
+                    <span class="ow">and</span> <span class="n">extra</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">_ALLOW_AMBIENT_OAUTH_HOST</span><span class="p">)</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">True</span>
+                <span class="p">):</span>
+                    <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
+                        <span class="sa">f</span><span class="s2">"Connection '</span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">llm_conn_id</span><span class="si">}</span><span class="s2">' sets Host for a '</span><span class="si">{</span><span class="n">pname</span><span class="si">}</span><span class="s2">' model. That provider "</span>
+                        <span class="s2">"authenticates with the worker's own OAuth login, not with the connection, so "</span>
+                        <span class="s2">"the host would receive that login. Clear Host, or set "</span>
+                        <span class="sa">f</span><span class="s1">'"</span><span class="si">{</span><span class="n">_ALLOW_AMBIENT_OAUTH_HOST</span><span class="si">}</span><span class="s1">": true in Extra if the worker</span><span class="se">\'</span><span class="s1">s login is meant '</span>
+                        <span class="s2">"to be sent to it."</span>
+                    <span class="p">)</span>
                 <span class="k">try</span><span class="p">:</span>
                     <span class="k">return</span> <span class="n">infer_provider_class</span><span class="p">(</span><span class="n">pname</span><span class="p">)(</span><span class="o">**</span><span class="n">_kwargs</span><span class="p">)</span>
                 <span class="k">except</span> <span class="ne">TypeError</span> <span class="k">as</span> <span class="n">e</span><span class="p">:</span>
@@ -2359,6 +2376,6 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
         <script src="../../../../../../_static/copybutton.js?v=f281be69"></script>
         <script src="../../../../../../_static/js/globaltoc.js?v=32f50df6"></script>
         <script src="../../../../../../_static/js/search.js"></script>
-        <script src="../../../../../../_static/design-tabs.js?v=f930bc37"></script>
+        <script data-sd-tabs-storage-prefix="sphinx-design-tab-id-" src="../../../../../../_static/design-tabs.js?v=fcb327ea"></script>
 </body>
 </html>

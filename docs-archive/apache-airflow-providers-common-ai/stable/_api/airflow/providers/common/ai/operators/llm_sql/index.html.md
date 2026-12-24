@@ -44,7 +44,7 @@ subqueries", "always use LEFT JOINs").
   * **db_conn_id** ([*str*](https://docs.python.org/3/builtins/stdtypes.html#str) *|* *None*) -- Connection ID for database schema introspection.
     The connection must resolve to a `DbApiHook`.
   * **table_names** ([*list*](https://docs.python.org/3/builtins/stdtypes.html#list) *[*[*str*](https://docs.python.org/3/builtins/stdtypes.html#str) *]*  *|* *None*) -- Tables to include in the LLM's schema context.
-    Used with `db_conn_id` for automatic introspection.
+    Requires `db_conn_id` for automatic introspection unless `schema_context` is provided.
   * **schema_context** ([*str*](https://docs.python.org/3/builtins/stdtypes.html#str) *|* *None*) -- Manual schema context string. When provided,
     this is used instead of `db_conn_id` introspection.
   * **validate_sql** ([*bool*](https://docs.python.org/3/builtins/functions.html#bool)) -- Whether to validate generated SQL via AST parsing.
@@ -56,7 +56,8 @@ subqueries", "always use LEFT JOINs").
   * **datasource_config** ([*airflow.providers.common.sql.config.DataSourceConfig*](https://airflow.apache.org/docs/apache-airflow-providers-common-sql/stable/_api/airflow/providers/common/sql/config/index.html#airflow.providers.common.sql.config.DataSourceConfig) *|* *None*) -- A
     [`DataSourceConfig`](https://airflow.apache.org/docs/apache-airflow-providers-common-sql/stable/_api/airflow/providers/common/sql/config/index.html#airflow.providers.common.sql.config.DataSourceConfig) for an object-storage
     table whose schema is introspected through DataFusion. The DataFusion engine of
-    `common.sql` pins `datafusion` below 52.
+    `common.sql` pins `datafusion` below 52. Without `db_conn_id` or `dialect`,
+    `validate_sql` reads the generated SQL as DataFusion would, so run it on DataFusion.
 
 `usage_limits` is inherited from
 [`LLMOperator`](../llm/index.html.md#airflow.providers.common.ai.operators.llm.LLMOperator).
@@ -68,7 +69,7 @@ Human-in-the-Loop approval parameters are inherited from
 `fail_on_reject`, `ignore_downstream_trigger_rules`).
 When `allow_modifications=True` and the reviewer edits the SQL, the
 modified query is re-validated against the same safety rules before being
-returned.
+returned, unless `validate_sql=False`.
 
 #### template_fields *: [collections.abc.Sequence](https://docs.python.org/3/library/collections.abc.html#collections.abc.Sequence)[[str](https://docs.python.org/3/builtins/stdtypes.html#str)]* *= ('prompt', 'llm_conn_id', 'model_id', 'fallback_conn_ids', 'system_prompt', 'model_settings',...*
 
@@ -91,6 +92,13 @@ returned.
 #### *property* db_hook *: [airflow.providers.common.sql.hooks.sql.DbApiHook](https://airflow.apache.org/docs/apache-airflow-providers-common-sql/stable/_api/airflow/providers/common/sql/hooks/sql/index.html#airflow.providers.common.sql.hooks.sql.DbApiHook) | [None](https://docs.python.org/3/builtins/constants.html#None)*
 
 Return DbApiHook for the configured database connection, or None.
+
+#### build_agent()
+
+Build the agent this task runs.
+
+Reads the table schemas to build the system prompt, so it needs the database
+connection, as `execute` does.
 
 #### execute(context)
 

@@ -62,7 +62,7 @@ pip install "apache-airflow-providers-common-ai[code-mode]"
 
 and the import `from pydantic_ai_harness import CodeMode` in the Dag file.
 
-Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_agent.py`](https://github.com/apache/airflow/blob/providers-common-ai/1.3.0/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_agent.py):
+Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_agent.py`](https://github.com/apache/airflow/blob/ac8ec9a44fe4c2d3653edf588c1702f8309d55dc/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_agent.py):
 
 ```python
 if SQLToolset is not None and CodeMode is not None:

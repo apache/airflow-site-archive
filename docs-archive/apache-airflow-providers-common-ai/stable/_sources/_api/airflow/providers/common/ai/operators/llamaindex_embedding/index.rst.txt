@@ -20,7 +20,7 @@ Classes
 Module Contents
 ---------------
 
-.. py:class:: LlamaIndexEmbeddingOperator(*, documents, embed_model = None, llm_conn_id = None, embed_conn_id = None, embedding_kwargs = None, chunk_size = 512, chunk_overlap = 50, persist_dir = None, persist_conn_id = None, **kwargs)
+.. py:class:: LlamaIndexEmbeddingOperator(*, documents, embed_model = None, llm_conn_id = None, embed_conn_id = None, embedding_kwargs = None, chunk_size = 512, chunk_overlap = 50, excluded_metadata_keys = _DEFAULT_EXCLUDED_METADATA_KEYS, persist_dir = None, persist_conn_id = None, vector_store = None, durable = False, durable_batch_size = 100, return_vectors = None, **kwargs)
 
    Bases: :py:obj:`airflow.providers.common.compat.sdk.BaseOperator`
 
@@ -36,7 +36,8 @@ Module Contents
    :class:`~airflow.providers.common.ai.operators.document_loader.DocumentLoaderOperator`
    output) and vector storage (pgvector, Pinecone, Weaviate, ...). Input is
    ``list[dict]`` with ``text`` and ``metadata`` keys; output includes the
-   embedding vectors ready for downstream storage ingest.
+   embedding vectors ready for downstream storage ingest. With ``vector_store``,
+   the operator also adds the chunks to a LlamaIndex vector store itself.
 
    The operator calls the embedding model **directly** (and passes it to
    ``VectorStoreIndex(..., embed_model=...)`` when persisting) -- it does
@@ -46,7 +47,10 @@ Module Contents
    :param documents: List of dicts with ``text`` and ``metadata`` keys,
        typically from ``DocumentLoaderOperator`` or a ``@task``. Templated,
        so binding via ``my_loader.output`` (XCom direct) resolves to the
-       native ``list[dict]`` before ``execute`` runs.
+       native ``list[dict]`` before ``execute`` runs. A ``document_id`` in a
+       document's metadata becomes the ``ref_doc_id`` of each of its chunks, and
+       with ``vector_store`` they replace the chunks the store holds under that ID;
+       without one, the ``ref_doc_id`` is a new random ID on every run.
    :param embed_model: Either:
 
        * a string model name (e.g. ``"text-embedding-3-small"``) -- the
@@ -70,11 +74,41 @@ Module Contents
        input. Only pass trusted values.
    :param chunk_size: Chunk size for the sentence splitter.
    :param chunk_overlap: Overlap between chunks.
+   :param excluded_metadata_keys: Metadata keys to leave out of the text embedded with
+       each chunk. They are also left out of the metadata text an LLM reads from a
+       persisted index, so a query engine cannot cite them. Defaults to ``content_sha256``,
+       ``file_size`` and ``has_text``, which ``DocumentLoaderOperator`` adds for
+       bookkeeping, and ``document_id``. A list replaces the default, so name those keys
+       too to keep them out; ``[]`` embeds every key. Every other key is embedded with the
+       chunk as a ``key: value`` line. Left-out keys stay in each chunk's ``metadata`` in
+       the output.
    :param persist_dir: Optional path to persist the index. Accepts local
        paths and storage URIs (``s3://``, ``gs://``, ...) resolved via
-       :class:`~airflow.sdk.ObjectStoragePath`.
+       :class:`~airflow.sdk.ObjectStoragePath`. Not with ``vector_store``.
    :param persist_conn_id: Airflow connection ID for cloud-storage
        credentials when ``persist_dir`` is a URI.
+   :param vector_store: A function that takes no arguments and returns the LlamaIndex
+       vector store to add the chunks to, such as a ``PGVectorStore``. The operator
+       calls it when the task runs, so a connection read inside it is read then, not
+       when the Dag file is parsed. The chunks of a document with a ``document_id``
+       replace the ones the store holds under that ID: the new chunks are added first,
+       then the old ones are deleted, which needs a store that can list and delete
+       chunks by ID, as ``PGVectorStore`` can. Other documents' chunks are added. The
+       store must keep each chunk's text. Install the ``llama-index-vector-stores-*``
+       package for the store. Not with ``persist_dir``.
+   :param durable: Whether a retry reuses the batches an earlier attempt already
+       embedded instead of embedding them again. Off by default. On Airflow 3.3+ the
+       batches are kept in the task state store; before that, in a file under
+       ``[common.ai] durable_cache_path``. When there is nowhere to keep them, the task
+       logs why and embeds without keeping them. The kept batches are deleted once the
+       task succeeds.
+   :param durable_batch_size: Number of chunks embedded, and kept, per batch when
+       ``durable`` is on. A retry re-embeds only the batches an earlier attempt did not
+       finish. Must be above 0.
+   :param return_vectors: Whether each chunk in the output carries its ``vector``. By
+       default it does unless ``vector_store`` is given, since the store already holds the
+       vectors and they make the output large: over 30 KB of JSON per chunk at 1,536
+       dimensions.
 
 
    .. py:attribute:: template_fields
@@ -114,12 +148,35 @@ Module Contents
 
 
 
+   .. py:attribute:: excluded_metadata_keys
+
+
    .. py:attribute:: persist_dir
       :value: None
 
 
 
    .. py:attribute:: persist_conn_id
+      :value: None
+
+
+
+   .. py:attribute:: vector_store
+      :value: None
+
+
+
+   .. py:attribute:: durable
+      :value: False
+
+
+
+   .. py:attribute:: durable_batch_size
+      :value: 100
+
+
+
+   .. py:attribute:: return_vectors
       :value: None
 
 

@@ -15,7 +15,7 @@ with `allowed_methods` or `.filtered()`.
 This agent can call nine read-only `S3Hook` methods on one bucket, and the model sees
 none of them until it searches:
 
-Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_progressive_tool_disclosure.py`](https://github.com/apache/airflow/blob/providers-common-ai/1.3.0/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_progressive_tool_disclosure.py):
+Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_progressive_tool_disclosure.py`](https://github.com/apache/airflow/blob/ac8ec9a44fe4c2d3653edf588c1702f8309d55dc/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_progressive_tool_disclosure.py):
 
 ```python
 # Nine read-only S3Hook methods, one tool each.
@@ -75,7 +75,7 @@ is in the run's message history.
 A search costs a model request. When most runs use the same few tools, pass the names of
 the tools to hide, and leave the rest in the request from the start:
 
-Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_progressive_tool_disclosure.py`](https://github.com/apache/airflow/blob/providers-common-ai/1.3.0/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_progressive_tool_disclosure.py):
+Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_progressive_tool_disclosure.py`](https://github.com/apache/airflow/blob/ac8ec9a44fe4c2d3653edf588c1702f8309d55dc/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_progressive_tool_disclosure.py):
 
 ```python
 @dag(tags=["example"])
@@ -184,7 +184,8 @@ output grows with the table count; limit it with `allowed_tables` (see
 [Restricting the agent](sql.html.md#sql-toolset-restricted)), or pass a `search_backend` so the agent finds tables with
 `search_tables` instead of reading the whole list (see [Finding tables in a large warehouse](sql.html.md#sql-toolset-table-search)).
 
-`AgentSkillsToolset` has four tools, and its list of skills goes into the agent's
-instructions, which `.defer_loading()` does not touch, so the part of its cost that grows
-with the number of skills stays. The toolset already loads each skill's body only when
-the model asks for it.
+`AgentSkills` is a capability, not a toolset, so `.defer_loading()` does not apply to it.
+Its catalog of skills goes into the agent's instructions, so the part of its cost that grows
+with the number of skills stays. It already loads each skill's body only when the model asks
+for it. The deprecated `AgentSkillsToolset` has four tools and the same catalog in the
+instructions, which `.defer_loading()` does not touch either.

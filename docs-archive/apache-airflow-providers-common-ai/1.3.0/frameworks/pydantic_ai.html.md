@@ -11,7 +11,7 @@ Airflow has: a model from a connection, and toolsets bound to your connections.
 
 ## Run your own agent in a task
 
-Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_pydantic_ai_agent.py`](https://github.com/apache/airflow/blob/providers-common-ai/1.3.0/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_pydantic_ai_agent.py):
+Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_pydantic_ai_agent.py`](https://github.com/apache/airflow/blob/ac8ec9a44fe4c2d3653edf588c1702f8309d55dc/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_pydantic_ai_agent.py):
 
 ```python
 @dag(tags=["example"])
@@ -85,7 +85,8 @@ toolset is the exception: its results are masked only in an agent built with
 does not get:
 
 - Durable replay of model and tool steps across task retries, on by default for a task that
-  can retry on Airflow 3.3 and later ([Durable execution](../durable_execution.html.md)).
+  can retry on Airflow 3.3 and later. Your own agent has it only if you attach
+  `AirflowDurability` ([Durable execution](../durable_execution.html.md)).
 - Human review of the output (`enable_hitl_review`), and a pause for a person to
   approve marked tool calls before they run ([Approve an agent's tool calls](../tool_approval.html.md)).
 - Rendering of templated connection IDs in toolsets, such as `SQLToolset("{{ ... }}")`.

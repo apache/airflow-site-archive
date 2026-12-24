@@ -94,7 +94,7 @@ allowlist in the next example.
 The vendor-file job from the [quick start](../index.html.md#sandbox-quick-start), on OpenSandbox,
 with PyPI let through so the agent can install the date parser it is asked to use:
 
-Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_sandbox_toolset.py`](https://github.com/apache/airflow/blob/providers-common-ai/1.3.0/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_sandbox_toolset.py):
+Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_sandbox_toolset.py`](https://github.com/apache/airflow/blob/ac8ec9a44fe4c2d3653edf588c1702f8309d55dc/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_sandbox_toolset.py):
 
 ```python
 @dag(

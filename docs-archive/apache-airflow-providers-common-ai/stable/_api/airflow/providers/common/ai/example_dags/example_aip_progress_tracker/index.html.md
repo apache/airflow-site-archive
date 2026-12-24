@@ -30,7 +30,7 @@ output → AI validation → arithmetic correction) to prevent hallucination.
 `example_aip_progress_tracker_skills` (skills approach):
 
 ```text
-track_aip_progress  (AgentOperator + AgentSkillsToolset)
+track_aip_progress  (AgentOperator + AgentSkills)
     → review_report (ApprovalOperator)
 ```
 
@@ -283,7 +283,7 @@ HARD RULES (these override any conflicting tendency):
 
 ### airflow.providers.common.ai.example_dags.example_aip_progress_tracker.example_aip_progress_tracker_skills()
 
-Skills-based AIP tracker using AgentSkillsToolset.
+Skills-based AIP tracker using AgentSkills.
 
 Same use case as `example_aip_progress_tracker` but solved with a
 single `AgentOperator` that loads the `aip-tracker` skill and

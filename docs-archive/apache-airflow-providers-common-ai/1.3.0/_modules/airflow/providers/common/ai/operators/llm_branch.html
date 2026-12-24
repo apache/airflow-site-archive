@@ -17,7 +17,7 @@
             <link rel="stylesheet" type="text/css" href="../../../../../../_static/_gen/css/main-custom.min.css?v=63a05bb6" />
             <link rel="stylesheet" type="text/css" href="../../../../../../_static/css/pagefind.css" />
             <link rel="stylesheet" type="text/css" href="../../../../../../_static/graphviz.css?v=4ae1632d" />
-            <link rel="stylesheet" type="text/css" href="../../../../../../_static/sphinx-design.min.css?v=95c83b7e" />
+            <link rel="stylesheet" type="text/css" href="../../../../../../_static/sphinx-design.min.css?v=6a604523" />
             <link rel="stylesheet" type="text/css" href="../../../../../../_static/custom.css?v=b9dc6846" />
             <link rel="index" title="Index" href="../../../../../../genindex.html" />
             <link rel="search" title="Search" href="../../../../../../search.html" />
@@ -734,6 +734,8 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
 <span class="kn">from</span><span class="w"> </span><span class="nn">airflow.providers.standard.operators.branch</span><span class="w"> </span><span class="kn">import</span> <span class="n">BranchMixIn</span>
 
 <span class="k">if</span> <span class="n">TYPE_CHECKING</span><span class="p">:</span>
+    <span class="kn">from</span><span class="w"> </span><span class="nn">pydantic_ai</span><span class="w"> </span><span class="kn">import</span> <span class="n">Agent</span>
+
     <span class="kn">from</span><span class="w"> </span><span class="nn">airflow.sdk</span><span class="w"> </span><span class="kn">import</span> <span class="n">Context</span>
 
 <span class="n">__all__</span> <span class="o">=</span> <span class="p">[</span><span class="s2">"BranchOption"</span><span class="p">,</span> <span class="s2">"DecisionPolicy"</span><span class="p">,</span> <span class="s2">"LLMBranchOperator"</span><span class="p">]</span>
@@ -909,23 +911,33 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
             <span class="n">name</span><span class="p">:</span> <span class="n">option</span><span class="o">.</span><span class="n">description</span> <span class="k">for</span> <span class="n">name</span><span class="p">,</span> <span class="n">option</span> <span class="ow">in</span> <span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">branches</span> <span class="ow">or</span> <span class="p">{})</span><span class="o">.</span><span class="n">items</span><span class="p">()</span> <span class="k">if</span> <span class="n">option</span><span class="o">.</span><span class="n">description</span>
         <span class="p">}</span>
 
-<div class="viewcode-block" id="LLMBranchOperator.execute">
-<a class="viewcode-back" href="../../../../../../_api/airflow/providers/common/ai/operators/llm_branch/index.html#airflow.providers.common.ai.operators.llm_branch.LLMBranchOperator.execute">[docs]</a>
-    <span class="k">def</span><span class="w"> </span><span class="nf">execute</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">context</span><span class="p">:</span> <span class="n">Context</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span> <span class="o">|</span> <span class="n">Iterable</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span><span class="p">:</span>
-        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">_may_review</span><span class="p">:</span>
-            <span class="bp">self</span><span class="o">.</span><span class="n">validate_approval_prompt</span><span class="p">()</span>  <span class="c1"># type: ignore[misc]</span>
-
+    <span class="k">def</span><span class="w"> </span><span class="nf">_check_has_downstream_tasks</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
         <span class="k">if</span> <span class="ow">not</span> <span class="bp">self</span><span class="o">.</span><span class="n">downstream_task_ids</span><span class="p">:</span>
             <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
                 <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">task_id</span><span class="si">!r}</span><span class="s2"> has no downstream tasks. "</span>
                 <span class="s2">"LLMBranchOperator requires at least one downstream task to branch into."</span>
             <span class="p">)</span>
 
-        <span class="n">descriptions</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_descriptions</span>
+<div class="viewcode-block" id="LLMBranchOperator.build_agent">
+<a class="viewcode-back" href="../../../../../../_api/airflow/providers/common/ai/operators/llm_branch/index.html#airflow.providers.common.ai.operators.llm_branch.LLMBranchOperator.build_agent">[docs]</a>
+    <span class="k">def</span><span class="w"> </span><span class="nf">build_agent</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Agent</span><span class="p">[</span><span class="nb">object</span><span class="p">,</span> <span class="n">Any</span><span class="p">]:</span>
+<span class="w">        </span><span class="sd">"""Build the agent this task runs, whose output type is one of the downstream task IDs."""</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">_check_has_downstream_tasks</span><span class="p">()</span>
         <span class="n">choice_type</span> <span class="o">=</span> <span class="n">_branch_choices</span><span class="p">(</span>
-            <span class="bp">self</span><span class="o">.</span><span class="n">task_id</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">downstream_task_ids</span><span class="p">,</span> <span class="n">descriptions</span><span class="p">,</span> <span class="n">configured</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">branches</span> <span class="ow">or</span> <span class="p">()</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">task_id</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">downstream_task_ids</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">_descriptions</span><span class="p">,</span> <span class="n">configured</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">branches</span> <span class="ow">or</span> <span class="p">()</span>
         <span class="p">)</span>
         <span class="n">output_type</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="nb">list</span><span class="p">[</span><span class="n">choice_type</span><span class="p">]</span> <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">allow_multiple_branches</span> <span class="k">else</span> <span class="n">choice_type</span>  <span class="c1"># type: ignore[valid-type]</span>
+        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">_create_agent</span><span class="p">(</span><span class="n">output_type</span><span class="o">=</span><span class="n">output_type</span><span class="p">,</span> <span class="n">instructions</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">system_prompt</span><span class="p">)</span></div>
+
+
+<div class="viewcode-block" id="LLMBranchOperator.execute">
+<a class="viewcode-back" href="../../../../../../_api/airflow/providers/common/ai/operators/llm_branch/index.html#airflow.providers.common.ai.operators.llm_branch.LLMBranchOperator.execute">[docs]</a>
+    <span class="k">def</span><span class="w"> </span><span class="nf">execute</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">context</span><span class="p">:</span> <span class="n">Context</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span> <span class="o">|</span> <span class="n">Iterable</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">_may_review</span><span class="p">:</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">validate_approval_prompt</span><span class="p">()</span>  <span class="c1"># type: ignore[misc]</span>
+
+        <span class="bp">self</span><span class="o">.</span><span class="n">_check_has_downstream_tasks</span><span class="p">()</span>
+        <span class="n">descriptions</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_descriptions</span>
         <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">branches</span><span class="p">:</span>
             <span class="n">undescribed</span> <span class="o">=</span> <span class="nb">sorted</span><span class="p">(</span><span class="nb">set</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">downstream_task_ids</span><span class="p">)</span> <span class="o">-</span> <span class="nb">set</span><span class="p">(</span><span class="n">descriptions</span><span class="p">))</span>
             <span class="k">if</span> <span class="n">undescribed</span><span class="p">:</span>
@@ -934,10 +946,7 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
         <span class="c1"># Coerced first so a bad rendered value fails before the expensive setup below.</span>
         <span class="n">usage_limits</span> <span class="o">=</span> <span class="n">coerce_usage_limits</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">usage_limits</span><span class="p">)</span>
 
-        <span class="n">agent</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_create_agent</span><span class="p">(</span>
-            <span class="n">output_type</span><span class="o">=</span><span class="n">output_type</span><span class="p">,</span>
-            <span class="n">instructions</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">system_prompt</span><span class="p">,</span>
-        <span class="p">)</span>
+        <span class="n">agent</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">build_agent</span><span class="p">()</span>
         <span class="n">result</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_run_llm</span><span class="p">(</span><span class="n">context</span><span class="p">,</span> <span class="n">agent</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">prompt</span><span class="p">,</span> <span class="n">usage_limits</span><span class="o">=</span><span class="n">usage_limits</span><span class="p">)</span>
         <span class="n">output</span> <span class="o">=</span> <span class="n">result</span><span class="o">.</span><span class="n">output</span>
 
@@ -1329,6 +1338,6 @@ window.PAGEFIND_PATH = '../../../../../../_pagefind/pagefind.js';
         <script src="../../../../../../_static/copybutton.js?v=f281be69"></script>
         <script src="../../../../../../_static/js/globaltoc.js?v=32f50df6"></script>
         <script src="../../../../../../_static/js/search.js"></script>
-        <script src="../../../../../../_static/design-tabs.js?v=f930bc37"></script>
+        <script data-sd-tabs-storage-prefix="sphinx-design-tab-id-" src="../../../../../../_static/design-tabs.js?v=fcb327ea"></script>
 </body>
 </html>

@@ -21,7 +21,7 @@ tool-call loop where the LLM decides which tools to call and when to stop.
 The most common pattern: give an agent access to a database so it can answer
 questions by writing and executing SQL.
 
-Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_agent.py`](https://github.com/apache/airflow/blob/providers-common-ai/1.3.0/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_agent.py):
+Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_agent.py`](https://github.com/apache/airflow/blob/ac8ec9a44fe4c2d3653edf588c1702f8309d55dc/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_agent.py):
 
 ```python
 if SQLToolset is not None:
@@ -69,31 +69,34 @@ The `SQLToolset` provides four tools to the agent:
 ## Hook-based tools
 
 Wrap any Airflow Hook's methods as agent tools using `HookToolset`. Only
-methods you explicitly list are exposed; there is no auto-discovery.
+methods you explicitly list are exposed; there is no auto-discovery. This agent can
+list and read one S3 bucket and nothing else (it needs the Amazon provider). See [Restricting the agent](../toolsets/hook.html.md#hook-toolset-restricted) for how
+to check that a method is safe to expose.
 
-Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_agent.py`](https://github.com/apache/airflow/blob/providers-common-ai/1.3.0/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_agent.py):
+Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_hook_toolset.py`](https://github.com/apache/airflow/blob/ac8ec9a44fe4c2d3653edf588c1702f8309d55dc/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_hook_toolset.py):
 
 ```python
-@dag(tags=["example"])
-def example_agent_operator_hook():
-    from airflow.providers.http.hooks.http import HttpHook
-
-    http_hook = HttpHook(http_conn_id="my_api")
-
-    AgentOperator(
-        task_id="api_explorer",
-        prompt="What endpoints are available and what does /status return?",
-        llm_conn_id="pydanticai_default",
-        system_prompt="You are an API explorer. Use the tools to discover and call endpoints.",
-        toolsets=[
-            HookToolset(
-                http_hook,
-                allowed_methods=["run"],
-                tool_prefix="http",
-            )
-        ],
-    )
-
+    @dag(tags=["example"])
+    def example_hook_toolset_restricted():
+        AgentOperator(
+            task_id="read_reports",
+            prompt="Summarize the September finance report.",
+            llm_conn_id="pydanticai_default",
+            toolsets=[
+                HookToolset(
+                    # Log in with credentials scoped to the reports bucket.
+                    S3Hook(aws_conn_id="aws_reports_reader"),
+                    # Offer these two methods as tools; no other S3Hook method is reachable.
+                    allowed_methods=["list_keys", "read_key"],
+                    # Fix the bucket: the model never sees the argument and cannot set it.
+                    pinned_arguments={"bucket_name": "acme-reports"},
+                    # Name the tools s3_list_keys and s3_read_key.
+                    tool_prefix="s3",
+                    # Let the model correct an invalid call up to 2 times.
+                    max_retries=2,
+                )
+            ],
+        )
 
 ```
 
@@ -102,7 +105,7 @@ def example_agent_operator_hook():
 The `@task.agent` decorator wraps `AgentOperator`. The function returns
 the prompt string; all other parameters are passed to the operator.
 
-Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_agent.py`](https://github.com/apache/airflow/blob/providers-common-ai/1.3.0/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_agent.py):
+Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_agent.py`](https://github.com/apache/airflow/blob/ac8ec9a44fe4c2d3653edf588c1702f8309d55dc/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_agent.py):
 
 ```python
 if SQLToolset is not None:
@@ -159,7 +162,7 @@ model is pushed as a `dict` instead.
 [Structured output and XCom](../structured_output.html.md) explains the XCom deserialization rules, the cross-Dag gap and
 `serialize_output`.
 
-Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_agent.py`](https://github.com/apache/airflow/blob/providers-common-ai/1.3.0/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_agent.py):
+Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_agent.py`](https://github.com/apache/airflow/blob/ac8ec9a44fe4c2d3653edf588c1702f8309d55dc/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_agent.py):
 
 ```python
 # Pydantic output classes must be defined at module scope so downstream
@@ -174,7 +177,7 @@ class Analysis(BaseModel):
 
 ```
 
-Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_agent.py`](https://github.com/apache/airflow/blob/providers-common-ai/1.3.0/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_agent.py):
+Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_agent.py`](https://github.com/apache/airflow/blob/ac8ec9a44fe4c2d3653edf588c1702f8309d55dc/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_agent.py):
 
 ```python
 if SQLToolset is not None:
@@ -199,7 +202,7 @@ if SQLToolset is not None:
 The agent's output is pushed to XCom like any other operator, so downstream
 tasks can consume it.
 
-Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_agent.py`](https://github.com/apache/airflow/blob/providers-common-ai/1.3.0/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_agent.py):
+Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_agent.py`](https://github.com/apache/airflow/blob/ac8ec9a44fe4c2d3653edf588c1702f8309d55dc/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_agent.py):
 
 ```python
 if SQLToolset is not None:
@@ -234,7 +237,7 @@ can be a Jinja expression that reads a value an earlier task already
 computed -- for example, tailoring the agent's instructions to a
 classification produced upstream.
 
-Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_agent.py`](https://github.com/apache/airflow/blob/providers-common-ai/1.3.0/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_agent.py):
+Excerpt from [`providers/common/ai/src/airflow/providers/common/ai/example_dags/example_agent.py`](https://github.com/apache/airflow/blob/ac8ec9a44fe4c2d3653edf588c1702f8309d55dc/providers/common/ai/src/airflow/providers/common/ai/example_dags/example_agent.py):
 
 ```python
 @dag(tags=["example"])
@@ -474,10 +477,9 @@ request's GenAI span carries them too. The `usage` XCom carries them as
   templating.
 - `output_type`: Expected output type (default: `str`). Set to a Pydantic
   `BaseModel` for structured output.
-- `toolsets`: List of pydantic-ai toolsets (`SQLToolset`, `HookToolset`,
-  `AgentSkillsToolset` for [Agent Skills: AgentSkillsToolset](../toolsets/skills.html.md#agent-skills), etc.).
+- `toolsets`: List of pydantic-ai toolsets (`SQLToolset`, `HookToolset`, etc.).
 - `capabilities`: List of pydantic-ai capabilities (`Thinking`, `WebSearch`, guardrails,
-  etc.). See [Capabilities and guardrails](../capabilities.html.md#capabilities).
+  `AgentSkills` for [Agent Skills: AgentSkills](../toolsets/skills.html.md#agent-skills), etc.). See [Capabilities and guardrails](../capabilities.html.md#capabilities).
 - `enable_tool_logging`: Append a
   [`ToolLoggingCapability`](../_api/airflow/providers/common/ai/toolsets/logging/index.html.md#airflow.providers.common.ai.toolsets.logging.ToolLoggingCapability), which
   wraps the assembled function toolset, so that tools supplied through `toolsets=`,
@@ -514,6 +516,10 @@ request's GenAI span carries them too. The `usage` XCom carries them as
   per-attempt headroom this cross-attempt total used to give each attempt on
   its own, scale each limit by `retries + 1`, or use `usage_limits=None`
   to opt back out.
+
+  A retry after a request, token or cost limit trips fails before its first model
+  request, because the spent total carries over.
+  To fail the task without those retries, see [Do not retry a spent usage budget](../retry_policies.html.md#retry-policy-spent-usage-budget).
 
   Clearing and rerunning a *finished* (failed or succeeded) task instance
   gets a fresh budget automatically; clearing a *running* task instance does
@@ -568,6 +574,7 @@ request's GenAI span carries them too. The `usage` XCom carries them as
 - `emit_message_history`: Push the post-run transcript to XCom under the key
   `message_history`. Defaults to `True` when `message_history` is set and `False`
   otherwise; `True` records a single-turn run without seeding it. See [Multi-turn sessions and message history](../message_history.html.md).
+  With `enable_hitl_review`, both push the transcript only once the reviewer approves.
 - `serialize_output`: If `True`, an output that is itself a Pydantic `BaseModel` is dumped with
   `model_dump()` before being pushed to XCom, so `date` and `Decimal` fields keep their types.
   Default `False`: a model whose class the worker registers from `output_type` flows through XCom
@@ -577,8 +584,10 @@ request's GenAI span carries them too. The `usage` XCom carries them as
 **HITL review parameters**: `enable_hitl_review`, `max_hitl_iterations`,
 `hitl_timeout` and `hitl_poll_interval` turn on and bound the iterative review
 loop, which needs the `hitl_review` plugin. On Airflow 3.3+ the task waits for the
-reviewer in the `awaiting_input` state and holds no worker slot. [Human-in-the-loop (HITL) review for agents](../hitl_review.html.md)
-documents each parameter and the review workflow.
+reviewer in the `awaiting_input` state and holds no worker slot, and
+`hitl_assigned_users` limits who can answer it. `fail_on_reject` and
+`ignore_downstream_trigger_rules` choose whether a rejection fails the task or skips its
+downstream tasks. [Human-in-the-loop (HITL) review for agents](../hitl_review.html.md) documents each parameter and the review workflow.
 
 ## Logging
 
